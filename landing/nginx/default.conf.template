@@ -8,6 +8,12 @@ map $http_accept $not_found_page {
     "~*text/markdown"   /404.md;
 }
 
+# Cloudflare Web Analytics is injected into HTML pages only when CF_ANALYTICS_TOKEN is set.
+map "${CF_ANALYTICS_TOKEN}" $cf_analytics {
+    ""      "";
+    default "<script defer src=\"https://static.cloudflareinsights.com/beacon.min.js\" data-cf-beacon='{\"token\": \"${CF_ANALYTICS_TOKEN}\"}'></script>";
+}
+
 server {
     listen 8080;
     server_name _;
@@ -28,6 +34,7 @@ server {
         add_header Vary "Accept" always;
         add_header Link '</index.md>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"; type="text/plain", </sitemap.xml>; rel="sitemap"; type="application/xml", </.well-known/api-catalog>; rel="api-catalog"' always;
         sub_filter "__APP_URL__" "${APP_URL}";
+        sub_filter "</head>" "$cf_analytics</head>";
         sub_filter_once off;
     }
 
@@ -90,6 +97,7 @@ server {
     location / {
         include /etc/nginx/snippets/security-headers.conf;
         sub_filter "__APP_URL__" "${APP_URL}";
+        sub_filter "</head>" "$cf_analytics</head>";
         sub_filter_once off;
         try_files $uri $uri.html $uri/ =404;
     }

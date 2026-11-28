@@ -11,6 +11,7 @@ RUN bun run build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 ENV APP_URL=""
+ENV CF_ANALYTICS_TOKEN=""
 COPY landing/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY landing/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=build /app/dist /usr/share/nginx/html

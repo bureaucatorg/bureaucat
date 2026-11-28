@@ -9,6 +9,7 @@ services:
       - 127.0.0.1:3042:3042
     environment:
       APP_URL: ${APP_URL:?set APP_URL to the app's public URL, e.g. https://app.example.com}
+      CF_ANALYTICS_TOKEN: ${CF_ANALYTICS_TOKEN:-}
 
   app:
     image: ghcr.io/bureaucatorg/bureaucat:${VERSION:-latest}
