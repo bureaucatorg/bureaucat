@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"bereaucat/internal/auth"
+	"bereaucat/internal/demo"
 	"bereaucat/internal/store"
 )
 
@@ -31,6 +32,7 @@ var (
 	ErrNotPending = errors.New("action is not pending")
 	ErrBadUpload  = errors.New("attachments must be files you uploaded")
 	ErrEmptyTitle = errors.New("title cannot be empty")
+	ErrDemo       = errors.New("chatting with the assistant is turned off in the demo")
 )
 
 // Attachment is a file the user attached to a chat message. The model only sees its metadata.
@@ -44,7 +46,7 @@ type Attachment struct {
 // ErrorText turns an agent error into a message safe to show the user.
 func ErrorText(err error) string {
 	switch {
-	case errors.Is(err, ErrDisabled), errors.Is(err, ErrNotFound), errors.Is(err, ErrBusy),
+	case errors.Is(err, ErrDisabled), errors.Is(err, ErrDemo), errors.Is(err, ErrNotFound), errors.Is(err, ErrBusy),
 		errors.Is(err, ErrNotPending), errors.Is(err, ErrBadUpload):
 		return err.Error()
 	case errors.Is(err, context.DeadlineExceeded):
@@ -206,6 +208,9 @@ func (s *Service) end(convID uuid.UUID) {
 }
 
 func (s *Service) prepare(ctx context.Context, userID, convID uuid.UUID) (*runState, error) {
+	if demo.Enabled() {
+		return nil, ErrDemo
+	}
 	conv, err := s.store.GetAssistantConversation(ctx, store.GetAssistantConversationParams{ID: convID, UserID: userID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

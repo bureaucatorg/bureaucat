@@ -66,6 +66,7 @@ func main() {
 			cli.MigrateCommand(),
 			cli.NuxtCommand(),
 			cli.PopulateDBCommand(),
+			cli.DemoResetCommand(),
 			cli.LoginCommand(),
 			cli.LogoutCommand(),
 			cli.APICommand(),

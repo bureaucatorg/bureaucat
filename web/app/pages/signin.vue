@@ -18,10 +18,25 @@ const password = ref("");
 const showPassword = ref(false);
 const loading = ref(false);
 const error = ref<string | null>(null);
+const isDemo = ref(false);
 
 onMounted(async () => {
-  await fetchSSOProviders();
+  await Promise.all([fetchSSOProviders(), prefillDemo()]);
 });
+
+async function prefillDemo() {
+  try {
+    const res = await fetch("/api/v1/settings/demo");
+    if (!res.ok) return;
+    const data: { enabled: boolean; identifier?: string; password?: string } = await res.json();
+    if (!data.enabled || !data.identifier || !data.password) return;
+    isDemo.value = true;
+    identifier.value = data.identifier;
+    password.value = data.password;
+  } catch {
+    // Not a demo instance
+  }
+}
 
 const hasSSOProviders = computed(() => ssoProviders.value.google || ssoProviders.value.zitadel);
 
@@ -119,6 +134,10 @@ async function handleSubmit() {
           </div>
 
           <form @submit.prevent="handleSubmit" class="space-y-4">
+            <p v-if="isDemo" class="rounded-md bg-amber-100 p-3 text-center text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+              This is a demo instance loaded with 100k tasks, so you can try BureauCat at real-world scale. The data here, gets reset every night at 12:00 AM.
+            </p>
+
             <div v-if="error" role="alert" class="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               {{ error }}
             </div>

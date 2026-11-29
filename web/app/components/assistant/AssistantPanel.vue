@@ -9,6 +9,7 @@ import { renderAssistantMarkdown } from "~/utils/markdown";
 const { user } = useAuth();
 const {
   enabled,
+  demo,
   open,
   conversations,
   current,
@@ -188,8 +189,10 @@ watch(
 
 watch(
   open,
-  (isOpen) => {
-    if (isOpen && enabled.value) listConversations();
+  async (isOpen) => {
+    if (!isOpen || !(enabled.value || demo.value)) return;
+    await listConversations();
+    if (demo.value && !current.value && conversations.value[0]) await loadConversation(conversations.value[0].id);
   },
   { immediate: true }
 );
@@ -197,7 +200,7 @@ watch(
 
 <template>
   <aside
-    v-if="open && !enabled && user?.user_type === 'admin'"
+    v-if="open && !enabled && !demo && user?.user_type === 'admin'"
     class="fixed inset-y-0 left-12 z-40 flex w-[calc(100vw-3rem)] flex-col border-r bg-background md:w-[28rem] lg:w-[36rem]"
     aria-label="Assistant"
   >
@@ -218,7 +221,7 @@ watch(
     </div>
   </aside>
   <aside
-    v-else-if="open && enabled"
+    v-else-if="open && (enabled || demo)"
     class="fixed inset-y-0 left-12 z-40 flex w-[calc(100vw-3rem)] flex-col border-r bg-background md:w-[28rem] lg:w-[36rem]"
     aria-label="Assistant"
   >
@@ -282,7 +285,7 @@ watch(
       >
         <Trash2 class="size-4" />
       </Button>
-      <Button variant="ghost" size="icon" title="New chat" :disabled="busy" @click="startNew">
+      <Button v-if="!demo" variant="ghost" size="icon" title="New chat" :disabled="busy" @click="startNew">
         <MessageSquarePlus class="size-4" />
       </Button>
       <Button variant="ghost" size="icon" title="Close" @click="setOpen(false)">
@@ -293,10 +296,11 @@ watch(
     <div ref="scroller" class="flex-1 overflow-y-auto px-4 py-4" @click="onLinkClick">
       <div v-if="!messages.length" class="flex h-full flex-col items-center justify-center gap-4 text-center">
         <Bot class="size-8 text-muted-foreground" />
-        <p class="text-sm text-muted-foreground">
+        <p v-if="demo" class="text-sm text-muted-foreground">Pick a sample conversation from the list above.</p>
+        <p v-else class="text-sm text-muted-foreground">
           Ask about your tasks and projects. Any change needs your approval first.
         </p>
-        <div class="flex flex-col gap-2">
+        <div v-if="!demo" class="flex flex-col gap-2">
           <Button
             v-for="s in suggestions"
             :key="s"
@@ -390,7 +394,7 @@ watch(
                 <p v-if="actionsByCall.get(tc.id)!.result" class="mt-2 text-xs text-destructive">
                   {{ actionsByCall.get(tc.id)!.result }}
                 </p>
-                <div v-if="actionsByCall.get(tc.id)!.status === 'pending'" class="mt-3 flex justify-end gap-2">
+                <div v-if="actionsByCall.get(tc.id)!.status === 'pending' && !demo" class="mt-3 flex justify-end gap-2">
                   <Button size="sm" variant="outline" :disabled="busy" @click="resolve(actionsByCall.get(tc.id)!, false)">
                     Reject
                   </Button>
@@ -447,7 +451,10 @@ watch(
       </div>
     </div>
 
-    <form class="shrink-0 border-t p-3" @submit.prevent="submit">
+    <p v-if="demo" class="shrink-0 border-t p-3 text-center text-sm text-muted-foreground">
+      Chatting with the assistant is turned off in the demo.
+    </p>
+    <form v-else class="shrink-0 border-t p-3" @submit.prevent="submit">
       <p v-if="error" class="mb-2 text-xs text-destructive">{{ error }}</p>
       <div v-if="attachments.length || uploading" class="mb-2 flex flex-wrap gap-1.5">
         <span

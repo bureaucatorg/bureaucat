@@ -211,6 +211,11 @@ func (s *Service) VerifyChain(ctx context.Context, taskID uuid.UUID) (bool, erro
 	return true, nil
 }
 
+// Checksum returns the current-version checksum for rows written outside LogActivity (seeding).
+func Checksum(via, previousChecksum string, taskID uuid.UUID, activityType string, actorID uuid.UUID, fieldName *string, oldValue, newValue []byte, timestamp time.Time) string {
+	return calculateChecksum(ChecksumVersion, via, previousChecksum, taskID, activityType, actorID, fieldName, normalizeJSON(oldValue), normalizeJSON(newValue), timestamp.UTC())
+}
+
 // calculateChecksum generates a SHA-256 checksum for an activity entry.
 // Version 1 is the original formula; version 2 prefixes "v2" and appends via.
 func calculateChecksum(

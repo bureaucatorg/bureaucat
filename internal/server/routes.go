@@ -3,12 +3,14 @@ package server
 import (
 	"context"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/labstack/echo/v5"
 
 	"bereaucat/internal/auth"
 	"bereaucat/internal/buildinfo"
+	"bereaucat/internal/demo"
 )
 
 // feedbackCORS opens the feedback endpoints to any origin so users on
@@ -59,6 +61,7 @@ func (s *Server) registerRoutes() {
 		api.GET("/settings/sso", s.settingsHandler.GetSSOProviders)
 		api.GET("/settings/signup", s.settingsHandler.GetSignupSettings)
 	}
+	api.GET("/settings/demo", demoSettings)
 
 	// Public feedback endpoint — accepts cross-origin submissions from other
 	// self-hosted Bureaucat instances, so CORS is explicitly opened.
@@ -414,6 +417,15 @@ func (s *Server) registerRoutes() {
 			admin.PUT("/settings/feedback", s.feedbackHandler.UpdateAdminSettings)
 		}
 	}
+}
+
+// demoSettings exposes the demo login so /signin can prefill it; empty unless DEMO_MODE is on.
+func demoSettings(c *echo.Context) error {
+	email, password := os.Getenv("DEMO_USER_EMAIL"), os.Getenv("DEMO_USER_PASSWORD")
+	if !demo.Enabled() || email == "" || password == "" {
+		return c.JSON(http.StatusOK, map[string]any{"enabled": false})
+	}
+	return c.JSON(http.StatusOK, map[string]any{"enabled": true, "identifier": email, "password": password})
 }
 
 func healthCheck(c *echo.Context) error {

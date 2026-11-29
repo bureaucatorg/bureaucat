@@ -4,7 +4,7 @@ import { LayoutDashboard, FolderKanban, Eye, Repeat, Layers, Network, Bot, Timer
 const { user } = useAuth();
 const route = useRoute();
 const { feedbackPublic, fetchFeedbackPublicSettings } = useSettings();
-const { enabled: assistantEnabled, open: assistantOpen, fetchStatus: fetchAssistantStatus, setOpen: setAssistantOpen } = useAssistant();
+const { enabled: assistantEnabled, demo: assistantDemo, open: assistantOpen, fetchStatus: fetchAssistantStatus, setOpen: setAssistantOpen } = useAssistant();
 
 const profilePath = computed(() => (user.value ? `/profile/${user.value.id}` : "/"));
 
@@ -131,7 +131,7 @@ onMounted(() => {
       </NuxtLink>
 
       <button
-        v-if="assistantEnabled || user?.user_type === 'admin'"
+        v-if="assistantEnabled || assistantDemo || user?.user_type === 'admin'"
         type="button"
         title="Assistant"
         :aria-pressed="assistantOpen"

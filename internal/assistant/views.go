@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"bereaucat/internal/demo"
 	"bereaucat/internal/store"
 )
 
@@ -69,6 +70,9 @@ func (s *Service) ListConversations(ctx context.Context, userID uuid.UUID) ([]Co
 }
 
 func (s *Service) CreateConversation(ctx context.Context, userID uuid.UUID) (ConversationView, error) {
+	if demo.Enabled() {
+		return ConversationView{}, ErrDemo
+	}
 	row, err := s.store.CreateAssistantConversation(ctx, store.CreateAssistantConversationParams{UserID: userID})
 	if err != nil {
 		return ConversationView{}, err

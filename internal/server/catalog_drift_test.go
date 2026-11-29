@@ -36,6 +36,7 @@ var nonCatalogRoutes = map[string]bool{
 	"GET /api/v1/settings/branding/{}": true,
 	"GET /api/v1/settings/feedback":    true,
 	"GET /api/v1/settings/signup":      true,
+	"GET /api/v1/settings/demo":        true,
 	"GET /api/v1/settings/sso":         true,
 	"POST /api/v1/feedback":            true,
 	"POST /api/v1/me/feedback":         true,

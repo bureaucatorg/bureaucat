@@ -2,8 +2,8 @@
 import { Toaster as Sonner } from "@/components/ui/sonner";
 
 const { isAuthenticated, user } = useAuth();
-const { open, enabled, reset: resetAssistant } = useAssistant();
-const assistantOpen = computed(() => open.value && (enabled.value || user.value?.user_type === "admin"));
+const { open, enabled, demo, reset: resetAssistant } = useAssistant();
+const assistantOpen = computed(() => open.value && (enabled.value || demo.value || user.value?.user_type === "admin"));
 
 watch(isAuthenticated, (authed) => {
   if (!authed) resetAssistant();

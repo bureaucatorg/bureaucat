@@ -13,6 +13,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"bereaucat/internal/assistant"
+	"bereaucat/internal/demo"
 	"bereaucat/internal/store"
 )
 
@@ -29,6 +30,7 @@ func NewAssistantHandler(store store.Querier, service *assistant.Service) *Assis
 // AssistantStatusResponse tells the UI whether the assistant is available.
 type AssistantStatusResponse struct {
 	Enabled  bool   `json:"enabled"`
+	Demo     bool   `json:"demo"`
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 }
@@ -58,7 +60,7 @@ func (h *AssistantHandler) GetStatus(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load assistant settings")
 	}
-	return c.JSON(http.StatusOK, AssistantStatusResponse{Enabled: cfg.Enabled, Provider: cfg.Provider, Model: cfg.Model})
+	return c.JSON(http.StatusOK, AssistantStatusResponse{Enabled: cfg.Enabled, Demo: demo.Enabled(), Provider: cfg.Provider, Model: cfg.Model})
 }
 
 // ListConversations returns the current user's conversations, newest first.
@@ -95,6 +97,9 @@ func (h *AssistantHandler) CreateConversation(c *echo.Context) error {
 		return err
 	}
 	conv, err := h.service.CreateConversation(c.Request().Context(), userID)
+	if errors.Is(err, assistant.ErrDemo) {
+		return echo.NewHTTPError(http.StatusForbidden, err.Error())
+	}
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create conversation")
 	}

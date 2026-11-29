@@ -136,6 +136,7 @@ const CONVERSATION_KEY = "bureaucat:assistant-conversation";
 
 // Module-level shared state so the sidebar button and the panel stay in sync.
 const enabled = ref(false);
+const demo = ref(false);
 const statusLoaded = ref(false);
 const open = ref(false);
 const conversations = ref<AssistantConversation[]>([]);
@@ -160,9 +161,12 @@ export function useAssistant() {
   async function fetchStatus() {
     try {
       const res = await api("/status");
-      enabled.value = res.ok && (await res.json()).enabled === true;
+      const data = res.ok ? await res.json() : {};
+      enabled.value = data.enabled === true;
+      demo.value = data.demo === true;
     } catch {
       enabled.value = false;
+      demo.value = false;
     }
     statusLoaded.value = true;
     let savedId: string | null = null;
@@ -170,7 +174,7 @@ export function useAssistant() {
       open.value = sessionStorage.getItem(OPEN_KEY) === "1";
       savedId = sessionStorage.getItem(CONVERSATION_KEY);
     } catch {}
-    if (enabled.value && savedId && !current.value) {
+    if ((enabled.value || demo.value) && savedId && !current.value) {
       await loadConversation(savedId);
       if (!current.value) error.value = "";
     }
@@ -231,6 +235,7 @@ export function useAssistant() {
     conversations.value = [];
     setOpen(false);
     enabled.value = false;
+    demo.value = false;
   }
 
   async function deleteConversation(id: string) {
@@ -365,6 +370,7 @@ export function useAssistant() {
 
   return {
     enabled,
+    demo,
     statusLoaded,
     open,
     conversations,
