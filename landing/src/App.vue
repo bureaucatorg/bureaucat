@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { ArrowRight, ArrowDown, Sparkles, Server } from "lucide-vue-next";
+import { ArrowRight, ArrowDown, Sparkles, Server, Star, Package, Scale, WifiOff } from "lucide-vue-next";
 import SiteHeader from "./components/SiteHeader.vue";
 import SiteFooter from "./components/SiteFooter.vue";
 import CatLogo from "./components/CatLogo.vue";
@@ -15,6 +15,12 @@ const noBS = ref(false);
 function scrollToStory() {
   document.getElementById("chapter-1")?.scrollIntoView({ behavior: "smooth" });
 }
+
+const pillars = [
+  { icon: Package, label: "One binary", body: "Server, web app, migrations and CLI in a single small file. Add PostgreSQL and an S3-compatible bucket." },
+  { icon: Scale, label: "Open source", body: "AGPL-3.0, with no paid tier, seat limits or license server. Approvals, workflows and the audit log included." },
+  { icon: WifiOff, label: "Air-gapped", body: "No telemetry, no update checks. Copy it across the gap and point the AI assistant at a local model.", to: "/air-gapped" },
+];
 
 const primaryBtn =
   "inline-flex h-10 items-center gap-2 rounded-md bg-amber-500 px-6 text-sm font-medium text-amber-950 transition-colors hover:bg-amber-400";
@@ -47,7 +53,7 @@ const secondaryBtn =
           <div class="pointer-events-auto">
             <h1 id="hero-title" class="rise text-5xl leading-[1.02] font-bold tracking-[-0.035em] sm:text-6xl lg:text-[4.25rem]" style="--d: 120ms">
               <span class="mb-5 block font-mono text-[11px] font-medium tracking-[0.2em] text-amber-700 uppercase dark:text-amber-400">
-                Self-hosted · Open-source task manager
+                Open source · Self-hosted · Air-gapped
               </span>
               <template v-if="!noBS">
                 Bureaucracy<br />
@@ -72,9 +78,9 @@ const secondaryBtn =
 
             <p class="rise mt-8 max-w-xl text-lg leading-relaxed text-muted-foreground md:text-xl" style="--d: 240ms">
               <template v-if="!noBS">
-                Requests, sign-offs and to-dos, turned into tasks that move, with approval workflows, kanban boards and a tamper-evident audit log.
+                The open-source task manager in a single binary. Approval workflows, kanban boards and a tamper-evident audit log, on your own servers or fully air-gapped.
               </template>
-              <template v-else>Create tasks. Assign people. Track progress. That's it.<br/>Open Source. Self-hosted.</template>
+              <template v-else>Create tasks. Assign people. Track progress. That's it.<br/>Open source. Self-hosted. One binary.</template>
             </p>
 
             <div class="rise mt-9 flex flex-wrap items-center gap-3" style="--d: 360ms">
@@ -151,6 +157,23 @@ const secondaryBtn =
         </button>
       </section>
 
+      <section aria-label="Why BureauCat" class="border-y border-border/60 bg-card/40">
+        <ul class="mx-auto grid max-w-6xl grid-cols-1 md:grid-cols-3">
+          <li
+            v-for="p in pillars"
+            :key="p.label"
+            class="relative border-border/60 px-4 py-8 not-last:border-b md:px-6 md:not-last:border-r md:not-last:border-b-0"
+          >
+            <component :is="p.icon" class="size-5 text-amber-600 dark:text-amber-500" />
+            <h2 class="mt-3 font-mono text-[11px] font-medium tracking-[0.2em] text-amber-700 uppercase dark:text-amber-400">
+              <a v-if="p.to" :href="p.to" class="after:absolute after:inset-0 hover:underline underline-offset-4">{{ p.label }}</a>
+              <template v-else>{{ p.label }}</template>
+            </h2>
+            <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{{ p.body }}</p>
+          </li>
+        </ul>
+      </section>
+
       <LandingStory :no-bs="noBS" />
 
       <LandingDrawer :no-bs="noBS" />
@@ -166,10 +189,13 @@ const secondaryBtn =
             <template v-if="!noBS">Ready to make bureaucracy<br class="hidden sm:block" /> work for you?</template>
             <template v-else>Ready to get things done?</template>
           </h2>
-          <p class="mt-5 text-lg text-muted-foreground">Sign up, create a project, file your first task.</p>
+          <p class="mt-5 text-lg text-muted-foreground">Try the demo, or run it yourself in a minute.</p>
           <div class="mt-9 flex flex-wrap justify-center gap-3">
             <a :href="appLink('/signin')" :class="primaryBtn">Try the demo <ArrowRight class="size-4" /></a>
             <a href="/self-hosting" :class="secondaryBtn"><Server class="size-4" /> Self-host</a>
+            <a href="https://github.com/bureaucatorg/bureaucat" target="_blank" rel="noopener noreferrer" :class="secondaryBtn">
+              <Star class="size-4" /> Star on GitHub
+            </a>
           </div>
         </div>
       </section>

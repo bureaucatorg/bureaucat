@@ -4,7 +4,11 @@ import { ChevronDown } from "lucide-vue-next";
 const faqs = [
   {
     q: "What is BureauCat?",
-    a: "BureauCat is an open-source, self-hosted task manager built around approval workflows. Requests and sign-offs become numbered tasks that move through states such as Approval Pending, and every change is recorded in a tamper-evident audit log.",
+    a: "BureauCat is an open-source, self-hosted task manager and project management tool that ships as a single binary. Requests and sign-offs become numbered tasks that move through states such as Approval Pending, and every change is recorded in a tamper-evident audit log.",
+  },
+  {
+    q: "Is BureauCat a Jira or Plane alternative?",
+    a: "Yes. It covers projects, kanban boards, subtasks, cycles and modules, and it is free under AGPL-3.0 with no paid tier: approval states, workflow rules, the audit log, SSO and air-gapped installs are all in the open-source release.",
   },
   {
     q: "Is BureauCat free?",
@@ -12,7 +16,11 @@ const faqs = [
   },
   {
     q: "How do I self-host BureauCat?",
-    a: "Run the single bureaucat binary or the ghcr.io/bureaucatorg/bureaucat container image with a PostgreSQL database. Set DATABASE_URL and JWT_SECRET, then start it with bureaucat serve --migrate. The web app and API are served from one port.",
+    a: "Run the single bureaucat binary or the ghcr.io/bureaucatorg/bureaucat container image with PostgreSQL and an S3-compatible bucket such as Garage or RustFS. Set DATABASE_URL, JWT_SECRET and the S3 settings, then start it with bureaucat serve --migrate. The web app and API are served from one port.",
+  },
+  {
+    q: "Can BureauCat run air-gapped?",
+    a: "Yes. Copy the binary or the container image into the isolated network, point it at PostgreSQL and local S3-compatible storage, and start it. It sends no telemetry and makes no outbound connections you have not configured. Sign in with passwords or a self-hosted Zitadel, and point the AI assistant at a local OpenAI-compatible model such as Ollama or vLLM.",
   },
   {
     q: "How do approvals work?",
@@ -32,7 +40,7 @@ const faqs = [
 <template>
   <section aria-labelledby="faq-title" class="mx-auto max-w-3xl px-4 pb-24 md:px-6 md:pb-32">
     <p class="font-mono text-[11px] tracking-[0.2em] text-amber-700 uppercase dark:text-amber-400">
-      § 09 · Questions on file
+      § 11 · Questions on file
     </p>
     <h2 id="faq-title" class="mt-4 text-3xl font-bold tracking-tight md:text-5xl">Frequently asked questions</h2>
 

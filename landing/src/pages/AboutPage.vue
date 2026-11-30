@@ -4,7 +4,7 @@ import ProsePage from "../components/ProsePage.vue";
 
 <template>
   <ProsePage eyebrow="About" title="About BureauCat">
-    <p>BureauCat is an open-source, self-hosted task manager for teams whose work runs on requests and sign-offs. Purchase requests, access reviews, vendor renewals and everyday to-dos become numbered tasks, such as <code>DEVOPS-780</code>, that move through states you define. The default workflow includes <strong>Approval Pending</strong>, so a sign-off is a column on a board instead of an email thread.</p>
+    <p>BureauCat is an open-source, self-hosted task manager for teams whose work runs on requests and sign-offs. It ships as a single binary and runs on your own servers or on a fully air-gapped network. Purchase requests, access reviews, vendor renewals and everyday to-dos become numbered tasks, such as <code>DEVOPS-780</code>, that move through states you define. The default workflow includes <strong>Approval Pending</strong>, so a sign-off is a column on a board instead of an email thread.</p>
 
     <h2>What it does</h2>
     <ul>
@@ -12,6 +12,7 @@ import ProsePage from "../components/ProsePage.vue";
       <li>Subtasks, kanban boards, cycles and modules for planning</li>
       <li>Comments with @mentions and attachments, and batched notifications in-app, by email digest or as Mattermost DMs</li>
       <li>An append-only audit log where each entry is SHA-256 hash-chained to the one before it, so tampering is detectable</li>
+      <li>An AI assistant that works with cloud or local models, and an MCP server for Claude Code, Codex and other MCP clients</li>
       <li>Single sign-on with Google and Zitadel, API tokens, a CLI and a documented REST API</li>
     </ul>
 

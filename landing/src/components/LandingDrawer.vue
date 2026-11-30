@@ -5,7 +5,7 @@ import { KeyRound, Terminal, BookOpen, Filter, FileText, Palette, Network, Timer
 defineProps<{ noBs: boolean }>();
 
 const items = [
-  { icon: Bot, title: "AI assistant", body: "Ask in plain words. It files and updates tasks as you, and asks before risky changes." },
+  { icon: Bot, title: "AI assistant", body: "Ask in plain words. It files and updates tasks as you, and asks before risky changes. Cloud or local models." },
   { icon: Plug, title: "MCP server", body: "The same tools in Claude Code, Codex and other MCP clients, with a personal token." },
   { icon: Workflow, title: "Workflows", body: "Allowed transitions, who may move a task, auto-assign on entering a state." },
   { icon: ClipboardList, title: "Templates", body: "Typed, required fields that render into the description. Make them mandatory per project." },

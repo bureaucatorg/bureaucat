@@ -47,7 +47,7 @@ docker compose up -d`;
 
 <template>
   <ProsePage eyebrow="Self-hosting" title="Self Hosting BureauCat">
-    <p>BureauCat ships as one binary with the web app and database migrations built in. You bring PostgreSQL and an S3-compatible bucket for attachments; everything else is served from a single port.</p>
+    <p>BureauCat ships as one binary with the web app and database migrations built in. You bring PostgreSQL and an S3-compatible bucket for attachments; everything else is served from a single port. Running on a network with no internet access? See the <a href="/air-gapped">air-gapped install guide</a>.</p>
 
     <h2>What you need</h2>
     <ul>
@@ -74,7 +74,7 @@ docker compose up -d`;
       <li>Single sign-on with Google or Zitadel, optionally limited to your email domains</li>
       <li>SMTP for email digests, and a Mattermost bot for DM notifications</li>
       <li>Default projects and role for new users, and custom branding</li>
-      <li>The AI assistant's provider, model and API key</li>
+      <li>The AI assistant's provider, model and API key, including a local OpenAI-compatible endpoint such as Ollama</li>
     </ul>
 
     <h2>Environment variables</h2>

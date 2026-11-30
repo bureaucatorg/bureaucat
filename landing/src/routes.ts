@@ -1,6 +1,7 @@
 import type { Component } from "vue";
 import App from "./App.vue";
 import AboutPage from "./pages/AboutPage.vue";
+import AirGappedPage from "./pages/AirGappedPage.vue";
 import ContactPage from "./pages/ContactPage.vue";
 import DevelopersPage from "./pages/DevelopersPage.vue";
 import PrivacyPage from "./pages/PrivacyPage.vue";
@@ -24,7 +25,12 @@ export const routes: Record<string, Route> = {
   "/self-hosting": {
     component: SelfHostingPage,
     title: "Self-Host BureauCat — Docker, Binary and Configuration",
-    description: "Run BureauCat on your own servers with Docker Compose or a single binary: PostgreSQL, S3-compatible storage, environment variables, upgrades and backups.",
+    description: "Self-host BureauCat, the open-source task manager, with Docker Compose or a single binary: PostgreSQL, S3-compatible storage, environment variables, upgrades and backups.",
+  },
+  "/air-gapped": {
+    component: AirGappedPage,
+    title: "Air-Gapped Project Management — Open-Source BureauCat, One Binary",
+    description: "Run BureauCat, an open-source task manager, on an air-gapped network: one binary, PostgreSQL and local S3 storage, no telemetry, local AI models. Offline install and upgrade guide.",
   },
   "/contact": {
     component: ContactPage,
