@@ -13,25 +13,30 @@ LINE_COLOR = (128, 128, 128)
 NO_MOTION = "*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}"
 
 
-def pages(task: str) -> dict[str, tuple[str, bool]]:
+def pages(task: str, user_id: str) -> dict[str, tuple[str, bool, bool]]:
     key, num = task.rsplit("-", 1)
     return {
-        "dashboard": ("/dashboard", True),
-        "task": (f"/projects/{key}/tasks/{num}", False),
-        "stats": (f"/projects/{key}?tab=stats", False),
-        "workflow": (f"/projects/{key}?tab=workflow", False),
+        "dashboard": ("/dashboard", True, False),
+        "task": (f"/projects/{key}/tasks/{num}", False, False),
+        "stats": (f"/projects/{key}?tab=stats", False, False),
+        "workflow": (f"/projects/{key}?tab=workflow", False, False),
+        "graph": ("/graph?state_types=&users=demo&projects=ENG10", False, True),
+        "profile": (f"/profile/{user_id}", False, False),
+        "pomodoro": ("/pomodoro", False, False),
     }
 
 
-def sign_in(page, base: str, email: str, password: str) -> None:
+def sign_in(page, base: str, email: str, password: str) -> str:
     page.goto(f"{base}/signin", wait_until="networkidle")
     page.fill("#identifier", email)
     page.fill("#password", password)
-    page.click("button[type=submit]")
+    with page.expect_response(lambda r: r.url.endswith("/api/v1/signin")) as resp:
+        page.click("button[type=submit]")
     page.wait_for_url(lambda url: "/signin" not in url)
+    return resp.value.json()["user"]["id"]
 
 
-def capture(page, url: str, assistant: bool, mode: str, out: Path) -> None:
+def capture(page, url: str, assistant: bool, run_graph: bool, mode: str, out: Path) -> None:
     page.emulate_media(color_scheme=mode, reduced_motion="reduce")
     page.evaluate(
         "([mode, open]) => { localStorage.setItem('bureaucat-color-mode', mode); localStorage.setItem('bureaucat.workspaceSwitcherHintSeen', '1'); sessionStorage.setItem('bureaucat:assistant-open', open ? '1' : '0') }",
@@ -39,6 +44,10 @@ def capture(page, url: str, assistant: bool, mode: str, out: Path) -> None:
     )
     page.goto(url, wait_until="networkidle")
     page.add_style_tag(content=NO_MOTION)
+    if run_graph:
+        page.get_by_role("button", name="Run", exact=True).click()
+        page.wait_for_selector(".vue-flow__node", timeout=60_000)
+        page.wait_for_load_state("networkidle")
     page.wait_for_timeout(1000)
     page.screenshot(path=out)
 
@@ -72,12 +81,12 @@ def main() -> None:
     with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
         browser = pw.chromium.launch()
         page = browser.new_page(viewport={"width": args.width, "height": args.height}, device_scale_factor=args.scale)
-        sign_in(page, args.base_url, args.email, args.password)
-        for name, (path, assistant) in pages(args.task).items():
+        user_id = sign_in(page, args.base_url, args.email, args.password)
+        for name, (path, assistant, run_graph) in pages(args.task, user_id).items():
             shots = {}
             for mode in ("light", "dark"):
                 shots[mode] = Path(tmp) / f"{name}-{mode}.png"
-                capture(page, args.base_url + path, assistant, mode, shots[mode])
+                capture(page, args.base_url + path, assistant, run_graph, mode, shots[mode])
             stitch(shots["light"], shots["dark"], args.out / f"{name}.png")
             print(f"saved {args.out / name}.png")
         browser.close()

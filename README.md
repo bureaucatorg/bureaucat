@@ -64,6 +64,16 @@ Each screenshot shows the light theme in the top-left half and the dark theme in
     <td><a href="https://github.com/user-attachments/assets/2b9586f4-4626-4cdd-811f-9212f2f9f715"><img width="100%" alt="Workflow editor" src="https://github.com/user-attachments/assets/2b9586f4-4626-4cdd-811f-9212f2f9f715" /></a></td>
     <td><a href="https://github.com/user-attachments/assets/8b1b73df-83e6-4b3d-b14e-2877d6f5e211"><img width="100%" alt="Project stats" src="https://github.com/user-attachments/assets/8b1b73df-83e6-4b3d-b14e-2877d6f5e211" /></a></td>
   </tr>
+  <tr>
+    <th width="33%">Task graph</th>
+    <th width="33%">Profile</th>
+    <th width="33%">Pomodoro</th>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/user-attachments/assets/a6a3aa08-d34f-477c-8ec9-eff83d87c3ce"><img width="100%" alt="Task graph" src="https://github.com/user-attachments/assets/a6a3aa08-d34f-477c-8ec9-eff83d87c3ce" /></a></td>
+    <td><a href="https://github.com/user-attachments/assets/eced9cb9-b55b-4f7e-8db6-bdd9ef9cc66e"><img width="100%" alt="Profile" src="https://github.com/user-attachments/assets/eced9cb9-b55b-4f7e-8db6-bdd9ef9cc66e" /></a></td>
+    <td><a href="https://github.com/user-attachments/assets/c854862e-db0c-4591-af63-40332e49359c"><img width="100%" alt="Pomodoro timer" src="https://github.com/user-attachments/assets/c854862e-db0c-4591-af63-40332e49359c" /></a></td>
+  </tr>
 </table>
 
 ## Tech Stack

@@ -10,6 +10,9 @@
 | `task.png` | Task detail with subtasks and blockers (`ENG1-22` by default) |
 | `stats.png` | Stats tab of that task's project |
 | `workflow.png` | Workflow editor of that task's project |
+| `graph.png` | Task graph of the demo user's tasks in `ENG10` |
+| `profile.png` | The demo user's profile |
+| `pomodoro.png` | Pomodoro timer |
 
 ### 1. Prepare the instance
 
@@ -20,6 +23,8 @@ bureaucat --yes demoreset   # or: bureaucat populatedb
 ```
 
 Keep the default 100k tasks. The seed is deterministic for a given task count, so `ENG1-22` is the same task on every reset.
+
+Steps 2 and 3 are wrapped in `just generate-screenshots` (flags pass through, e.g. `just generate-screenshots --scale 2`).
 
 ### 2. Build the image
 

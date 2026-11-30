@@ -93,3 +93,9 @@ build-cli:
 # Run the Bureaucat CLI without building a binary first
 cli *args:
     go run ./cmd/bureaucat {{args}}
+
+# Capture README screenshots into docs/screenshots (needs the app on :1341 with DEMO_MODE=true)
+generate-screenshots *args:
+    mkdir -p docs/screenshots
+    podman build -f scripts/screenshots.Dockerfile -t bureaucat-screenshots scripts
+    podman run --rm --network host --user 0:0 -v "$PWD/docs/screenshots:/out:Z" -e DEMO_USER_EMAIL -e DEMO_USER_PASSWORD bureaucat-screenshots {{args}}
