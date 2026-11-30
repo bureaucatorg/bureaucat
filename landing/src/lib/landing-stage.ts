@@ -1,7 +1,7 @@
 const NS = "http://www.w3.org/2000/svg";
 const W = 800;
 const H = 640;
-export const CHAPTERS = 7;
+export const CHAPTERS = 9;
 // Scroll distance per chapter, as a fraction of the viewport height.
 export const CHAPTER_VH = 0.9;
 
@@ -100,50 +100,140 @@ interface Shared {
   nod: number;
 }
 
-// ─── § 01 · Meet the cat: loose paperwork orbits, then files itself ───
-function sceneIntake(): Scene {
+const typed = (el: SVGElement, text: string, f: number) => setText(el, text.slice(0, Math.round(text.length * clamp(f))));
+const arrowHead = (cls = "fill-foreground/50") => h("path", { d: "M0 0 L-9 -5 L-9 5 Z", class: cls });
+
+// ─── § 01 · Meet the cat: the assistant files work, and asks before it deletes ───
+function sceneAssistant(): Scene {
   const root = h("g");
-  const n = 9;
-  const tray = h("g", {}, [
-    h("path", { d: "M330 548 h140 l-10 22 h-120 z", class: "fill-amber-500/15 stroke-amber-600/60", "stroke-width": 1.5 }),
+  const PX = 190;
+  const PY = 40;
+  const PW = 570;
+  const PH = 530;
+  const L = PX + 24;
+  const panel = h("g", {}, [
+    card(PX, PY, PW, PH, 16),
+    h("circle", { cx: L + 5, cy: PY + 29, r: 5, class: "fill-amber-500" }),
+    sans(L + 18, PY + 34, 14, "BureauCat assistant", "fill-foreground", { "font-weight": 600 }),
+    mono(PX + PW - 24, PY + 33, 10.5, "RUNS AS YOU", "fill-muted-foreground", { "text-anchor": "end", "letter-spacing": 1.2 }),
+    h("line", { x1: PX, y1: PY + 54, x2: PX + PW, y2: PY + 54, class: "stroke-border", "stroke-width": 1 }),
   ]);
-  const counter = mono(400, 596, 12, "IN-TRAY · 0 / 9 FILED", "fill-muted-foreground", { "text-anchor": "middle", "letter-spacing": 1.5 });
-  root.append(tray, counter);
-  const tones = STATES.map((s) => s.color);
-  const papers = Array.from({ length: n }, (_, k) => {
+  root.append(panel);
+
+  const userMsg = (y: number, text: string) => {
+    const w = text.length * 7 + 28;
+    const x = PX + PW - 24 - w;
+    const t = sans(x + 14, y + 24, 13.5, "", "fill-amber-950", { "font-weight": 500 });
+    const g = h("g", {}, [h("rect", { x, y, width: w, height: 37, rx: 12, class: "fill-amber-500" }), t]);
+    root.append(g);
+    return { g, t, text };
+  };
+  const tool = (y: number, name: string) => {
     const g = h("g", {}, [
-      card(-20, -26, 40, 52, 4),
-      h("rect", { x: -13, y: -18, width: 12, height: 3.5, rx: 1.75, fill: tones[k % tones.length]! }),
-      lines(-13, -9, [26, 22, 26, 16]),
+      h("rect", { x: L, y, width: name.length * 6.7 + 40, height: 24, rx: 6, class: "fill-muted stroke-border", "stroke-width": 1 }),
+      h("path", { d: `M${L + 10} ${y + 12} l3 3 l6 -6`, class: "fill-none stroke-emerald-600", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+      mono(L + 26, y + 16, 11, name, "fill-muted-foreground"),
     ]);
     root.append(g);
     return g;
+  };
+
+  const msg1 = userMsg(112, "File a laptop request for Kiran, due Friday.");
+  const tools = [tool(166, "list_project_members"), tool(196, "create_task")];
+  const created = h("g", {}, [
+    card(L, 232, 330, 60, 10),
+    h("rect", { x: L, y: 232, width: 4, height: 60, rx: 2, class: "fill-amber-500" }),
+    mono(L + 16, 254, 11, "DEVOPS-781", "fill-muted-foreground"),
+    sans(L + 16, 278, 14, "Laptop for Kiran", "fill-foreground", { "font-weight": 600 }),
+    h("rect", { x: L + 176, y: 242, width: 98, height: 20, rx: 10, class: "fill-violet-500/10 stroke-violet-500/40", "stroke-width": 1 }),
+    mono(L + 225, 256, 10, "via assistant", "fill-violet-700 dark:fill-violet-300", { "text-anchor": "middle" }),
+    mono(L + 176, 282, 10, "due Fri", "fill-muted-foreground"),
+    avatar(L + 306, 262, 13, "KM", "violet"),
+  ]);
+  root.append(created);
+
+  const msg2 = userMsg(308, "Also delete the duplicate, DEVOPS-772.");
+  const AY = 362;
+  const head = mono(L + 16, AY + 24, 10.5, "NEEDS YOUR APPROVAL", "fill-amber-700 dark:fill-amber-400", { "letter-spacing": 1.5, "font-weight": 700 });
+  const approveBtn = h("g", {}, [
+    h("rect", { x: L + 16, y: AY + 56, width: 92, height: 28, rx: 7, class: "fill-amber-500" }),
+    sans(L + 62, AY + 75, 13, "Approve", "fill-amber-950", { "text-anchor": "middle", "font-weight": 600 }),
+  ]);
+  const rejectBtn = h("g", {}, [
+    h("rect", { x: L + 118, y: AY + 56, width: 80, height: 28, rx: 7, class: "fill-card stroke-border", "stroke-width": 1.2 }),
+    sans(L + 158, AY + 75, 13, "Reject", "fill-foreground", { "text-anchor": "middle", "font-weight": 500 }),
+  ]);
+  const resolved = mono(L + 16, AY + 75, 11.5, "✓ approved · DEVOPS-772 deleted", "fill-emerald-700 dark:fill-emerald-400", { "font-weight": 600 });
+  const approval = h("g", {}, [
+    card(L, AY, 380, 100, 10, "fill-card stroke-amber-500/60"),
+    head,
+    sans(L + 16, AY + 46, 14, "delete_task · DEVOPS-772", "fill-foreground", { "font-weight": 600 }),
+    approveBtn,
+    rejectBtn,
+    resolved,
+  ]);
+  root.append(approval);
+
+  const chLabel = mono(L, 494, 10.5, "SAME CAT, ALSO IN", "fill-muted-foreground", { "letter-spacing": 1.5 });
+  root.append(chLabel);
+  let cx = L;
+  const channels = ["Web chat", "Mattermost · reply yes / no", "MCP · Claude Code, Codex"].map((name) => {
+    const w = name.length * 6.6 + 22;
+    const g = h("g", {}, [
+      h("rect", { x: cx, y: 506, width: w, height: 26, rx: 13, class: "fill-amber-500/10 stroke-amber-500/40", "stroke-width": 1 }),
+      mono(cx + w / 2, 523, 11, name, "fill-foreground", { "text-anchor": "middle" }),
+    ]);
+    cx += w + 8;
+    root.append(g);
+    return g;
   });
-  let filed = -1;
+
+  const cursor = h("path", { d: "M0 0 V17 L4.5 13 L7.5 20 L10.5 18.8 L7.5 12 H13 Z", class: "fill-foreground stroke-card", "stroke-width": 1.2, "stroke-linejoin": "round" });
+  root.append(cursor);
+
+  let wasResolved: boolean | null = null;
   return {
     root,
-    update(p, t) {
-      let done = 0;
-      papers.forEach((g, k) => {
-        const a = (k / n) * Math.PI * 2 + t * 0.18 + p * 1.4;
-        const depth = Math.sin(a);
-        const ox = 400 + Math.cos(a) * 310;
-        const oy = 300 + depth * 205;
-        const os = 0.85 + depth * 0.25;
-        const or = Math.sin(t * 0.6 + k * 1.7) * 28 + k * 37;
-        const sx = 400 + (k % 2 ? 2 : -2);
-        const sy = 540 - k * 3.4;
-        const sr = ((k % 3) - 1) * 2.5;
-        const f = easeInOut(range(p, 0.12 + k * 0.045, 0.45 + k * 0.045));
-        if (f > 0.99) done++;
-        tf(g, lerp(ox, sx, f), lerp(oy, sy, f), lerp(os, 1.15, f), lerp(or, sr, f));
-      });
-      op(tray, range(p, 0.05, 0.25));
-      op(counter, range(p, 0.1, 0.3));
-      if (done !== filed) {
-        filed = done;
-        setText(counter, `IN-TRAY · ${done} / ${n} FILED`);
+    update(p) {
+      const pf = range(p, 0.1, 0.22);
+      tf(panel, 0, (1 - easeOut(pf)) * 24);
+      op(panel, pf);
+
+      op(msg1.g, range(p, 0.14, 0.17));
+      typed(msg1.t, msg1.text, range(p, 0.16, 0.26));
+      tools.forEach((g, i) => op(g, range(p, 0.28 + i * 0.05, 0.31 + i * 0.05)));
+      const cf = range(p, 0.37, 0.44);
+      tf(created, 0, (1 - easeBack(cf)) * 18);
+      op(created, cf);
+
+      op(msg2.g, range(p, 0.46, 0.49));
+      typed(msg2.t, msg2.text, range(p, 0.47, 0.56));
+      const af = range(p, 0.57, 0.62);
+      tf(approval, 0, (1 - easeBack(af)) * 18);
+      op(approval, af);
+
+      const move = easeInOut(range(p, 0.62, 0.7));
+      tf(cursor, lerp(PX + PW - 60, L + 70, move), lerp(540, AY + 72, move));
+      op(cursor, range(p, 0.6, 0.63) * (1 - range(p, 0.78, 0.82)));
+      const press = range(p, 0.7, 0.73);
+      about(approveBtn, L + 62, AY + 70, 1 - Math.sin(press * Math.PI) * 0.08);
+
+      const done = p >= 0.73;
+      if (done !== wasResolved) {
+        wasResolved = done;
+        setText(head, done ? "APPROVED" : "NEEDS YOUR APPROVAL");
       }
+      const gone = 1 - range(p, 0.73, 0.76);
+      op(approveBtn, gone);
+      op(rejectBtn, gone);
+      op(resolved, range(p, 0.74, 0.78));
+
+      op(chLabel, range(p, 0.8, 0.84));
+      channels.forEach((g, i) => {
+        const f = range(p, 0.82 + i * 0.04, 0.88 + i * 0.04);
+        tf(g, 0, (1 - easeBack(f)) * 12);
+        op(g, f);
+      });
     },
   };
 }
@@ -225,7 +315,130 @@ function sceneHierarchy(): Scene {
   };
 }
 
-// ─── § 03 · Lifecycle: one task rides the default states ───
+// ─── § 03 · Templates: typed, required fields rendered into the description ───
+function sceneTemplates(): Scene {
+  const root = h("g");
+  const KX = 60;
+  const KY = 60;
+  const KW = 250;
+  const picker = h("g", {}, [
+    card(KX, KY, KW, 180, 12),
+    mono(KX + 18, KY + 28, 10.5, "TEMPLATES · DEVOPS", "fill-muted-foreground", { "letter-spacing": 1.5 }),
+  ]);
+  const pick = h("rect", { x: KX + 8, y: KY + 84, width: KW - 16, height: 36, rx: 8, class: "fill-amber-500/12 stroke-amber-500/50", "stroke-width": 1 });
+  picker.append(pick);
+  ["Laptop request", "Vendor renewal", "Access review"].forEach((name, i) => {
+    picker.append(
+      h("rect", { x: KX + 20, y: KY + 53 + i * 44, width: 11, height: 14, rx: 2, class: "fill-none stroke-muted-foreground/60", "stroke-width": 1.2 }),
+      sans(KX + 42, KY + 65 + i * 44, 13.5, name, "fill-foreground", { "font-weight": 550 }),
+    );
+  });
+  const mandatory = h("g", {}, [
+    h("rect", { x: KX, y: KY + 196, width: KW, height: 26, rx: 13, class: "fill-muted stroke-border", "stroke-width": 1 }),
+    mono(KX + KW / 2, KY + 213, 10.5, "this project requires a template", "fill-muted-foreground", { "text-anchor": "middle" }),
+  ]);
+  root.append(picker, mandatory);
+
+  const FX = 340;
+  const FY = 40;
+  const FW = 400;
+  const fields = [
+    { label: "VENDOR", type: "text", value: "Acme Cloud", req: true },
+    { label: "ANNUAL COST", type: "number", value: "48000", req: true },
+    { label: "RENEWAL TERM", type: "select ▾", value: "Multi-year", req: true },
+    { label: "NOTES", type: "textarea", value: "Includes premium support", req: false },
+  ];
+  const count = mono(FX + FW - 20, FY + 34, 10.5, "0 / 3 required", "fill-muted-foreground", { "text-anchor": "end" });
+  const form = h("g", {}, [card(FX, FY, FW, 340, 12), sans(FX + 20, FY + 34, 16, "Vendor renewal", "fill-foreground", { "font-weight": 650 }), count]);
+  const inputs = fields.map((f, k) => {
+    const y = FY + 56 + k * 62;
+    const value = sans(FX + 32, y + 39, 13.5, "", "fill-foreground");
+    form.append(
+      mono(FX + 20, y + 10, 10, f.req ? `${f.label} *` : f.label, "fill-muted-foreground", { "letter-spacing": 1.2 }),
+      mono(FX + FW - 20, y + 10, 10, f.type, "fill-muted-foreground/70", { "text-anchor": "end" }),
+      h("rect", { x: FX + 20, y: y + 18, width: FW - 40, height: 32, rx: 7, class: "fill-background stroke-border", "stroke-width": 1.2 }),
+      value,
+    );
+    return { value, x: FX + 32, y: y + 39 };
+  });
+  const defaults = h("g", {}, [
+    mono(FX + 20, FY + 318, 10, "DEFAULTS", "fill-muted-foreground", { "letter-spacing": 1.2 }),
+    h("rect", { x: FX + 92, y: FY + 304, width: 56, height: 20, rx: 10, fill: "#F973161f", stroke: "#F9731666" }),
+    mono(FX + 120, FY + 318, 10, "High", "fill-foreground", { "text-anchor": "middle" }),
+    h("rect", { x: FX + 156, y: FY + 304, width: 68, height: 20, rx: 10, fill: "#0EA5E91f", stroke: "#0EA5E966" }),
+    mono(FX + 190, FY + 318, 10, "finance", "fill-foreground", { "text-anchor": "middle" }),
+    avatar(FX + 246, FY + 314, 11, "KM", "violet"),
+  ]);
+  form.append(defaults);
+  root.append(form);
+
+  const RX = 60;
+  const RY = 410;
+  const result = h("g", {}, [
+    card(RX, RY, 680, 180, 14),
+    mono(RX + 20, RY + 28, 11, "DEVOPS-784", "fill-muted-foreground", { "letter-spacing": 1 }),
+    sans(RX + 20, RY + 54, 17, "Renew Acme Cloud", "fill-foreground", { "font-weight": 650 }),
+    h("line", { x1: RX + 20, y1: RY + 72, x2: RX + 660, y2: RY + 72, class: "stroke-border", "stroke-dasharray": "4 5", "stroke-width": 1.2 }),
+  ]);
+  const meta = h("g", {}, [
+    h("rect", { x: RX + 470, y: RY + 18, width: 56, height: 20, rx: 10, fill: "#F973161f", stroke: "#F9731666" }),
+    mono(RX + 498, RY + 32, 10, "High", "fill-foreground", { "text-anchor": "middle" }),
+    h("rect", { x: RX + 534, y: RY + 18, width: 68, height: 20, rx: 10, fill: "#0EA5E91f", stroke: "#0EA5E966" }),
+    mono(RX + 568, RY + 32, 10, "finance", "fill-foreground", { "text-anchor": "middle" }),
+    avatar(RX + 630, RY + 28, 12, "KM", "violet"),
+  ]);
+  result.append(meta);
+  const slots = fields.map((f, k) => {
+    const x = RX + 20 + (k % 2) * 330;
+    const y = RY + 100 + Math.floor(k / 2) * 46;
+    const label = mono(x, y, 10, f.label, "fill-muted-foreground/80", { "letter-spacing": 1.2 });
+    const value = h("g", {}, [sans(x, y + 20, 14, f.value, "fill-foreground", { "font-weight": 600 })]);
+    result.append(label, value);
+    return { label, value, dx: inputs[k]!.x - x, dy: inputs[k]!.y - (y + 20) };
+  });
+  root.append(result);
+
+  let lastFilled = -1;
+  return {
+    root,
+    update(p) {
+      const kf = range(p, 0, 0.1);
+      tf(picker, (1 - easeOut(kf)) * -20, 0);
+      op(picker, kf);
+      op(pick, range(p, 0.08, 0.13));
+      const ff = range(p, 0.12, 0.2);
+      tf(form, (1 - easeOut(ff)) * 24, 0);
+      op(form, ff);
+      op(defaults, range(p, 0.16, 0.22));
+
+      let filled = 0;
+      inputs.forEach((inp, k) => {
+        const f = range(p, 0.2 + k * 0.08, 0.27 + k * 0.08);
+        typed(inp.value, fields[k]!.value, f);
+        if (f >= 1 && fields[k]!.req) filled++;
+      });
+      if (filled !== lastFilled) {
+        lastFilled = filled;
+        setText(count, filled === 3 ? "✓ 3 / 3 required" : `${filled} / 3 required`);
+        count.style.fill = filled === 3 ? "#16A34A" : "";
+      }
+
+      const rf = range(p, 0.55, 0.62);
+      tf(result, 0, (1 - easeOut(rf)) * 24);
+      op(result, rf);
+      op(meta, range(p, 0.62, 0.7));
+      slots.forEach((s, k) => {
+        const f = easeInOut(range(p, 0.6 + k * 0.05, 0.72 + k * 0.05));
+        tf(s.value, s.dx * (1 - f), s.dy * (1 - f));
+        op(s.value, f > 0 ? 1 : 0);
+        op(s.label, range(p, 0.66 + k * 0.05, 0.72 + k * 0.05));
+      });
+      op(mandatory, range(p, 0.88, 0.95));
+    },
+  };
+}
+
+// ─── § 04 · Lifecycle: one task rides the default states ───
 function sceneLifecycle(shared: Shared): Scene {
   const root = h("g");
   const X0 = 80;
@@ -383,7 +596,154 @@ function sceneLifecycle(shared: Shared): Scene {
   };
 }
 
-// ─── § 04 · Subtasks, the board, cycles and modules ───
+// ─── § 05 · Workflow: allowed transitions, movers and on-enter assignees ───
+function sceneWorkflow(): Scene {
+  const root = h("g");
+  const track = h("rect", { x: 146, y: 75, width: 38, height: 20, rx: 10, class: "fill-muted stroke-border", "stroke-width": 1 });
+  const knob = h("circle", { cx: 156, cy: 85, r: 7, class: "fill-card stroke-border", "stroke-width": 1 });
+  const toggleText = mono(194, 89.5, 11, "off", "fill-muted-foreground");
+  const toggle = h("g", {}, [
+    mono(60, 60, 10.5, "PROJECT · DEVOPS", "fill-muted-foreground", { "letter-spacing": 1.5 }),
+    sans(60, 90, 16, "Workflow", "fill-foreground", { "font-weight": 600 }),
+    track,
+    knob,
+    toggleText,
+  ]);
+  root.append(toggle);
+
+  const NY = 220;
+  const NW = 150;
+  const NH = 44;
+  const nx = (i: number) => 40 + i * 190;
+  const mid = (i: number) => nx(i) + NW / 2;
+  const nodes = [1, 2, 3, 6].map((si, i) => {
+    const s = STATES[si]!;
+    const g = h("g", {}, [
+      card(nx(i), NY, NW, NH, 10),
+      h("circle", { cx: nx(i) + 18, cy: NY + 22, r: 5, fill: s.color }),
+      sans(nx(i) + 30, NY + 26.5, 12.5, s.name, "fill-foreground", { "font-weight": 600 }),
+    ]);
+    root.append(g);
+    return g;
+  });
+
+  const edges = [0, 1, 2].map((i) => {
+    const x1 = nx(i) + NW + 4;
+    const x2 = nx(i + 1) - 4;
+    const line = h("line", { x1, y1: NY + 22, x2, y2: NY + 22, pathLength: 1, "stroke-dasharray": "1 1", class: "stroke-foreground/50", "stroke-width": 1.6 });
+    const tip = arrowHead();
+    tip.setAttribute("transform", `translate(${x2} ${NY + 22})`);
+    root.append(line, tip);
+    return { line, tip };
+  });
+  const back = h("path", { d: `M${mid(1)} ${NY - 4} Q${(mid(0) + mid(1)) / 2} ${NY - 74} ${mid(0)} ${NY - 6}`, pathLength: 1, "stroke-dasharray": "1 1", class: "fill-none stroke-foreground/35", "stroke-width": 1.4 });
+  const backTip = arrowHead("fill-foreground/35");
+  backTip.setAttribute("transform", `translate(${mid(0)} ${NY - 4}) rotate(143)`);
+  const backLabel = mono((mid(0) + mid(1)) / 2, NY - 60, 10, "send back", "fill-muted-foreground", { "text-anchor": "middle" });
+  root.append(back, backTip, backLabel);
+
+  const moverRect = h("rect", { x: 352, y: 184, width: 96, height: 22, rx: 11, class: "fill-card stroke-border", "stroke-width": 1.2 });
+  const movers = h("g", {}, [moverRect, mono(400, 199, 10.5, "movers · KM", "fill-foreground", { "text-anchor": "middle" })]);
+  const onEnterRect = h("rect", { x: mid(1) - 86, y: NY + 58, width: 172, height: 26, rx: 13, class: "fill-amber-500/10 stroke-amber-500/40", "stroke-width": 1 });
+  const onEnter = h("g", {}, [
+    onEnterRect,
+    mono(mid(1) - 74, NY + 75, 10.5, "on enter → assign", "fill-amber-700 dark:fill-amber-400"),
+    avatar(mid(1) + 68, NY + 71, 9, "KM", "violet"),
+  ]);
+  root.append(movers, onEnter);
+
+  const arcMid = { x: (mid(0) + 2 * ((mid(0) + mid(3)) / 2) + mid(3)) / 4, y: (NY + NH + 2 * 400 + NY + NH) / 4 };
+  const forbidden = h("path", { d: `M${mid(0)} ${NY + NH + 4} Q${(mid(0) + mid(3)) / 2} 400 ${mid(3)} ${NY + NH + 4}`, pathLength: 1, "stroke-dasharray": "1 1", class: "fill-none stroke-red-500", "stroke-width": 2, "stroke-linecap": "round" });
+  const cross = h("g", {}, [
+    h("circle", { r: 13, class: "fill-card stroke-red-500", "stroke-width": 2 }),
+    h("path", { d: "M-5 -5 L5 5 M5 -5 L-5 5", class: "stroke-red-500", "stroke-width": 2.2, "stroke-linecap": "round" }),
+  ]);
+  tf(cross, arcMid.x, arcMid.y);
+  const crossLabel = mono(arcMid.x, arcMid.y + 34, 11, "Todo → Done isn't an allowed move", "fill-red-600 dark:fill-red-400", { "text-anchor": "middle", "font-weight": 600 });
+  root.append(forbidden, cross, crossLabel);
+
+  const tokenAv = avatar(44, 0, 10, "KM", "violet");
+  const token = h("g", {}, [
+    h("rect", { x: -64, y: -15, width: 128, height: 30, rx: 8, class: "fill-card stroke-amber-500", "stroke-width": 1.6 }),
+    mono(-10, 4, 11, "DEVOPS-780", "fill-foreground", { "text-anchor": "middle", "font-weight": 600 }),
+    tokenAv,
+  ]);
+  root.append(token);
+
+  const note = h("g", {}, [
+    h("rect", { x: 210, y: 452, width: 380, height: 34, rx: 17, class: "fill-muted stroke-border", "stroke-width": 1 }),
+    mono(400, 473.5, 11, "OPT-IN PER PROJECT · ADMINS FOLLOW IT TOO", "fill-foreground", { "text-anchor": "middle", "letter-spacing": 1 }),
+  ]);
+  root.append(note);
+
+  const keys: [number, number][] = [[0.6, 0], [0.68, 1], [0.74, 1], [0.82, 2], [0.85, 2], [0.93, 3]];
+  let on: boolean | null = null;
+  return {
+    root,
+    update(p) {
+      op(toggle, range(p, 0, 0.05));
+      const flip = easeInOut(range(p, 0.05, 0.1));
+      knob.setAttribute("cx", f2(lerp(156, 174, flip)));
+      if (flip > 0.5 !== on) {
+        on = flip > 0.5;
+        track.style.fill = on ? "#F59E0B" : "";
+        setText(toggleText, on ? "enforced" : "off");
+      }
+
+      nodes.forEach((g, i) => {
+        const f = range(p, 0.06 + i * 0.035, 0.14 + i * 0.035);
+        tf(g, 0, (1 - easeBack(f)) * 16);
+        op(g, f);
+      });
+      edges.forEach(({ line, tip }, i) => {
+        const f = range(p, 0.16 + i * 0.04, 0.22 + i * 0.04);
+        draw(line, f);
+        op(tip, f >= 1 ? 1 : 0);
+      });
+      const bf = range(p, 0.27, 0.33);
+      draw(back, bf);
+      op(backTip, bf >= 1 ? 1 : 0);
+      op(backLabel, bf);
+      op(movers, range(p, 0.3, 0.35));
+      op(onEnter, range(p, 0.33, 0.38));
+
+      const ff = range(p, 0.44, 0.52);
+      const fade = 1 - range(p, 0.62, 0.66);
+      draw(forbidden, ff * 0.5);
+      op(forbidden, ff > 0 ? fade : 0);
+      const xf = range(p, 0.52, 0.55);
+      tf(cross, arcMid.x, arcMid.y, easeBack(xf));
+      op(cross, xf * fade);
+      op(crossLabel, range(p, 0.53, 0.57) * fade);
+
+      let pos = 0;
+      for (let i = 0; i < keys.length - 1; i++) {
+        const [pa, ia] = keys[i]!;
+        const [pb, ib] = keys[i + 1]!;
+        if (p >= pa && p <= pb) {
+          pos = lerp(ia, ib, easeInOut(range(p, pa, pb)));
+          break;
+        }
+        if (p > pb) pos = ib;
+      }
+      const shake = Math.sin(range(p, 0.52, 0.58) * Math.PI * 6) * (1 - range(p, 0.52, 0.58)) * 6;
+      const tk = range(p, 0.38, 0.42);
+      tf(token, lerp(mid(0), mid(3), pos / 3) + shake, 132 - (1 - easeOut(tk)) * 14);
+      op(token, tk);
+      const af = range(p, 0.68, 0.72);
+      tf(tokenAv, 44, (1 - easeBack(af)) * -16);
+      op(tokenAv, af);
+      onEnterRect.style.strokeWidth = p > 0.66 && p < 0.74 ? "2.5" : "";
+
+      const passing = p > 0.74 && p < 0.84;
+      moverRect.style.stroke = passing ? "#22C55E" : "";
+      moverRect.style.strokeWidth = passing ? "2" : "";
+      op(note, range(p, 0.9, 0.96));
+    },
+  };
+}
+
+// ─── § 06 · Subtasks, the board, cycles and modules ───
 function scenePlanning(): Scene {
   const root = h("g");
   const parent = h("g", {}, [
@@ -520,7 +880,7 @@ function scenePlanning(): Scene {
   };
 }
 
-// ─── § 05 · Graph view: people and tasks, with subtask edges ───
+// ─── § 07 · Graph view: people and tasks, with subtask edges ───
 function sceneGraph(): Scene {
   const root = h("g");
   const cam = h("g");
@@ -538,26 +898,33 @@ function sceneGraph(): Scene {
     { id: "SN", x: 205, y: 470, kind: "user", tone: "emerald" },
     { id: "DP", x: 620, y: 485, kind: "user", tone: "rose" },
   ];
-  const edges: [string, string, boolean][] = [
-    ["DEVOPS-780", "DEVOPS-781", true],
-    ["DEVOPS-780", "DEVOPS-782", true],
-    ["DEVOPS-780", "DEVOPS-783", true],
-    ["AR", "DEVOPS-781", false],
-    ["AR", "ACCT-91", false],
-    ["KM", "DEVOPS-782", false],
-    ["KM", "ACCT-92", false],
-    ["SN", "DEVOPS-783", false],
-    ["SN", "ACCT-91", false],
-    ["DP", "DEVOPS-780", false],
-    ["DP", "ACCT-92", false],
+  type Kind = "assigned" | "subtask" | "blocks";
+  const edges: [string, string, Kind][] = [
+    ["DEVOPS-780", "DEVOPS-781", "subtask"],
+    ["DEVOPS-780", "DEVOPS-782", "subtask"],
+    ["DEVOPS-780", "DEVOPS-783", "subtask"],
+    ["AR", "DEVOPS-781", "assigned"],
+    ["AR", "ACCT-91", "assigned"],
+    ["KM", "DEVOPS-782", "assigned"],
+    ["KM", "ACCT-92", "assigned"],
+    ["SN", "DEVOPS-783", "assigned"],
+    ["SN", "ACCT-91", "assigned"],
+    ["DP", "DEVOPS-780", "assigned"],
+    ["DP", "ACCT-92", "assigned"],
+    ["DEVOPS-781", "DEVOPS-782", "blocks"],
   ];
-  const edgeEls = edges.map(([, , sub]) => {
-    const l = h("line", sub
-      ? { class: "stroke-amber-500", "stroke-width": 2, "stroke-dasharray": "5 5", "stroke-linecap": "round" }
-      : { class: "stroke-foreground/25", "stroke-width": 1.4 });
+  const EDGE_ATTRS: Record<Kind, Attrs> = {
+    subtask: { class: "stroke-amber-500", "stroke-width": 2, "stroke-dasharray": "5 5", "stroke-linecap": "round" },
+    assigned: { class: "stroke-foreground/25", "stroke-width": 1.4 },
+    blocks: { class: "stroke-red-500", "stroke-width": 2, "stroke-linecap": "round" },
+  };
+  const edgeEls = edges.map(([, , kind]) => {
+    const l = h("line", EDGE_ATTRS[kind]);
     cam.append(l);
     return l;
   });
+  const blockTip = arrowHead("fill-red-500");
+  cam.append(blockTip);
   for (const n of nodes) {
     if (n.kind === "user") {
       n.el = h("g", {}, [
@@ -575,15 +942,20 @@ function sceneGraph(): Scene {
     }
     cam.append(n.el!);
   }
+  const legendTip = arrowHead("fill-red-500");
+  legendTip.setAttribute("transform", "translate(630 598) scale(0.7)");
   const legend = h("g", {}, [
-    h("circle", { cx: 238, cy: 598, r: 6, class: "fill-sky-100 stroke-sky-800/40" }),
-    mono(250, 602, 11, "person", "fill-muted-foreground"),
-    h("rect", { x: 318, y: 591, width: 18, height: 14, rx: 4, class: "fill-card stroke-border" }),
-    mono(342, 602, 11, "task", "fill-muted-foreground"),
-    h("line", { x1: 396, y1: 598, x2: 420, y2: 598, class: "stroke-foreground/40", "stroke-width": 1.4 }),
-    mono(426, 602, 11, "assigned", "fill-muted-foreground"),
-    h("line", { x1: 504, y1: 598, x2: 528, y2: 598, class: "stroke-amber-500", "stroke-width": 2, "stroke-dasharray": "5 4" }),
-    mono(534, 602, 11, "subtask", "fill-muted-foreground"),
+    h("circle", { cx: 188, cy: 598, r: 6, class: "fill-sky-100 stroke-sky-800/40" }),
+    mono(200, 602, 11, "person", "fill-muted-foreground"),
+    h("rect", { x: 268, y: 591, width: 18, height: 14, rx: 4, class: "fill-card stroke-border" }),
+    mono(292, 602, 11, "task", "fill-muted-foreground"),
+    h("line", { x1: 346, y1: 598, x2: 370, y2: 598, class: "stroke-foreground/40", "stroke-width": 1.4 }),
+    mono(376, 602, 11, "assigned", "fill-muted-foreground"),
+    h("line", { x1: 454, y1: 598, x2: 478, y2: 598, class: "stroke-amber-500", "stroke-width": 2, "stroke-dasharray": "5 4" }),
+    mono(484, 602, 11, "subtask", "fill-muted-foreground"),
+    h("line", { x1: 606, y1: 598, x2: 628, y2: 598, class: "stroke-red-500", "stroke-width": 2 }),
+    legendTip,
+    mono(638, 602, 11, "blocks", "fill-muted-foreground"),
   ]);
   root.append(legend);
   const pos = new Map<string, { x: number; y: number }>();
@@ -604,23 +976,37 @@ function sceneGraph(): Scene {
         tf(n.el!, x, y, lerp(0.3, 1, easeOut(f)));
         op(n.el!, f * 3);
       });
-      edges.forEach(([a, b], i) => {
-        const A = pos.get(a)!;
-        const B = pos.get(b)!;
+      edges.forEach(([a, b, kind], i) => {
+        let A = pos.get(a)!;
+        let B = pos.get(b)!;
+        if (kind === "blocks") {
+          const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+          const ux = (B.x - A.x) / len;
+          const uy = (B.y - A.y) / len;
+          A = { x: A.x + ux * 52, y: A.y + uy * 52 };
+          B = { x: B.x - ux * 56, y: B.y - uy * 56 };
+        }
         const d = easeOut(range(p, 0.42 + i * 0.025, 0.6 + i * 0.025));
         const l = edgeEls[i]!;
+        const x2 = lerp(A.x, B.x, d);
+        const y2 = lerp(A.y, B.y, d);
         l.setAttribute("x1", f2(A.x));
         l.setAttribute("y1", f2(A.y));
-        l.setAttribute("x2", f2(lerp(A.x, B.x, d)));
-        l.setAttribute("y2", f2(lerp(A.y, B.y, d)));
+        l.setAttribute("x2", f2(x2));
+        l.setAttribute("y2", f2(y2));
         op(l, d > 0 ? 1 : 0);
+        if (kind === "blocks") {
+          const ang = (Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI;
+          blockTip.setAttribute("transform", `translate(${f2(x2)} ${f2(y2)}) rotate(${f2(ang)})`);
+          op(blockTip, d > 0.05 ? 1 : 0);
+        }
       });
       op(legend, range(p, 0.7, 0.82));
     },
   };
 }
 
-// ─── § 06 · Comments, 15-minute batching, email digest, Mattermost ───
+// ─── § 08 · Comments, 15-minute batching, email digest, Mattermost ───
 function sceneNotify(): Scene {
   const root = h("g");
   const bubble = h("g", {}, [
@@ -764,7 +1150,7 @@ function sceneNotify(): Scene {
   };
 }
 
-// ─── § 07 · Append-only, hash-chained activity log ───
+// ─── § 09 · Append-only, hash-chained activity log ───
 function sceneAudit(): Scene {
   const root = h("g");
   const rows = [
@@ -937,16 +1323,21 @@ function buildCat(): Cat {
   };
 }
 
-// [x, y, scale, rotation] for the cat in each chapter.
-const CAT_POSES: [number, number, number, number][] = [
-  [400, 290, 8.5, 0],
+type Pose = [number, number, number, number];
+// [x, y, scale, rotation] for the cat in each chapter; it opens big, then steps aside for the chat.
+const CAT_INTRO: Pose = [400, 290, 8.5, 0];
+const CAT_POSES: Pose[] = [
+  [100, 470, 4.2, 0],
   [698, 552, 2.6, -8],
+  [185, 340, 2.4, 0],
   [690, 520, 3, 0],
+  [700, 524, 2.8, 0],
   [728, 76, 2.2, 6],
   [86, 562, 2.4, 0],
   [400, 588, 2.2, 0],
   [698, 566, 2.8, -4],
 ];
+const mixPose = (a: Pose, b: Pose, u: number): Pose => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
 
 export interface StageOptions {
   svg: SVGSVGElement;
@@ -960,7 +1351,7 @@ export function mountLandingStage(o: StageOptions) {
   const { svg, section } = o;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   const shared: Shared = { nod: 0 };
-  const scenes = [sceneIntake(), sceneHierarchy(), sceneLifecycle(shared), scenePlanning(), sceneGraph(), sceneNotify(), sceneAudit()];
+  const scenes = [sceneAssistant(), sceneHierarchy(), sceneTemplates(), sceneLifecycle(shared), sceneWorkflow(), scenePlanning(), sceneGraph(), sceneNotify(), sceneAudit()];
   const layer = h("g");
   scenes.forEach((s) => layer.append(s.root));
   const cat = buildCat();
@@ -1012,15 +1403,14 @@ export function mountLandingStage(o: StageOptions) {
       s.update(p, t);
     });
 
-    let pose: [number, number, number, number];
+    let pose: Pose;
     if (o.reducedMotion) {
       pose = CAT_POSES[active]!;
+    } else if (P < 0.82) {
+      pose = mixPose(CAT_INTRO, CAT_POSES[0]!, easeInOut(range(P, 0.06, 0.18)));
     } else {
       const seg = clamp(Math.floor(P - 0.82), 0, CHAPTERS - 2);
-      const u = easeInOut(range(P, seg + 0.82, seg + 1.02));
-      const a = CAT_POSES[P < 0.82 ? 0 : seg]!;
-      const b = CAT_POSES[P < 0.82 ? 0 : seg + 1]!;
-      pose = [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
+      pose = mixPose(CAT_POSES[seg]!, CAT_POSES[seg + 1]!, easeInOut(range(P, seg + 0.82, seg + 1.02)));
     }
     const bob = o.reducedMotion ? 0 : Math.sin(t * 1.6) * 0.6 * pose[2] * 0.4;
     cat.update({
@@ -1029,7 +1419,7 @@ export function mountLandingStage(o: StageOptions) {
       s: pose[2],
       r: pose[3] + shared.nod,
       build: o.reducedMotion ? 1 : range(P, -0.95, -0.2),
-      sleep: o.reducedMotion ? (active === CHAPTERS - 1 ? 1 : 0) : range(P, 6.62, 6.82),
+      sleep: o.reducedMotion ? (active === CHAPTERS - 1 ? 1 : 0) : range(P, CHAPTERS - 1.38, CHAPTERS - 1.18),
       look,
       t,
       still: o.reducedMotion,

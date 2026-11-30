@@ -21,7 +21,7 @@ const items = [
 <template>
   <section aria-labelledby="drawer-title" class="mx-auto max-w-6xl px-4 py-24 md:px-6 md:py-32">
     <p class="font-mono text-[11px] tracking-[0.2em] text-amber-700 uppercase dark:text-amber-400">
-      § 08 · Also in the drawer
+      § 10 · Also in the drawer
     </p>
     <h2 id="drawer-title" class="mt-4 text-3xl font-bold tracking-tight md:text-5xl">
       {{ noBs ? "Also included." : "The rest of the paperwork." }}

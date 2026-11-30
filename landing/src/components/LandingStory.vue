@@ -6,10 +6,10 @@ const props = defineProps<{ noBs: boolean }>();
 
 const chapters = [
   {
-    form: "INTAKE",
+    form: "ASSISTANT",
     title: "Meet the cat.",
-    body: "Requests, sign-offs and to-dos pile up. BureauCat files every one of them as a task, so nothing stays loose on someone's desk.",
-    blunt: "It's a task manager. With a cat.",
+    body: "Ask in plain words. The assistant looks things up and files tasks as you, and waits for your approval before risky changes like a delete. The same cat answers in Mattermost, and its tools plug into Claude Code, Codex and other MCP clients.",
+    blunt: "An AI assistant. Asks before it deletes. Also in Mattermost and MCP.",
   },
   {
     form: "STRUCTURE",
@@ -18,10 +18,22 @@ const chapters = [
     blunt: "Workspaces → projects → tasks.",
   },
   {
+    form: "TEMPLATES",
+    title: "Fill in the form.",
+    body: "Templates turn a request into a proper form with text, number and select fields, required where it matters. Answers land in the description, defaults set priority, labels and assignees, and a project can make templates mandatory.",
+    blunt: "Templates with required fields.",
+  },
+  {
     form: "LIFECYCLE",
     title: "Watch it move.",
     body: "Tasks travel through states you define. The defaults include Approval Pending, so a sign-off is a column, not an email thread. Priority, assignees and followers ride along.",
     blunt: "States, priorities, assignees, followers.",
+  },
+  {
+    form: "WORKFLOW",
+    title: "Set the rules.",
+    body: "Switch on a workflow and only the transitions you draw are allowed. Choose who may move a task along each step, and assign people automatically when it enters a state. Nobody skips the line, admins included.",
+    blunt: "Allowed moves. Who can move. Auto-assign.",
   },
   {
     form: "PLANNING",
@@ -32,8 +44,8 @@ const chapters = [
   {
     form: "GRAPH",
     title: "See the web.",
-    body: "The graph view maps who is on what and how tasks nest, across every project you are a member of.",
-    blunt: "A graph of people and tasks.",
+    body: "The graph view maps who is on what, how tasks nest and which tasks block which, across every project you are a member of.",
+    blunt: "A graph of people, tasks and blockers.",
   },
   {
     form: "NOTICES",
