@@ -1,6 +1,9 @@
 import { createApp, createSSRApp } from "vue";
-import App from "./App.vue";
+import { resolveRoute } from "./routes";
 import "./style.css";
 
+const route = resolveRoute(location.pathname);
+if (route.title) document.title = route.title;
+
 const prerendered = document.getElementById("app")?.hasChildNodes();
-(prerendered ? createSSRApp : createApp)(App).mount("#app");
+(prerendered ? createSSRApp : createApp)(route.component).mount("#app");
