@@ -27,6 +27,7 @@
 </p>
 
 <p align="center">
+  <a href="https://demo.bureaucat.org"><b>Try the demo</b></a> &middot;
   <a href="https://github.com/bureaucatorg/bureaucat">GitHub</a> &middot;
   <a href="#install">Install</a> &middot;
   <a href="#quickstart">Quickstart</a> &middot;
