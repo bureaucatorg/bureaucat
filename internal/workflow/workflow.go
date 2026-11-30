@@ -124,7 +124,7 @@ func ApplyOnEnter(ctx context.Context, q store.Querier, projectID, taskID, state
 			if assigned {
 				continue
 			}
-			member, err := q.IsProjectMember(ctx, store.IsProjectMemberParams{ProjectID: projectID, UserID: a.UserID})
+			member, err := q.IsAssignableProjectMember(ctx, store.IsAssignableProjectMemberParams{ProjectID: projectID, UserID: a.UserID})
 			if err != nil {
 				return added, removed, err
 			}

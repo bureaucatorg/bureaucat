@@ -214,6 +214,7 @@ type Querier interface {
 	GetWorkspaceByKey(ctx context.Context, workspaceKey string) (Workspace, error)
 	GetWorkspaceMember(ctx context.Context, arg GetWorkspaceMemberParams) (GetWorkspaceMemberRow, error)
 	HasTaskLabel(ctx context.Context, arg HasTaskLabelParams) (bool, error)
+	IsAssignableProjectMember(ctx context.Context, arg IsAssignableProjectMemberParams) (bool, error)
 	IsProjectMember(ctx context.Context, arg IsProjectMemberParams) (bool, error)
 	IsTaskAssignee(ctx context.Context, arg IsTaskAssigneeParams) (bool, error)
 	IsUserDeactivated(ctx context.Context, id uuid.UUID) (bool, error)

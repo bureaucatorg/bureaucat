@@ -489,7 +489,7 @@ const selectedAssignees = computed(() =>
 // Members not yet picked — the pool offered in the assignee popover.
 const availableAssignees = computed(() => {
   const selected = new Set(form.value.assignees);
-  return effMembers.value.filter((m) => !selected.has(m.user_id));
+  return effMembers.value.filter((m) => !m.deactivated && !selected.has(m.user_id));
 });
 
 const selectedLabels = computed(() =>

@@ -457,7 +457,7 @@ func applyTemplate(ctx context.Context, q store.Querier, projectID uuid.UUID, re
 	}
 	if req.Assignees == nil {
 		for _, id := range t.DefaultAssignees {
-			if ok, err := q.IsProjectMember(ctx, store.IsProjectMemberParams{ProjectID: projectID, UserID: id}); err == nil && ok {
+			if ok, err := q.IsAssignableProjectMember(ctx, store.IsAssignableProjectMemberParams{ProjectID: projectID, UserID: id}); err == nil && ok {
 				req.Assignees = append(req.Assignees, id.String())
 			}
 		}

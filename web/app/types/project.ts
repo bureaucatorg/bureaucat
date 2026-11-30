@@ -32,6 +32,7 @@ export interface ProjectMember {
   role: string;
   avatar_url?: string;
   joined_at: string;
+  deactivated: boolean;
 }
 
 // A project member who is not a member of a given destination workspace.

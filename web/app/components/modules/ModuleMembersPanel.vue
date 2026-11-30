@@ -25,7 +25,7 @@ async function ensureProjectMembers() {
 const candidates = computed<ProjectMember[]>(() => {
   const already = new Set(props.members.map((m) => m.user_id));
   return (projectMembers.value as ProjectMember[]).filter(
-    (m) => !already.has(m.user_id)
+    (m) => !m.deactivated && !already.has(m.user_id)
   );
 });
 

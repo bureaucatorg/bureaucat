@@ -111,8 +111,9 @@ function formatDate(dateStr: string) {
                 </AvatarFallback>
               </Avatar>
               <div>
-                <p class="font-medium">
+                <p class="flex items-center gap-2 font-medium">
                   {{ member.first_name }} {{ member.last_name }}
+                  <Badge v-if="member.deactivated" variant="outline" class="text-muted-foreground">Deactivated</Badge>
                 </p>
                 <p class="text-sm text-muted-foreground">@{{ member.username }}</p>
               </div>

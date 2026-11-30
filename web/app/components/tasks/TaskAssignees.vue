@@ -30,7 +30,7 @@ const selectedTokens = computed<TokenMember[]>(() => props.assignees);
 // Members not already assigned — the pool offered in the token dropdown.
 const availableTokens = computed<TokenMember[]>(() => {
   const assignedIds = new Set(props.assignees.map((a) => a.user_id));
-  return props.members.filter((m) => !assignedIds.has(m.user_id));
+  return props.members.filter((m) => !m.deactivated && !assignedIds.has(m.user_id));
 });
 
 function memberSearchText(m: TokenMember) {

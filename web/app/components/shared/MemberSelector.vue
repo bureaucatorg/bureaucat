@@ -39,13 +39,13 @@ const selectedMembers = computed<ProjectMember[]>(() =>
 
 const availableMembers = computed(() => {
   const taken = new Set(selectedIds.value);
-  return props.members.filter((m) => !taken.has(m.user_id));
+  return props.members.filter((m) => !m.deactivated && !taken.has(m.user_id));
 });
 
 // The pool offered in the popover: in multi mode, exclude already-picked
-// members; in single mode, show everyone (the current pick is replaced).
+// members; in single mode, show everyone active (the current pick is replaced).
 const memberPool = computed(() =>
-  props.multi ? availableMembers.value : props.members
+  props.multi ? availableMembers.value : props.members.filter((m) => !m.deactivated)
 );
 
 function memberSearchText(m: ProjectMember) {

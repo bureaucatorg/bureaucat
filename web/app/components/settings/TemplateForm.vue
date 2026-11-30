@@ -110,7 +110,7 @@ const selectedMembers = computed(() =>
   props.members.filter((m) => form.value.assignees.includes(m.user_id))
 );
 const availableMembers = computed(() =>
-  props.members.filter((m) => !form.value.assignees.includes(m.user_id))
+  props.members.filter((m) => !m.deactivated && !form.value.assignees.includes(m.user_id))
 );
 
 function handleSubmit() {

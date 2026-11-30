@@ -107,14 +107,17 @@ const columns = computed<BoardColumn[]>(() => {
     }
 
     case "assignee": {
-      const cols: BoardColumn[] = props.members.map((m) => ({
-        id: `assignee:${m.user_id}`,
-        label: `${m.first_name} ${m.last_name}`.trim() || m.username,
-        color: "#3B82F6",
-        tasks: props.tasks.filter((t) =>
-          (t.assignees ?? []).some((a) => a.user_id === m.user_id)
-        ),
-      }));
+      const cols: BoardColumn[] = props.members
+        .map((m) => ({
+          id: `assignee:${m.user_id}`,
+          label: `${m.first_name} ${m.last_name}`.trim() || m.username,
+          color: "#3B82F6",
+          deactivated: m.deactivated,
+          tasks: props.tasks.filter((t) =>
+            (t.assignees ?? []).some((a) => a.user_id === m.user_id)
+          ),
+        }))
+        .filter((c) => !c.deactivated || c.tasks.length > 0);
       cols.push({
         id: "assignee:__none__",
         label: "Unassigned",

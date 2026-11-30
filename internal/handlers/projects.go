@@ -748,8 +748,9 @@ type MemberResponse struct {
 	FirstName string    `json:"first_name"`
 	LastName  string    `json:"last_name"`
 	AvatarURL *string   `json:"avatar_url,omitempty"`
-	Role      string    `json:"role"`
-	JoinedAt  time.Time `json:"joined_at"`
+	Role        string    `json:"role"`
+	JoinedAt    time.Time `json:"joined_at"`
+	Deactivated bool      `json:"deactivated"`
 }
 
 // AddMemberRequest represents the request to add a member.
@@ -798,8 +799,9 @@ func (h *ProjectHandler) ListMembers(c *echo.Context) error {
 			FirstName: m.FirstName,
 			LastName:  m.LastName,
 			AvatarURL: textToStringPtr(m.AvatarUrl),
-			Role:      m.Role,
-			JoinedAt:  m.JoinedAt.Time,
+			Role:        m.Role,
+			JoinedAt:    m.JoinedAt.Time,
+			Deactivated: m.Deactivated,
 		}
 	}
 

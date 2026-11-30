@@ -1328,6 +1328,26 @@ func (q *Queries) HasTaskLabel(ctx context.Context, arg HasTaskLabelParams) (boo
 	return has_label, err
 }
 
+const isAssignableProjectMember = `-- name: IsAssignableProjectMember :one
+SELECT EXISTS (
+    SELECT 1 FROM project_members pm
+    JOIN users u ON u.id = pm.user_id
+    WHERE pm.project_id = $1 AND pm.user_id = $2 AND u.deactivated_at IS NULL
+) AS is_assignable
+`
+
+type IsAssignableProjectMemberParams struct {
+	ProjectID uuid.UUID `json:"project_id"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) IsAssignableProjectMember(ctx context.Context, arg IsAssignableProjectMemberParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isAssignableProjectMember, arg.ProjectID, arg.UserID)
+	var is_assignable bool
+	err := row.Scan(&is_assignable)
+	return is_assignable, err
+}
+
 const isProjectMember = `-- name: IsProjectMember :one
 SELECT EXISTS (
     SELECT 1 FROM project_members
@@ -1775,7 +1795,8 @@ func (q *Queries) ListProjectLabels(ctx context.Context, projectID uuid.UUID) ([
 
 const listProjectMembers = `-- name: ListProjectMembers :many
 SELECT pm.id, pm.project_id, pm.user_id, pm.role, pm.joined_at,
-       u.username, u.email, u.first_name, u.last_name, u.avatar_url
+       u.username, u.email, u.first_name, u.last_name, u.avatar_url,
+       (u.deactivated_at IS NOT NULL)::boolean AS deactivated
 FROM project_members pm
 JOIN users u ON pm.user_id = u.id
 WHERE pm.project_id = $1
@@ -1783,16 +1804,17 @@ ORDER BY pm.joined_at ASC
 `
 
 type ListProjectMembersRow struct {
-	ID        uuid.UUID          `json:"id"`
-	ProjectID uuid.UUID          `json:"project_id"`
-	UserID    uuid.UUID          `json:"user_id"`
-	Role      string             `json:"role"`
-	JoinedAt  pgtype.Timestamptz `json:"joined_at"`
-	Username  string             `json:"username"`
-	Email     string             `json:"email"`
-	FirstName string             `json:"first_name"`
-	LastName  string             `json:"last_name"`
-	AvatarUrl pgtype.Text        `json:"avatar_url"`
+	ID          uuid.UUID          `json:"id"`
+	ProjectID   uuid.UUID          `json:"project_id"`
+	UserID      uuid.UUID          `json:"user_id"`
+	Role        string             `json:"role"`
+	JoinedAt    pgtype.Timestamptz `json:"joined_at"`
+	Username    string             `json:"username"`
+	Email       string             `json:"email"`
+	FirstName   string             `json:"first_name"`
+	LastName    string             `json:"last_name"`
+	AvatarUrl   pgtype.Text        `json:"avatar_url"`
+	Deactivated bool               `json:"deactivated"`
 }
 
 func (q *Queries) ListProjectMembers(ctx context.Context, projectID uuid.UUID) ([]ListProjectMembersRow, error) {
@@ -1815,6 +1837,7 @@ func (q *Queries) ListProjectMembers(ctx context.Context, projectID uuid.UUID) (
 			&i.FirstName,
 			&i.LastName,
 			&i.AvatarUrl,
+			&i.Deactivated,
 		); err != nil {
 			return nil, err
 		}

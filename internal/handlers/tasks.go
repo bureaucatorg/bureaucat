@@ -421,6 +421,17 @@ func (h *TaskHandler) decorateTasks(ctx context.Context, tasks []store.FilteredT
 	return assigneesByTask, labelsByTask, nil
 }
 
+func (h *TaskHandler) ensureAssignable(ctx context.Context, projectID, userID uuid.UUID) error {
+	ok, err := h.store.IsAssignableProjectMember(ctx, store.IsAssignableProjectMemberParams{ProjectID: projectID, UserID: userID})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to check assignee")
+	}
+	if !ok {
+		return echo.NewHTTPError(http.StatusBadRequest, "assignee must be an active project member")
+	}
+	return nil
+}
+
 // CreateTask creates a new task.
 //
 //	@Summary		Create task
@@ -513,6 +524,18 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 		parentTaskID = pgtype.UUID{Bytes: parent.ID, Valid: true}
 	}
 
+	assigneeIDs := make([]uuid.UUID, 0, len(req.Assignees))
+	for _, s := range req.Assignees {
+		id, err := uuid.Parse(s)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid assignee id")
+		}
+		if err := h.ensureAssignable(ctx, projectID, id); err != nil {
+			return err
+		}
+		assigneeIDs = append(assigneeIDs, id)
+	}
+
 	// Get next task number
 	nextNumber, err := h.store.GetNextTaskNumber(ctx, projectID)
 	if err != nil {
@@ -550,11 +573,7 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 	})
 
 	// Add assignees
-	for _, assigneeIDStr := range req.Assignees {
-		assigneeID, err := uuid.Parse(assigneeIDStr)
-		if err != nil {
-			continue
-		}
+	for _, assigneeID := range assigneeIDs {
 		assigneeUser, err := h.store.GetUserByID(ctx, assigneeID)
 		if err != nil {
 			continue
@@ -1515,6 +1534,9 @@ func (h *TaskHandler) AddAssignee(c *echo.Context) error {
 	assigneeUser, err := h.store.GetUserByID(ctx, assigneeID)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "assignee user not found")
+	}
+	if err := h.ensureAssignable(ctx, projectID, assigneeID); err != nil {
+		return err
 	}
 
 	// Add assignee

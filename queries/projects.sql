@@ -179,7 +179,8 @@ WHERE project_id = $1 AND user_id = $2;
 
 -- name: ListProjectMembers :many
 SELECT pm.id, pm.project_id, pm.user_id, pm.role, pm.joined_at,
-       u.username, u.email, u.first_name, u.last_name, u.avatar_url
+       u.username, u.email, u.first_name, u.last_name, u.avatar_url,
+       (u.deactivated_at IS NOT NULL)::boolean AS deactivated
 FROM project_members pm
 JOIN users u ON pm.user_id = u.id
 WHERE pm.project_id = $1
@@ -193,6 +194,13 @@ SELECT EXISTS (
     SELECT 1 FROM project_members
     WHERE project_id = $1 AND user_id = $2
 ) AS is_member;
+
+-- name: IsAssignableProjectMember :one
+SELECT EXISTS (
+    SELECT 1 FROM project_members pm
+    JOIN users u ON u.id = pm.user_id
+    WHERE pm.project_id = $1 AND pm.user_id = $2 AND u.deactivated_at IS NULL
+) AS is_assignable;
 
 -- ==================== PROJECT STATES ====================
 
