@@ -8,6 +8,7 @@
 |------|------|
 | `dashboard.png` | Dashboard with the assistant panel open |
 | `task.png` | Task detail with subtasks and blockers (`ENG1-22` by default) |
+| `board.png` | Kanban board of that task's project |
 | `stats.png` | Stats tab of that task's project |
 | `workflow.png` | Workflow editor of that task's project |
 | `graph.png` | Task graph of the demo user's tasks in `ENG10` |
@@ -53,7 +54,7 @@ Images land in `docs/screenshots/`, which is gitignored. Host them outside the r
 
 | Flag | Default | |
 |------|---------|---|
-| `--task` | `ENG1-22` | Task for the task, stats and workflow shots |
+| `--task` | `ENG1-22` | Task for the task, board, stats and workflow shots |
 | `--base-url` | `http://localhost:1341` | Instance to capture |
 | `--width` / `--height` | `1600` / `1000` | Viewport in CSS pixels |
 | `--scale` | `3` | Device pixel ratio (output is 4800x3000 by default) |

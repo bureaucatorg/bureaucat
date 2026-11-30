@@ -18,6 +18,7 @@ def pages(task: str, user_id: str) -> dict[str, tuple[str, bool, bool]]:
     return {
         "dashboard": ("/dashboard", True, False),
         "task": (f"/projects/{key}/tasks/{num}", False, False),
+        "board": (f"/projects/{key}?tab=board", False, False),
         "stats": (f"/projects/{key}?tab=stats", False, False),
         "workflow": (f"/projects/{key}?tab=workflow", False, False),
         "graph": ("/graph?state_types=&users=demo&projects=ENG10", False, True),
@@ -67,7 +68,7 @@ def stitch(light: Path, dark: Path, out: Path) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--task", default="ENG1-22", help="KEY-N of a task with subtasks and blockers, in a project with a workflow")
+    p.add_argument("--task", default="ENG1-22", help="KEY-N of a task with subtasks and blockers, in a project with a workflow; its project is used for the board, stats and workflow shots")
     p.add_argument("--base-url", default="http://localhost:1341")
     p.add_argument("--width", type=int, default=1600, help="Viewport width in CSS pixels")
     p.add_argument("--height", type=int, default=1000, help="Viewport height in CSS pixels")
