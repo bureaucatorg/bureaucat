@@ -3,16 +3,17 @@
 </p>
 
 <p align="center">
-  <img src="web/public/logo.svg" width="80" alt="Bureaucat" />
+  <img src="web/public/logo.svg" width="80" alt="BureauCat" />
 </p>
 
-<h1 align="center">Bureaucat</h1>
+<h1 align="center">BureauCat</h1>
 
 <p align="center">
-  🔥️📝️⏰ Open-source Jira, Linear, Monday, ClickUp, Plane alternative.
-  BureauCat is a modern AI native project management platform with manage
-  tasks, sprints, docs, approval workflows and triage app built for teams that
-  value clarity, auditability, and speed.
+  BureauCat is an open-source, self-hosted task manager that ships as a single
+  small binary. Run it on a laptop, a server or a fully air-gapped network.
+  Kanban boards, approval workflows, a tamper-evident audit log, an AI assistant
+  and an MCP server, all free under AGPL-3.0. A lightweight alternative to Jira
+  and Plane.
 </p>
 
 <p align="center">
@@ -28,7 +29,7 @@
 
 <p align="center">
   <a href="https://demo.bureaucat.org"><b>Try the demo</b></a> &middot;
-  <a href="https://github.com/bureaucatorg/bureaucat">GitHub</a> &middot;
+  <a href="https://www.bureaucat.org">Website</a> &middot;
   <a href="#install">Install</a> &middot;
   <a href="#quickstart">Quickstart</a> &middot;
   <a href="#features">Features</a> &middot;
@@ -39,19 +40,27 @@
 
 ---
 
+## Why BureauCat
+
+- **One binary.** Server, web app, migrations and CLI in a single file. Add PostgreSQL and an S3-compatible bucket and you're running.
+- **Open source, no paid tier.** AGPL-3.0 with no seat limits or license server. Approvals, workflow rules, the audit log and SSO are all included.
+- **Runs air-gapped.** No telemetry, no update checks. Copy it across the gap and point the AI assistant at a local model. See the [air-gapped install guide](https://www.bureaucat.org/air-gapped).
+
 ## Features
 
-- **Project-based task management** with sequential IDs (e.g. `DEVOP-123`), priorities, labels, and workflow states
-- **Tamper-proof audit log** with SHA-256 hash chain verification on every action
-- **Mattermost integration** with DM notifications for assignments and mentions (extensible to Slack, email, etc.)
-- **Single sign-on** via Google and Zitadel (OIDC)
-- **Role-based access** at both system level (admin/user) and project level (guest/member/admin)
-- **Single binary deployment** with embedded frontend and migrations
-- **File uploads** with configurable storage
+- **AI assistant** that files and updates tasks as you and asks before risky changes. Works with Anthropic, OpenAI, OpenRouter, AWS Bedrock or any OpenAI-compatible endpoint (Ollama, vLLM, llama.cpp)
+- **MCP server** so Claude Code, Codex and other MCP clients can manage tasks with a personal access token
+- **Tamper-evident audit log**: append-only, every entry SHA-256 hash-chained to the previous one, verifiable in one click
+- **Projects and tasks** with numbered keys (e.g. `DEVOPS-123`), priorities, labels, assignees, followers, subtasks and blockers
+- **Approval workflows**: states such as Approval Pending, allowed transitions, who may move a task, auto-assign on entering a state
+- **Templates** with typed, required fields, optionally mandatory per project
+- **Kanban boards, cycles, modules, saved views, pages** and a graph view of people and tasks
+- **Notifications** batched every 15 minutes: in-app, email digest or Mattermost DM
+- **Single sign-on** via Google and Zitadel (OIDC), with domain allowlists
+- **Role-based access** at system level (admin/user) and project level (guest/member/admin)
+- **API tokens, a CLI and a documented REST API** with an OpenAPI spec
 
 ## Screenshots
-
-Each screenshot shows the light theme in the top-left half and the dark theme in the bottom-right. Click one to open it full size.
 
 <table>
   <tr>
@@ -89,7 +98,10 @@ Each screenshot shows the light theme in the top-left half and the dark theme in
 ## Install
 
 Every [release](https://github.com/bureaucatorg/bureaucat/releases) ships a
-single binary (frontend and migrations embedded) plus container images.
+single binary (frontend and migrations embedded) plus container images. You
+also need PostgreSQL and an S3-compatible bucket (e.g. [Garage](https://garagehq.deuxfleurs.fr/)
+or [RustFS](https://rustfs.com/)). See the [self-hosting guide](https://www.bureaucat.org/self-hosting)
+and the [air-gapped install guide](https://www.bureaucat.org/air-gapped).
 
 ### Container image
 
@@ -167,7 +179,10 @@ Serves everything on port `1341`.
 | `DATABASE_URL` | Yes | - | PostgreSQL connection string |
 | `ACCESS_TOKEN_EXPIRY_MINS` | No | `5` | Access token lifetime in minutes |
 | `REFRESH_TOKEN_EXPIRY_DAYS` | No | `7` | Refresh token lifetime in days |
-| `UPLOADS_DIR` | No | `./uploads` | File upload storage path |
+| `S3_ENDPOINT` | Yes | - | S3-compatible endpoint for attachments |
+| `FILES_BUCKET_NAME` | Yes | - | Bucket name (must already exist) |
+| `FILES_BUCKET_ACCESS_KEY_ID` | Yes | - | Bucket access key |
+| `FILES_BUCKET_SECRET_ACCESS_KEY` | Yes | - | Bucket secret key |
 | `MAX_UPLOAD_SIZE` | No | `10485760` | Max upload size in bytes (10MB) |
 
 ### Integrations
@@ -175,6 +190,7 @@ Serves everything on port `1341`.
 Configure via the **Admin > Integrations** panel:
 
 - **Mattermost** - DM notifications for task assignments and @mentions. Requires a bot token and server URL.
+- **AI assistant** - Provider, model and API key. Choose "OpenAI-compatible" with a base URL to use a local model.
 - **SSO** - Google and Zitadel single sign-on. Configure client credentials in Admin > Authentication.
 
 ## Project Structure
@@ -222,7 +238,7 @@ is for.
 
 ## License
 
-See [LICENSE](LICENSE) for details.
+[AGPL-3.0](LICENSE)
 
 <a href="https://www.star-history.com/?repos=bureaucatorg%2Fbureaucat&type=date&legend=top-left">
  <picture>
