@@ -44,7 +44,7 @@ function toggleTheme() {
           <Sun v-else class="size-4" />
         </button>
         <a :href="appLink('/signin')" class="inline-flex h-8 items-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-muted">
-          Sign in
+          Try the demo
         </a>
       </nav>
     </div>
