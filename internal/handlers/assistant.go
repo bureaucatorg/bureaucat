@@ -376,6 +376,10 @@ func (h *AssistantHandler) UpdateAssistantSettings(c *echo.Context) error {
 	}
 	req.Model = strings.TrimSpace(req.Model)
 	req.AWSRegion = strings.TrimSpace(req.AWSRegion)
+	req.BaseURL = strings.TrimSpace(req.BaseURL)
+	if req.Provider != assistant.ProviderOpenAICompatible {
+		req.BaseURL = ""
+	}
 
 	if req.Enabled {
 		if err := req.Validate(); err != nil {

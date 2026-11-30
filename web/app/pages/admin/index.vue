@@ -385,6 +385,7 @@ const assistantForm = ref<AssistantSettings>({
   model: "",
   api_key: "",
   aws_region: "",
+  base_url: "",
 });
 const savingAssistant = ref(false);
 const testingAssistant = ref(false);
@@ -393,6 +394,7 @@ const assistantModelPlaceholders: Record<AssistantSettings["provider"], string> 
   anthropic: "claude-opus-5-5",
   openrouter: "vendor/model, e.g. openai/gpt-5",
   bedrock: "Bedrock model or inference profile ID",
+  openai_compatible: "e.g. qwen3:32b",
 };
 
 async function loadAssistantSettings() {
@@ -1219,6 +1221,7 @@ const adminModels = [
                           <SelectItem value="openai">OpenAI</SelectItem>
                           <SelectItem value="openrouter">OpenRouter</SelectItem>
                           <SelectItem value="bedrock">AWS Bedrock</SelectItem>
+                          <SelectItem value="openai_compatible">OpenAI-compatible</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -1245,8 +1248,22 @@ const adminModels = [
                       Credentials come from the server's AWS environment (IAM role or environment variables)
                     </p>
                   </div>
-                  <div v-else class="space-y-2">
-                    <Label for="assistant-key">API key</Label>
+                  <div v-if="assistantForm.provider === 'openai_compatible'" class="space-y-2">
+                    <Label for="assistant-base-url">Base URL</Label>
+                    <Input
+                      id="assistant-base-url"
+                      v-model="assistantForm.base_url"
+                      placeholder="http://localhost:11434/v1"
+                      :disabled="savingAssistant"
+                    />
+                    <p class="text-xs text-muted-foreground">
+                      Any endpoint that serves <code>/chat/completions</code> with tool calling, such as Ollama, vLLM or llama.cpp
+                    </p>
+                  </div>
+                  <div v-if="assistantForm.provider !== 'bedrock'" class="space-y-2">
+                    <Label for="assistant-key">
+                      API key<span v-if="assistantForm.provider === 'openai_compatible'" class="text-muted-foreground"> (optional)</span>
+                    </Label>
                     <Input
                       id="assistant-key"
                       v-model="assistantForm.api_key"

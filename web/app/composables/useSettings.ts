@@ -1,9 +1,10 @@
 export interface AssistantSettings {
   enabled: boolean;
-  provider: "openai" | "anthropic" | "openrouter" | "bedrock";
+  provider: "openai" | "anthropic" | "openrouter" | "bedrock" | "openai_compatible";
   model: string;
   api_key: string;
   aws_region: string;
+  base_url: string;
 }
 
 export interface BrandingSettings {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/jackc/pgx/v5"
 
@@ -21,6 +22,7 @@ type Settings struct {
 	Model     string `json:"model"`
 	APIKey    string `json:"api_key"`
 	AWSRegion string `json:"aws_region"`
+	BaseURL   string `json:"base_url"`
 }
 
 // Load reads the assistant settings; a missing row means disabled.
@@ -46,6 +48,11 @@ func (s Settings) Validate() error {
 	case ProviderOpenAI, ProviderAnthropic, ProviderOpenRouter:
 		if s.APIKey == "" {
 			return errors.New("api_key is required")
+		}
+	case ProviderOpenAICompatible:
+		u, err := url.Parse(s.BaseURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return errors.New("base_url must be an http(s) URL")
 		}
 	case ProviderBedrock:
 		if s.AWSRegion == "" {

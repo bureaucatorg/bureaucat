@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -15,6 +16,9 @@ const (
 	ProviderAnthropic  = "anthropic"
 	ProviderOpenRouter = "openrouter"
 	ProviderBedrock    = "bedrock"
+
+	// ProviderOpenAICompatible is any OpenAI-style endpoint, e.g. Ollama or vLLM.
+	ProviderOpenAICompatible = "openai_compatible"
 )
 
 const (
@@ -83,6 +87,8 @@ func NewProvider(ctx context.Context, s Settings) (Provider, error) {
 		return &openAIProvider{baseURL: "https://openrouter.ai/api/v1", apiKey: s.APIKey}, nil
 	case ProviderAnthropic:
 		return &anthropicProvider{apiKey: s.APIKey}, nil
+	case ProviderOpenAICompatible:
+		return &openAIProvider{baseURL: strings.TrimRight(s.BaseURL, "/"), apiKey: s.APIKey}, nil
 	case ProviderBedrock:
 		return newBedrockProvider(ctx, s.AWSRegion)
 	default:

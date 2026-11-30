@@ -90,7 +90,10 @@ func (p *openAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	}
 
 	var out oaiResponse
-	headers := map[string]string{"Authorization": "Bearer " + p.apiKey}
+	headers := map[string]string{}
+	if p.apiKey != "" {
+		headers["Authorization"] = "Bearer " + p.apiKey
+	}
 	if err := postJSON(ctx, p.baseURL+"/chat/completions", headers, body, &out); err != nil {
 		return nil, err
 	}
