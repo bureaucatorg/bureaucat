@@ -30,8 +30,11 @@
   <a href="https://github.com/bureaucatorg/bureaucat">GitHub</a> &middot;
   <a href="#install">Install</a> &middot;
   <a href="#quickstart">Quickstart</a> &middot;
-  <a href="#features">Features</a>
+  <a href="#features">Features</a> &middot;
+  <a href="#screenshots">Screenshots</a>
 </p>
+
+<img width="100%" alt="Dashboard with the AI assistant open, in light and dark mode" src="https://github.com/user-attachments/assets/e1b29c5a-edb6-4545-a217-3fcd62141499" />
 
 ---
 
@@ -44,6 +47,23 @@
 - **Role-based access** at both system level (admin/user) and project level (guest/member/admin)
 - **Single binary deployment** with embedded frontend and migrations
 - **File uploads** with configurable storage
+
+## Screenshots
+
+Each screenshot shows the light theme in the top-left half and the dark theme in the bottom-right. Click one to open it full size.
+
+<table>
+  <tr>
+    <th width="33%">Task detail</th>
+    <th width="33%">Workflow editor</th>
+    <th width="33%">Project stats</th>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/user-attachments/assets/c9d4571e-d363-4394-8282-7d1d1dc643fb"><img width="100%" alt="Task detail with subtasks and blockers" src="https://github.com/user-attachments/assets/c9d4571e-d363-4394-8282-7d1d1dc643fb" /></a></td>
+    <td><a href="https://github.com/user-attachments/assets/2b9586f4-4626-4cdd-811f-9212f2f9f715"><img width="100%" alt="Workflow editor" src="https://github.com/user-attachments/assets/2b9586f4-4626-4cdd-811f-9212f2f9f715" /></a></td>
+    <td><a href="https://github.com/user-attachments/assets/8b1b73df-83e6-4b3d-b14e-2877d6f5e211"><img width="100%" alt="Project stats" src="https://github.com/user-attachments/assets/8b1b73df-83e6-4b3d-b14e-2877d6f5e211" /></a></td>
+  </tr>
+</table>
 
 ## Tech Stack
 
