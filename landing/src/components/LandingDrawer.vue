@@ -1,20 +1,25 @@
 <script setup lang="ts">
 import { appLink } from "../lib/config";
-import { KeyRound, Terminal, BookOpen, Filter, FileText, Search, Palette, Network, Timer, Users } from "lucide-vue-next";
+import { KeyRound, Terminal, BookOpen, Filter, FileText, Palette, Network, Timer, Users, ListChecks, Eye, Bot, Plug, Workflow, ClipboardList } from "lucide-vue-next";
 
 defineProps<{ noBs: boolean }>();
 
 const items = [
-  { icon: KeyRound, title: "Single sign-on", body: "Google and Zitadel, alongside passwords." },
+  { icon: Bot, title: "AI assistant", body: "Ask in plain words. It files and updates tasks as you, and asks before risky changes." },
+  { icon: Plug, title: "MCP server", body: "The same tools in Claude Code, Codex and other MCP clients, with a personal token." },
+  { icon: Workflow, title: "Workflows", body: "Allowed transitions, who may move a task, auto-assign on entering a state." },
+  { icon: ClipboardList, title: "Templates", body: "Typed, required fields that render into the description. Make them mandatory per project." },
+  { icon: KeyRound, title: "Single sign-on (SSO)", body: "Google and Zitadel alongside passwords. Limit sign-in to your email domains and deactivate users." },
   { icon: Terminal, title: "Tokens & CLI", body: "Read-only or read-write API tokens, plus a CLI." },
   { icon: BookOpen, title: "API docs", body: "Every endpoint, documented.", to: appLink("/docs") },
   { icon: Filter, title: "Saved views", body: "Filter, group and sort. Keep it private or share it." },
   { icon: FileText, title: "Pages", body: "Rich-text docs that live next to the project." },
-  { icon: Search, title: "Search & quick create", body: "Ctrl K to find anything. Shift C to file a task." },
   { icon: Palette, title: "Your branding", body: "Rename the app for your organisation." },
   { icon: Network, title: "Graph view", body: "See who is on what and how tasks connect." },
-  { icon: Timer, title: "Pomodoro", body: "A focus timer. The forms won't fill themselves.", to: appLink("/pomodoro") },
+  { icon: Timer, title: "Pomodoro", body: "A focus timer. The forms won't fill themselves." },
   { icon: Users, title: "Admin tools", body: "Merge users, restore projects, instance stats." },
+  { icon: ListChecks, title: "Rich editor", body: "Checklists, tables and @mentions in descriptions and comments." },
+  { icon: Eye, title: "File previews", body: "Open PDFs, CSVs, Markdown and images right in the browser." },
 ];
 </script>
 
