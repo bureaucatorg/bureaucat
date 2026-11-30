@@ -4,6 +4,7 @@ import AboutPage from "./pages/AboutPage.vue";
 import ContactPage from "./pages/ContactPage.vue";
 import DevelopersPage from "./pages/DevelopersPage.vue";
 import PrivacyPage from "./pages/PrivacyPage.vue";
+import SelfHostingPage from "./pages/SelfHostingPage.vue";
 
 export type Route = { component: Component; title?: string; description?: string };
 
@@ -19,6 +20,11 @@ export const routes: Record<string, Route> = {
     component: DevelopersPage,
     title: "BureauCat Developers — API, OpenAPI Spec and CLI",
     description: "Build on BureauCat: REST API reference, OpenAPI spec, personal access tokens, the bureaucat CLI and self-hosting quickstart.",
+  },
+  "/self-hosting": {
+    component: SelfHostingPage,
+    title: "Self-Host BureauCat — Docker, Binary and Configuration",
+    description: "Run BureauCat on your own servers with Docker Compose or a single binary: PostgreSQL, S3-compatible storage, environment variables, upgrades and backups.",
   },
   "/contact": {
     component: ContactPage,

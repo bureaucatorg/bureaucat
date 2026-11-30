@@ -44,6 +44,6 @@ bureaucat comment DEVOPS-780 "Approved, go ahead"`;
     <pre><code>{{ cli }}</code></pre>
 
     <h2>Self-hosting</h2>
-    <p>Run the binary or the <code>ghcr.io/bureaucatorg/bureaucat</code> container image with PostgreSQL. Set <code>DATABASE_URL</code> and <code>JWT_SECRET</code> (32+ characters), then start it with <code>bureaucat serve --migrate</code>. The web app and API are served from one port (default 1341).</p>
+    <p>Run the binary or the <code>ghcr.io/bureaucatorg/bureaucat</code> container image with PostgreSQL. Set <code>DATABASE_URL</code> and <code>JWT_SECRET</code> (32+ characters), then start it with <code>bureaucat serve --migrate</code>. The web app and API are served from one port (default 1341). See the <a href="/self-hosting">self-hosting guide</a> for the full setup.</p>
   </ProsePage>
 </template>

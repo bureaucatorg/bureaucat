@@ -42,7 +42,9 @@ The `bureaucat` binary is both the server and a CLI. Authenticate with `bureauca
 
 ## Self-hosting
 
-Run `bureaucat serve --migrate` with `DATABASE_URL` (PostgreSQL) and `JWT_SECRET` (32+ characters) set. The web UI and API are served from the same port (default 1341).
+Run `bureaucat serve --migrate` with `DATABASE_URL` (PostgreSQL) and `JWT_SECRET` (32+ characters) set. An S3-compatible bucket (`S3_ENDPOINT`, `FILES_BUCKET_*`) is also required. The web UI and API are served from the same port (default 1341).
+
+- [Self-hosting guide](https://www.bureaucat.org/self-hosting): Docker Compose, binary install, environment variables, upgrades and backups
 
 ## About
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { ArrowRight, ArrowDown, Sparkles } from "lucide-vue-next";
+import { ArrowRight, ArrowDown, Sparkles, Server } from "lucide-vue-next";
 import SiteHeader from "./components/SiteHeader.vue";
 import SiteFooter from "./components/SiteFooter.vue";
 import CatLogo from "./components/CatLogo.vue";
@@ -18,6 +18,8 @@ function scrollToStory() {
 
 const primaryBtn =
   "inline-flex h-10 items-center gap-2 rounded-md bg-amber-500 px-6 text-sm font-medium text-amber-950 transition-colors hover:bg-amber-400";
+const secondaryBtn =
+  "inline-flex h-10 items-center gap-2 rounded-md border border-border bg-card px-5 text-sm font-medium transition-colors hover:bg-muted";
 </script>
 
 <template>
@@ -77,6 +79,7 @@ const primaryBtn =
 
             <div class="rise mt-9 flex flex-wrap items-center gap-3" style="--d: 360ms">
               <a :href="appLink('/signin')" :class="primaryBtn">Try the demo <ArrowRight class="size-4" /></a>
+              <a href="/self-hosting" :class="secondaryBtn"><Server class="size-4" /> Self-host</a>
               <button
                 type="button"
                 class="inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-medium text-amber-700 transition-colors hover:bg-amber-500/10 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300"
@@ -166,6 +169,7 @@ const primaryBtn =
           <p class="mt-5 text-lg text-muted-foreground">Sign up, create a project, file your first task.</p>
           <div class="mt-9 flex flex-wrap justify-center gap-3">
             <a :href="appLink('/signin')" :class="primaryBtn">Try the demo <ArrowRight class="size-4" /></a>
+            <a href="/self-hosting" :class="secondaryBtn"><Server class="size-4" /> Self-host</a>
           </div>
         </div>
       </section>
