@@ -548,26 +548,65 @@ func (g *bulkGen) seedProjectConfig(int) error {
 	return nil
 }
 
-// workflowFor builds a linear chain in state order, with the default state as entry.
+var workflowLayout = map[string][2]float64{
+	"Backlog": {0, 0}, "Todo": {240, 0}, "Approval Pending": {480, 0}, "In Progress": {720, 0},
+	"Testing": {960, 0}, "Done": {1200, 0}, "Cancelled": {360, 220}, "Blocked": {720, 220},
+}
+
+// workflowFor builds an approval flow over the default states: admin approves or rejects,
+// assignees do the work, the creator verifies and can reopen.
 func (g *bulkGen) workflowFor(p *seedProject) map[string]any {
+	byName := map[string]seedState{}
 	states := make([]map[string]any, len(p.states))
-	var transitions []map[string]any
 	for i, s := range p.states {
-		states[i] = map[string]any{
-			"state_id": s.id, "is_entry": s.isDefault, "pos_x": float64(i * 240), "pos_y": 0.0,
-			"add_assignees": []uuid.UUID{}, "remove_assignees": []uuid.UUID{},
+		byName[s.name] = s
+		pos, ok := workflowLayout[s.name]
+		if !ok {
+			pos = [2]float64{float64(i * 240), 440}
 		}
-		if i == 0 {
+		add := []uuid.UUID{}
+		if s.name == "Approval Pending" {
+			add = []uuid.UUID{g.admin}
+		}
+		states[i] = map[string]any{
+			"state_id": s.id, "is_entry": s.isDefault, "pos_x": pos[0], "pos_y": pos[1],
+			"add_assignees": add, "remove_assignees": []uuid.UUID{},
+		}
+	}
+	type edge struct {
+		from, to           string
+		assignees, creator bool
+		admin              bool
+	}
+	edges := []edge{
+		{"Backlog", "Todo", true, true, false},
+		{"Backlog", "Approval Pending", true, true, false},
+		{"Todo", "Approval Pending", true, true, false},
+		{"Approval Pending", "In Progress", false, false, true},
+		{"Approval Pending", "Cancelled", false, false, true},
+		{"In Progress", "Blocked", true, false, false},
+		{"Blocked", "In Progress", true, false, false},
+		{"In Progress", "Testing", true, false, false},
+		{"Testing", "In Progress", true, true, false},
+		{"Testing", "Done", false, true, true},
+		{"Done", "In Progress", false, true, false},
+		{"Backlog", "Cancelled", false, true, true},
+		{"Todo", "Cancelled", false, true, true},
+		{"Blocked", "Cancelled", false, true, true},
+	}
+	var transitions []map[string]any
+	for _, e := range edges {
+		from, ok1 := byName[e.from]
+		to, ok2 := byName[e.to]
+		if !ok1 || !ok2 {
 			continue
 		}
-		prev := p.states[i-1]
-		fwd := map[string]any{"from_state_id": prev.id, "to_state_id": s.id, "allow_assignees": false, "allow_creator": false, "mover_ids": []uuid.UUID{}}
-		if s.stateType == "completed" {
-			fwd["allow_assignees"] = true
-			fwd["mover_ids"] = []uuid.UUID{g.admin}
+		movers := []uuid.UUID{}
+		if e.admin {
+			movers = []uuid.UUID{g.admin}
 		}
-		back := map[string]any{"from_state_id": s.id, "to_state_id": prev.id, "allow_assignees": false, "allow_creator": false, "mover_ids": []uuid.UUID{}}
-		transitions = append(transitions, fwd, back)
+		transitions = append(transitions, map[string]any{"from_state_id": from.id, "to_state_id": to.id,
+			"allow_assignees": e.assignees, "allow_creator": e.creator, "mover_ids": movers})
 	}
 	return map[string]any{"states": states, "transitions": transitions}
 }
