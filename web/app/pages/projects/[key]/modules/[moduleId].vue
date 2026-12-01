@@ -39,7 +39,7 @@ const {
 } = useModules();
 const { currentProject, getProject } = useProjects();
 
-const isAdmin = computed(() => currentProject.value?.role === "admin");
+const canManage = computed(() => ["admin", "member"].includes(currentProject.value?.role ?? ""));
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -220,7 +220,7 @@ watch(moduleId, async () => {
 
               <div class="mt-3 flex flex-wrap items-center gap-2">
                 <!-- Status pill / dropdown -->
-                <DropdownMenu v-if="isAdmin">
+                <DropdownMenu v-if="canManage">
                   <DropdownMenuTrigger as-child>
                     <button
                       type="button"
@@ -288,7 +288,7 @@ watch(moduleId, async () => {
 
             <div class="flex shrink-0 flex-wrap items-center gap-2">
               <Button
-                v-if="isAdmin"
+                v-if="canManage"
                 variant="outline"
                 size="sm"
                 @click="showEdit = true"
@@ -297,7 +297,7 @@ watch(moduleId, async () => {
                 Edit
               </Button>
               <Button
-                v-if="isAdmin"
+                v-if="canManage"
                 variant="outline"
                 size="sm"
                 @click="showDuplicate = true"
@@ -306,7 +306,7 @@ watch(moduleId, async () => {
                 Duplicate
               </Button>
               <Button
-                v-if="isAdmin"
+                v-if="canManage"
                 variant="outline"
                 size="sm"
                 class="text-destructive hover:text-destructive"
@@ -323,7 +323,7 @@ watch(moduleId, async () => {
             <section class="min-w-0">
               <div class="mb-4 flex items-center justify-between">
                 <h2 class="text-lg font-semibold">Tasks</h2>
-                <Button v-if="isAdmin" size="sm" @click="showAddTask = true">
+                <Button v-if="canManage" size="sm" @click="showAddTask = true">
                   <Plus class="mr-1.5 size-4" />
                   Add Task
                 </Button>
@@ -334,7 +334,7 @@ watch(moduleId, async () => {
                 class="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground"
               >
                 No tasks linked yet.
-                <div v-if="isAdmin" class="mt-3">
+                <div v-if="canManage" class="mt-3">
                   <Button size="sm" @click="showAddTask = true">
                     <Plus class="mr-1.5 size-4" />
                     Add Task
@@ -346,7 +346,7 @@ watch(moduleId, async () => {
                 v-else
                 :tasks="tasks"
                 :project-key="projectKey"
-                :is-admin="isAdmin"
+                :can-manage="canManage"
                 remove-label="Remove from module:"
                 @remove="handleRemoveTask"
               />
@@ -368,7 +368,7 @@ watch(moduleId, async () => {
                   :module-id="moduleId"
                   :lead-id="currentModule.lead?.user_id"
                   :members="members"
-                  :is-admin="isAdmin"
+                  :can-manage="canManage"
                   @changed="reloadModule"
                 />
               </section>

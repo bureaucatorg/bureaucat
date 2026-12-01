@@ -42,7 +42,7 @@ async function addTasksToCurrentCycle(taskIds: string[]) {
 }
 const { currentProject, getProject } = useProjects();
 
-const isAdmin = computed(() => currentProject.value?.role === "admin");
+const canManage = computed(() => ["admin", "member"].includes(currentProject.value?.role ?? ""));
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -221,7 +221,7 @@ watch(cycleId, async () => {
 
             <div class="flex shrink-0 items-center gap-2">
               <Button
-                v-if="isAdmin"
+                v-if="canManage"
                 variant="outline"
                 size="sm"
                 @click="showEdit = true"
@@ -230,7 +230,7 @@ watch(cycleId, async () => {
                 Edit
               </Button>
               <Button
-                v-if="isAdmin"
+                v-if="canManage"
                 variant="outline"
                 size="sm"
                 class="text-destructive hover:text-destructive"
@@ -247,7 +247,7 @@ watch(cycleId, async () => {
             <section class="min-w-0">
               <div class="mb-4 flex items-center justify-between">
                 <h2 class="text-lg font-semibold">Tasks</h2>
-                <Button v-if="isAdmin" size="sm" @click="showAddTask = true">
+                <Button v-if="canManage" size="sm" @click="showAddTask = true">
                   <Plus class="mr-1.5 size-4" />
                   Add Task
                 </Button>
@@ -276,7 +276,7 @@ watch(cycleId, async () => {
                 <p class="mt-3 text-sm text-muted-foreground">
                   {{ assigneeFilter ? "No tasks for this assignee." : "No tasks in this cycle yet." }}
                 </p>
-                <Button v-if="isAdmin && !assigneeFilter" class="mt-4" size="sm" @click="showAddTask = true">
+                <Button v-if="canManage && !assigneeFilter" class="mt-4" size="sm" @click="showAddTask = true">
                   <Plus class="mr-1.5 size-4" /> Add Task
                 </Button>
               </div>
@@ -285,7 +285,7 @@ watch(cycleId, async () => {
                 v-else
                 :tasks="tasks"
                 :project-key="projectKey"
-                :is-admin="isAdmin"
+                :can-manage="canManage"
                 remove-label="Remove from cycle:"
                 @remove="handleRemoveTask"
               />

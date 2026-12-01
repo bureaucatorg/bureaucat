@@ -14,14 +14,14 @@ interface TaskRow {
 const props = defineProps<{
   tasks: T[];
   projectKey: string;
-  isAdmin: boolean;
+  canManage: boolean;
   removeLabel?: string;
 }>();
 
 const emit = defineEmits<{ remove: [taskId: string] }>();
 
 const gridStyle = computed(() =>
-  props.isAdmin
+  props.canManage
     ? "grid-template-columns: 140px minmax(0, 1fr) 90px 28px;"
     : "grid-template-columns: 140px minmax(0, 1fr) 90px;"
 );
@@ -36,7 +36,7 @@ const gridStyle = computed(() =>
       <span>State</span>
       <span>Title</span>
       <span>ID</span>
-      <span v-if="isAdmin"></span>
+      <span v-if="canManage"></span>
     </div>
 
     <div class="max-h-[70vh] overflow-y-auto [scrollbar-gutter:stable]">
@@ -68,7 +68,7 @@ const gridStyle = computed(() =>
         </span>
 
         <button
-          v-if="isAdmin"
+          v-if="canManage"
           class="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
           :aria-label="`${removeLabel || 'Remove'} ${task.title}`"
           @click.prevent="emit('remove', task.id)"

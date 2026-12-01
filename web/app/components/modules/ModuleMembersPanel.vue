@@ -8,7 +8,7 @@ const props = defineProps<{
   moduleId: string;
   leadId?: string;
   members: ModuleUserBrief[];
-  isAdmin: boolean;
+  canManage: boolean;
 }>();
 
 const emit = defineEmits<{ changed: [] }>();
@@ -64,7 +64,7 @@ function initials(first: string, last: string, username: string): string {
       <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
         Members
       </h3>
-      <Popover v-if="isAdmin" v-model:open="addOpen">
+      <Popover v-if="canManage" v-model:open="addOpen">
         <PopoverTrigger as-child>
           <Button size="sm" variant="ghost" @click="ensureProjectMembers">
             <UserPlus class="mr-1 size-3.5" /> Add
@@ -120,7 +120,7 @@ function initials(first: string, last: string, username: string): string {
           </span>
         </span>
         <button
-          v-if="isAdmin && leadId !== m.user_id"
+          v-if="canManage && leadId !== m.user_id"
           type="button"
           class="opacity-0 transition-opacity group-hover:opacity-100"
           :title="`Remove ${m.first_name}`"

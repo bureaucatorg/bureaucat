@@ -4,7 +4,7 @@ import type { ModuleListFilters } from "~/types";
 
 const props = defineProps<{
   projectKey: string;
-  isAdmin: boolean;
+  canManage: boolean;
 }>();
 
 const { modules, loading, total, page, totalPages, listModules } = useModules();
@@ -51,7 +51,7 @@ watch(
           for repeating workflows.
         </p>
       </div>
-      <Button v-if="isAdmin" @click="showCreate = true">
+      <Button v-if="canManage" @click="showCreate = true">
         <Plus class="mr-2 size-4" />
         New Module
       </Button>
@@ -75,7 +75,7 @@ watch(
         Create a module to group tasks into a reusable sub-project with its own
         lead and members.
       </p>
-      <Button v-if="isAdmin" class="mt-4" @click="showCreate = true">
+      <Button v-if="canManage" class="mt-4" @click="showCreate = true">
         <Plus class="mr-2 size-4" />
         New Module
       </Button>

@@ -40,11 +40,11 @@ const { getAuthHeader, user } = useAuth();
 const { updateTask } = useTasks();
 const { currentProject } = useProjects();
 
-// Cycle/module membership is admin-only, matching the task detail page.
+// Cycle/module membership is member-writable, matching the task detail page.
 const canEditRelations = computed(
   () =>
     currentProject.value?.project_key === props.projectKey &&
-    currentProject.value?.role === "admin" &&
+    ["admin", "member"].includes(currentProject.value?.role ?? "") &&
     !currentProject.value?.disabled
 );
 

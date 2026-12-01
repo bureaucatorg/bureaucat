@@ -942,7 +942,7 @@ onDataChanged(() => loadData(true));
                     :task-id="currentTask.id"
                     :cycle-id="currentTask.cycle_id"
                     :cycle-title="currentTask.cycle_title"
-                    :can-edit="isAdmin && !isDisabled"
+                    :can-edit="isMember"
                     @refresh="refreshTask"
                   />
                 </div>
@@ -953,7 +953,7 @@ onDataChanged(() => loadData(true));
                     :project-key="projectKey"
                     :task-id="currentTask.id"
                     :modules="currentTask.modules || []"
-                    :can-edit="isAdmin && !isDisabled"
+                    :can-edit="isMember"
                     @refresh="refreshTask"
                   />
                 </div>

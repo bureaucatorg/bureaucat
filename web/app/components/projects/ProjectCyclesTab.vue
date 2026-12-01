@@ -3,7 +3,7 @@ import { Plus, Repeat, Loader2, ChevronLeft, ChevronRight } from "lucide-vue-nex
 
 const props = defineProps<{
   projectKey: string;
-  isAdmin: boolean;
+  canManage: boolean;
 }>();
 
 const { cycles, loading, total, page, totalPages, listCycles } = useCycles();
@@ -45,7 +45,7 @@ watch(
           and end dates.
         </p>
       </div>
-      <Button v-if="isAdmin" @click="showCreate = true">
+      <Button v-if="canManage" @click="showCreate = true">
         <Plus class="mr-2 size-4" />
         New Cycle
       </Button>
@@ -66,7 +66,7 @@ watch(
       <p class="mt-2 max-w-sm text-center text-sm text-muted-foreground">
         Create a cycle to plan a batch of work across a time window.
       </p>
-      <Button v-if="isAdmin" class="mt-4" @click="showCreate = true">
+      <Button v-if="canManage" class="mt-4" @click="showCreate = true">
         <Plus class="mr-2 size-4" />
         New Cycle
       </Button>

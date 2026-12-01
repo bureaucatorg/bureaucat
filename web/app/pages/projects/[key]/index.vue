@@ -886,12 +886,12 @@ onMounted(async () => {
 
             <!-- Cycles Tab -->
             <TabsContent value="cycles" class="mt-6">
-              <ProjectCyclesTab :project-key="projectKey" :is-admin="isAdmin" />
+              <ProjectCyclesTab :project-key="projectKey" :can-manage="canWrite" />
             </TabsContent>
 
             <!-- Modules Tab -->
             <TabsContent value="modules" class="mt-6">
-              <ProjectModulesTab :project-key="projectKey" :is-admin="isAdmin" />
+              <ProjectModulesTab :project-key="projectKey" :can-manage="canWrite" />
             </TabsContent>
 
             <!-- Members Tab -->
