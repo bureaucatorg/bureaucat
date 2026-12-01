@@ -230,14 +230,32 @@ const focusTemplateOnOpen = ref(false);
 // chosen.
 const templateOpen = ref(false);
 
-function focusTemplateField() {
+const titleInput = ref<{ $el: HTMLInputElement } | null>(null);
+let stopMetaWait: (() => void) | null = null;
+
+// Opening an empty picker would only cover the Title field, so jump to Title then.
+function openTemplateOrFocusTitle() {
   // rAF (after nextTick) lets reka-ui's dialog/popover focus management settle
   // first; otherwise the dropdown opens and is immediately closed as focus is
   // reclaimed by the dialog/popover.
   nextTick(() => {
     requestAnimationFrame(() => {
-      templateOpen.value = true;
+      if (effTemplates.value.length > 0 || templateMissing.value) templateOpen.value = true;
+      else titleInput.value?.$el.focus();
     });
+  });
+}
+
+function focusTemplateField() {
+  stopMetaWait?.();
+  stopMetaWait = null;
+  const ready = () => !!selectedProjectKey.value && !metaLoading.value;
+  if (ready()) return openTemplateOrFocusTitle();
+  stopMetaWait = watch(ready, (ok) => {
+    if (!ok) return;
+    stopMetaWait?.();
+    stopMetaWait = null;
+    openTemplateOrFocusTitle();
   });
 }
 
@@ -328,6 +346,9 @@ watch(open, async (isOpen) => {
     resetForm();
     titleDraft.restore();
     descriptionDraft.restore();
+  } else {
+    stopMetaWait?.();
+    stopMetaWait = null;
   }
 });
 
@@ -749,6 +770,7 @@ function removeLabel(labelId: string) {
             <Label for="title">Title</Label>
             <Input
               id="title"
+              ref="titleInput"
               v-model="form.title"
               placeholder="Task title"
               required
