@@ -55,7 +55,7 @@ function removePendingUpload(index: number) {
 }
 
 function handlePaste(event: ClipboardEvent) {
-  const files = Array.from(event.clipboardData?.files || []);
+  const files = pastedFiles(event.clipboardData);
   if (files.length > 0) {
     event.preventDefault();
     handleFilesDropped(files);

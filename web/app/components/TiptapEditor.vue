@@ -18,6 +18,7 @@ export interface EditorUpload {
 }
 import type { ProjectMember } from "~/types";
 import { mdToHtml } from "~/utils/markdown";
+import { pastedFiles } from "~/utils/clipboard";
 import {
   Bold,
   Italic,
@@ -318,7 +319,7 @@ const editor = useEditor({
       return true;
     },
     handlePaste: (_view, event) => {
-      const files = Array.from(event.clipboardData?.files || []);
+      const files = pastedFiles(event.clipboardData);
       if (files.length > 0) {
         event.preventDefault();
         // Stop bubbling to a wrapping paste handler that would re-emit the files.
