@@ -375,12 +375,14 @@ func (q *Queries) ListCycleAssignees(ctx context.Context, cycleID uuid.UUID) ([]
 const listCycleTasks = `-- name: ListCycleTasks :many
 SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority,
        t.start_date, t.due_date, t.created_by, t.created_at, t.updated_at,
+       u.first_name AS creator_first_name, u.last_name AS creator_last_name, u.avatar_url AS creator_avatar_url,
        p.project_key,
        ps.name AS state_name, ps.state_type, ps.color AS state_color
 FROM cycle_tasks ct
 JOIN tasks t ON ct.task_id = t.id AND t.deleted_at IS NULL
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
+JOIN users u ON t.created_by = u.id
 WHERE ct.cycle_id = $1
   AND ($2::uuid IS NULL OR EXISTS (
       SELECT 1 FROM task_assignees ta
@@ -395,22 +397,25 @@ type ListCycleTasksParams struct {
 }
 
 type ListCycleTasksRow struct {
-	ID          uuid.UUID          `json:"id"`
-	ProjectID   uuid.UUID          `json:"project_id"`
-	TaskNumber  int32              `json:"task_number"`
-	Title       string             `json:"title"`
-	Description pgtype.Text        `json:"description"`
-	StateID     uuid.UUID          `json:"state_id"`
-	Priority    int32              `json:"priority"`
-	StartDate   pgtype.Timestamptz `json:"start_date"`
-	DueDate     pgtype.Timestamptz `json:"due_date"`
-	CreatedBy   uuid.UUID          `json:"created_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	ProjectKey  string             `json:"project_key"`
-	StateName   string             `json:"state_name"`
-	StateType   string             `json:"state_type"`
-	StateColor  pgtype.Text        `json:"state_color"`
+	ID               uuid.UUID          `json:"id"`
+	ProjectID        uuid.UUID          `json:"project_id"`
+	TaskNumber       int32              `json:"task_number"`
+	Title            string             `json:"title"`
+	Description      pgtype.Text        `json:"description"`
+	StateID          uuid.UUID          `json:"state_id"`
+	Priority         int32              `json:"priority"`
+	StartDate        pgtype.Timestamptz `json:"start_date"`
+	DueDate          pgtype.Timestamptz `json:"due_date"`
+	CreatedBy        uuid.UUID          `json:"created_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	CreatorFirstName string             `json:"creator_first_name"`
+	CreatorLastName  string             `json:"creator_last_name"`
+	CreatorAvatarUrl pgtype.Text        `json:"creator_avatar_url"`
+	ProjectKey       string             `json:"project_key"`
+	StateName        string             `json:"state_name"`
+	StateType        string             `json:"state_type"`
+	StateColor       pgtype.Text        `json:"state_color"`
 }
 
 func (q *Queries) ListCycleTasks(ctx context.Context, arg ListCycleTasksParams) ([]ListCycleTasksRow, error) {
@@ -435,6 +440,9 @@ func (q *Queries) ListCycleTasks(ctx context.Context, arg ListCycleTasksParams) 
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CreatorFirstName,
+			&i.CreatorLastName,
+			&i.CreatorAvatarUrl,
 			&i.ProjectKey,
 			&i.StateName,
 			&i.StateType,

@@ -104,12 +104,14 @@ SELECT cycle_id FROM cycle_tasks WHERE task_id = $1;
 -- name: ListCycleTasks :many
 SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority,
        t.start_date, t.due_date, t.created_by, t.created_at, t.updated_at,
+       u.first_name AS creator_first_name, u.last_name AS creator_last_name, u.avatar_url AS creator_avatar_url,
        p.project_key,
        ps.name AS state_name, ps.state_type, ps.color AS state_color
 FROM cycle_tasks ct
 JOIN tasks t ON ct.task_id = t.id AND t.deleted_at IS NULL
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
+JOIN users u ON t.created_by = u.id
 WHERE ct.cycle_id = $1
   AND (sqlc.narg('assignee_id')::uuid IS NULL OR EXISTS (
       SELECT 1 FROM task_assignees ta

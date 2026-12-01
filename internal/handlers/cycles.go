@@ -85,6 +85,11 @@ type CycleTaskResponse struct {
 	StartDate  *time.Time         `json:"start_date,omitempty"`
 	DueDate    *time.Time         `json:"due_date,omitempty"`
 	Assignees  []AssigneeResponse `json:"assignees"`
+
+	CreatedBy        uuid.UUID `json:"created_by"`
+	CreatorFirstName string    `json:"creator_first_name,omitempty"`
+	CreatorLastName  string    `json:"creator_last_name,omitempty"`
+	CreatorAvatarURL *string   `json:"creator_avatar_url,omitempty"`
 }
 
 // CycleMetricsResponse combines top-level counts, state breakdown, and assignees.
@@ -551,6 +556,11 @@ func (h *CycleHandler) ListCycleTasks(c *echo.Context) error {
 			StartDate:  timestamptzToTimePtr(t.StartDate),
 			DueDate:    timestamptzToTimePtr(t.DueDate),
 			Assignees:  assigneesByTask[t.ID],
+
+			CreatedBy:        t.CreatedBy,
+			CreatorFirstName: t.CreatorFirstName,
+			CreatorLastName:  t.CreatorLastName,
+			CreatorAvatarURL: textToStringPtr(t.CreatorAvatarUrl),
 		}
 		if out[i].Assignees == nil {
 			out[i].Assignees = []AssigneeResponse{}

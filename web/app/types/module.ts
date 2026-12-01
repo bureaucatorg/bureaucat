@@ -67,6 +67,10 @@ export interface ModuleTask {
   start_date?: string;
   due_date?: string;
   assignees: TaskAssignee[];
+  created_by: string;
+  creator_first_name: string;
+  creator_last_name: string;
+  creator_avatar_url?: string;
 }
 
 export interface ModuleStateBucket {

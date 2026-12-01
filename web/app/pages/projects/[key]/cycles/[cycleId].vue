@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
-import type { CycleAssigneeSummary } from "~/types";
+import type { CycleAssigneeSummary, CycleTask } from "~/types";
 
 definePageMeta({ middleware: ["auth"] });
 
@@ -40,9 +40,23 @@ async function loadCyclePickerTasks(search: string, limit: number) {
 async function addTasksToCurrentCycle(taskIds: string[]) {
   return await addTasksToCycle(projectKey.value, cycleId.value, taskIds);
 }
-const { currentProject, getProject } = useProjects();
+const {
+  currentProject,
+  getProject,
+  members: projectMembers,
+  states,
+  labels: projectLabels,
+  listMembers,
+  listStates,
+  listLabels,
+} = useProjects();
 
-const canManage = computed(() => ["admin", "member"].includes(currentProject.value?.role ?? ""));
+const canManage = computed(
+  () =>
+    ["admin", "member"].includes(currentProject.value?.role ?? "") &&
+    !currentProject.value?.disabled
+);
+const removingTaskId = ref<string | null>(null);
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -117,8 +131,10 @@ async function handleDelete() {
   }
 }
 
-async function handleRemoveTask(taskId: string) {
-  const result = await removeTaskFromCycle(projectKey.value, cycleId.value, taskId);
+async function handleRemoveTask(task: CycleTask) {
+  removingTaskId.value = task.id;
+  const result = await removeTaskFromCycle(projectKey.value, cycleId.value, task.id);
+  removingTaskId.value = null;
   if (result.success) {
     toast.success("Task removed from cycle");
     reloadTasksAndMetrics();
@@ -131,7 +147,12 @@ onMounted(async () => {
   if (!currentProject.value || currentProject.value.project_key !== projectKey.value) {
     await getProject(projectKey.value);
   }
-  await loadAll();
+  await Promise.all([
+    loadAll(),
+    listMembers(projectKey.value),
+    listStates(projectKey.value),
+    listLabels(projectKey.value),
+  ]);
 });
 onDataChanged(() => loadAll(true));
 
@@ -281,12 +302,17 @@ watch(cycleId, async () => {
                 </Button>
               </div>
 
-              <CollectionTaskTable
+              <SubtaskList
                 v-else
-                :tasks="tasks"
+                :subtasks="tasks"
                 :project-key="projectKey"
-                :can-manage="canManage"
-                remove-label="Remove from cycle:"
+                :states="states"
+                :members="projectMembers"
+                :labels="projectLabels"
+                :is-member="canManage"
+                :removable="canManage"
+                :removing-id="removingTaskId"
+                @updated="reloadTasksAndMetrics"
                 @remove="handleRemoveTask"
               />
             </section>
