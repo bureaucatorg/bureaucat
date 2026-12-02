@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Loader2, ArrowUpRight, Check } from "lucide-vue-next";
+import { ChevronDown, Loader2, Maximize2, Check } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { Module, TaskModule } from "~/types";
 
@@ -75,15 +75,17 @@ async function toggleModule(module: Module) {
         v-if="canEdit && modules.length === 1"
         :to="`/projects/${projectKey}/modules/${modules[0]!.id}`"
         aria-label="Open module"
-        class="shrink-0 text-muted-foreground/60 hover:text-foreground"
+        title="Open module"
+        class="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
       >
-        <ArrowUpRight class="size-3.5" />
+        <Maximize2 class="size-3.5 opacity-50" />
       </NuxtLink>
 
-      <DropdownMenu v-if="canEdit" v-model:open="open">
-        <DropdownMenuTrigger as-child>
+      <Popover v-if="canEdit" v-model:open="open">
+        <PopoverTrigger as-child>
           <Button
             variant="ghost"
+            role="combobox"
             class="h-auto min-w-0 shrink gap-1.5 px-0 py-0 font-medium hover:bg-transparent has-[>svg]:pl-0"
             :class="[modules.length ? '' : 'text-muted-foreground', dense ? 'text-xs' : '']"
             :disabled="updating"
@@ -94,33 +96,48 @@ async function toggleModule(module: Module) {
             </span>
             <ChevronDown class="shrink-0 opacity-50" :class="dense ? 'size-3' : 'size-3.5'" />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="w-56">
+        </PopoverTrigger>
+        <PopoverContent align="end" class="w-64 p-0">
           <div v-if="loadingModules" class="flex items-center justify-center py-3">
             <Loader2 class="size-4 animate-spin text-muted-foreground" />
           </div>
-          <template v-else>
-            <p
-              v-if="!available.length"
-              class="px-2 py-3 text-center text-xs text-muted-foreground"
-            >
-              No modules in this project
-            </p>
-            <DropdownMenuItem
-              v-for="module in available"
-              :key="module.id"
-              class="gap-2"
-              @select.prevent="toggleModule(module)"
-            >
-              <Check
-                class="size-3.5 shrink-0"
-                :class="selectedIds.has(module.id) ? 'opacity-100' : 'opacity-0'"
-              />
-              <span class="min-w-0 flex-1 truncate">{{ module.title }}</span>
-            </DropdownMenuItem>
-          </template>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          <Command v-else>
+            <CommandInput placeholder="Search modules..." />
+            <CommandList>
+              <p
+                v-if="!available.length"
+                class="px-2 py-3 text-center text-xs text-muted-foreground"
+              >
+                No modules in this project
+              </p>
+              <CommandEmpty>No module found.</CommandEmpty>
+              <CommandGroup>
+                <CommandItem
+                  v-for="module in available"
+                  :key="module.id"
+                  :value="`${module.title} ${module.id}`"
+                  @select="toggleModule(module)"
+                >
+                  <Check
+                    class="size-3.5"
+                    :class="selectedIds.has(module.id) ? 'opacity-100' : 'opacity-0'"
+                  />
+                  <span class="min-w-0 flex-1 truncate">{{ module.title }}</span>
+                  <NuxtLink
+                    :to="`/projects/${projectKey}/modules/${module.id}`"
+                    :aria-label="`Open ${module.title}`"
+                    title="Open module"
+                    class="shrink-0 cursor-pointer text-muted-foreground transition-colors hover:text-foreground"
+                    @click.stop="open = false"
+                  >
+                    <Maximize2 class="size-3.5 text-current opacity-50" />
+                  </NuxtLink>
+                </CommandItem>
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
 
       <template v-else-if="modules.length">
         <NuxtLink

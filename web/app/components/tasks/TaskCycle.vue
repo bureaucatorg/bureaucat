@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Loader2, ArrowUpRight, Check } from "lucide-vue-next";
+import { ChevronDown, Loader2, Maximize2, Check } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { CycleSibling } from "~/types";
 
@@ -102,21 +102,21 @@ function formatRange(cycle: CycleSibling): string {
     <p class="shrink-0 text-xs text-muted-foreground">Cycle</p>
 
     <div class="flex min-w-0 items-center gap-1" :class="canEdit ? '' : dense ? 'pr-[30px]' : 'pr-8'">
-      <!-- Separate from the picker trigger so the title stays aligned with the
-           other sidebar values. -->
       <NuxtLink
         v-if="canEdit && cycleId"
         :to="`/projects/${projectKey}/cycles/${cycleId}`"
         aria-label="Open cycle"
-        class="shrink-0 text-muted-foreground/60 hover:text-foreground"
+        title="Open cycle"
+        class="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
       >
-        <ArrowUpRight class="size-3.5" />
+        <Maximize2 class="size-3.5 opacity-50" />
       </NuxtLink>
 
-      <DropdownMenu v-if="canEdit" v-model:open="open">
-        <DropdownMenuTrigger as-child>
+      <Popover v-if="canEdit" v-model:open="open">
+        <PopoverTrigger as-child>
           <Button
             variant="ghost"
+            role="combobox"
             class="h-auto min-w-0 shrink gap-1.5 px-0 py-0 font-medium hover:bg-transparent has-[>svg]:pl-0"
             :class="[cycleId ? '' : 'text-muted-foreground', dense ? 'text-xs' : '']"
             :disabled="updating"
@@ -125,44 +125,65 @@ function formatRange(cycle: CycleSibling): string {
             <span class="truncate" :title="cycleTitle">{{ cycleTitle || "None" }}</span>
             <ChevronDown class="shrink-0 opacity-50" :class="dense ? 'size-3' : 'size-3.5'" />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="w-56">
+        </PopoverTrigger>
+        <PopoverContent align="end" class="w-64 p-0">
           <div v-if="loadingCycles" class="flex items-center justify-center py-3">
             <Loader2 class="size-4 animate-spin text-muted-foreground" />
           </div>
-          <template v-else>
-            <p
-              v-if="!cycles.length"
-              class="px-2 py-3 text-center text-xs text-muted-foreground"
-            >
-              No cycles in this project
-            </p>
-            <DropdownMenuItem
-              v-for="cycle in cycles"
-              :key="cycle.id"
-              class="gap-2"
-              @click="selectCycle(cycle)"
-            >
-              <Check
-                class="size-3.5 shrink-0"
-                :class="cycle.id === cycleId ? 'opacity-100' : 'opacity-0'"
-              />
-              <span class="min-w-0 flex-1">
-                <span class="block truncate">{{ cycle.title }}</span>
-                <span class="block text-xs text-muted-foreground">
-                  {{ statusLabels[cycle.status] || cycle.status }} · {{ formatRange(cycle) }}
-                </span>
-              </span>
-            </DropdownMenuItem>
-            <template v-if="cycleId">
-              <DropdownMenuSeparator />
-              <DropdownMenuItem class="text-destructive" @click="clearCycle">
-                Remove from cycle
-              </DropdownMenuItem>
-            </template>
-          </template>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          <Command v-else>
+            <CommandInput placeholder="Search cycles..." />
+            <CommandList>
+              <p
+                v-if="!cycles.length"
+                class="px-2 py-3 text-center text-xs text-muted-foreground"
+              >
+                No cycles in this project
+              </p>
+              <CommandEmpty>No cycle found.</CommandEmpty>
+              <CommandGroup>
+                <CommandItem
+                  v-for="cycle in cycles"
+                  :key="cycle.id"
+                  :value="`${cycle.title} ${cycle.id}`"
+                  @select="selectCycle(cycle)"
+                >
+                  <Check
+                    class="size-3.5"
+                    :class="cycle.id === cycleId ? 'opacity-100' : 'opacity-0'"
+                  />
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate">{{ cycle.title }}</span>
+                    <span class="block text-xs text-muted-foreground">
+                      {{ statusLabels[cycle.status] || cycle.status }} · {{ formatRange(cycle) }}
+                    </span>
+                  </span>
+                  <NuxtLink
+                    :to="`/projects/${projectKey}/cycles/${cycle.id}`"
+                    :aria-label="`Open ${cycle.title}`"
+                    title="Open cycle"
+                    class="shrink-0 cursor-pointer text-muted-foreground transition-colors hover:text-foreground"
+                    @click.stop="open = false"
+                  >
+                    <Maximize2 class="size-3.5 text-current opacity-50" />
+                  </NuxtLink>
+                </CommandItem>
+              </CommandGroup>
+              <template v-if="cycleId">
+                <CommandSeparator />
+                <CommandGroup>
+                  <CommandItem
+                    value="remove-from-cycle"
+                    class="text-destructive data-[highlighted]:text-destructive"
+                    @select="clearCycle"
+                  >
+                    Remove from cycle
+                  </CommandItem>
+                </CommandGroup>
+              </template>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
 
       <NuxtLink
         v-else-if="cycleId"
