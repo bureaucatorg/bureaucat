@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Circle, CircleDot, CheckCircle2, XCircle, Clock, ChevronDown, Lock } from "lucide-vue-next";
+import { Circle, CircleDot, CheckCircle2, XCircle, Clock, ChevronDown, Lock, Check } from "lucide-vue-next";
 import type { ProjectState, WorkflowTaskRef } from "~/types";
 
 const props = withDefaults(
@@ -18,6 +18,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   "update:modelValue": [value: string];
 }>();
+
+const open = ref(false);
 
 const currentState = computed(() => props.states.find((s) => s.id === props.modelValue));
 
@@ -67,13 +69,19 @@ const groupedStates = computed(() => {
   }
   return groups;
 });
+
+function select(state: ProjectState) {
+  open.value = false;
+  if (state.id !== props.modelValue) emit("update:modelValue", state.id);
+}
 </script>
 
 <template>
-  <DropdownMenu>
-    <DropdownMenuTrigger as-child>
+  <Popover v-model:open="open">
+    <PopoverTrigger as-child>
       <Button
         :variant="compact ? 'ghost' : 'outline'"
+        role="combobox"
         :class="[
           compact ? 'h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent' : 'justify-between',
           dense && 'gap-1 text-xs',
@@ -90,34 +98,38 @@ const groupedStates = computed(() => {
         </span>
         <ChevronDown :class="dense ? 'size-3 opacity-50' : 'size-3.5 opacity-50'" />
       </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent class="w-56">
-      <template v-for="(states, type) in groupedStates" :key="type">
-        <template v-if="states.length > 0">
-          <DropdownMenuLabel class="text-xs uppercase text-muted-foreground">
-            {{ type }}
-          </DropdownMenuLabel>
-          <DropdownMenuItem
-            v-for="state in states"
-            :key="state.id"
-            :disabled="!!allowed && !allowed.has(state.id)"
-            @click="emit('update:modelValue', state.id)"
-          >
-            <component
-              :is="getStateIcon(state.state_type)"
-              class="mr-2 size-4"
-              :style="{ color: state.color }"
-            />
-            {{ state.name }}
-            <Lock
-              v-if="allowed && !allowed.has(state.id)"
-              class="ml-auto size-3.5 text-muted-foreground"
-              aria-label="Not allowed by the project workflow"
-            />
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-        </template>
-      </template>
-    </DropdownMenuContent>
-  </DropdownMenu>
+    </PopoverTrigger>
+    <PopoverContent align="end" class="w-56 p-0">
+      <Command>
+        <CommandInput placeholder="Search states..." />
+        <CommandList>
+          <CommandEmpty>No state found.</CommandEmpty>
+          <template v-for="(group, type) in groupedStates" :key="type">
+            <CommandGroup v-if="group.length > 0" :heading="type" class="[&_[data-slot=command-group-heading]]:uppercase">
+              <CommandItem
+                v-for="state in group"
+                :key="state.id"
+                :value="`${state.name} ${state.id}`"
+                :disabled="!!allowed && !allowed.has(state.id)"
+                @select="select(state)"
+              >
+                <component
+                  :is="getStateIcon(state.state_type)"
+                  class="size-4"
+                  :style="{ color: state.color }"
+                />
+                <span class="truncate">{{ state.name }}</span>
+                <Check v-if="state.id === modelValue" class="ml-auto size-3.5" />
+                <Lock
+                  v-else-if="allowed && !allowed.has(state.id)"
+                  class="ml-auto size-3.5 text-muted-foreground"
+                  aria-label="Not allowed by the project workflow"
+                />
+              </CommandItem>
+            </CommandGroup>
+          </template>
+        </CommandList>
+      </Command>
+    </PopoverContent>
+  </Popover>
 </template>

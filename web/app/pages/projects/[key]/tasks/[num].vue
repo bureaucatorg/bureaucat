@@ -101,12 +101,6 @@ const isMember = computed(
 const isCreator = computed(() => user.value?.id === currentTask.value?.created_by);
 const canDelete = computed(() => !isDisabled.value && (isAdmin.value || isCreator.value));
 
-const priorityOptions = Object.entries(PRIORITY_LABELS).map(([value, info]) => ({
-  value: parseInt(value),
-  label: info.label,
-  color: info.color,
-}));
-
 const currentPriority = computed(() => {
   const p = currentTask.value?.priority ?? 0;
   return PRIORITY_LABELS[p] || PRIORITY_LABELS[0];
@@ -904,35 +898,11 @@ onDataChanged(() => loadData(true));
                 <!-- Priority -->
                 <div class="flex items-center justify-between py-3">
                   <p class="text-xs text-muted-foreground">Priority</p>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger as-child>
-                      <Button
-                        variant="ghost"
-                        class="h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent"
-                        :disabled="!isMember || updating"
-                      >
-                        <span
-                          class="size-3 rounded-full ring-2 ring-offset-1 ring-offset-background"
-                          :style="{ backgroundColor: currentPriority.color, '--tw-ring-color': currentPriority.color }"
-                        />
-                        {{ currentPriority.label }}
-                        <ChevronDown class="size-3.5 opacity-50" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" class="w-40">
-                      <DropdownMenuItem
-                        v-for="p in priorityOptions"
-                        :key="p.value"
-                        @click="handlePriorityChange(p.value)"
-                      >
-                        <span
-                          class="mr-2 size-2 rounded-full"
-                          :style="{ backgroundColor: p.color }"
-                        />
-                        {{ p.label }}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <TaskPrioritySelector
+                    :model-value="currentTask.priority ?? 0"
+                    :disabled="!isMember || updating"
+                    @update:model-value="handlePriorityChange"
+                  />
                 </div>
 
                 <!-- Cycle -->
