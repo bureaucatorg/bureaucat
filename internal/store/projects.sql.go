@@ -308,19 +308,35 @@ func (q *Queries) CountTasksInState(ctx context.Context, stateID uuid.UUID) (int
 
 const countUserActivity = `-- name: CountUserActivity :one
 SELECT (
-  (SELECT COUNT(*) FROM activity_log al1 WHERE al1.actor_id = $1)
+  (SELECT COUNT(*) FROM activity_log al1
+   JOIN tasks t1 ON al1.task_id = t1.id
+   WHERE al1.actor_id = $1::uuid
+   AND ($2::boolean OR EXISTS (
+     SELECT 1 FROM project_members pm
+     WHERE pm.project_id = t1.project_id AND pm.user_id = $3::uuid
+   )))
   +
   (SELECT COUNT(*) FROM tasks t
-   WHERE t.created_by = $1 AND t.deleted_at IS NULL
+   WHERE t.created_by = $1::uuid AND t.deleted_at IS NULL
    AND NOT EXISTS (
      SELECT 1 FROM activity_log al2
-     WHERE al2.task_id = t.id AND al2.actor_id = $1 AND al2.activity_type = 'task_created'
-   ))
+     WHERE al2.task_id = t.id AND al2.actor_id = $1::uuid AND al2.activity_type = 'task_created'
+   )
+   AND ($2::boolean OR EXISTS (
+     SELECT 1 FROM project_members pm
+     WHERE pm.project_id = t.project_id AND pm.user_id = $3::uuid
+   )))
 )::bigint
 `
 
-func (q *Queries) CountUserActivity(ctx context.Context, actorID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countUserActivity, actorID)
+type CountUserActivityParams struct {
+	ActorID       uuid.UUID `json:"actor_id"`
+	ViewerIsAdmin bool      `json:"viewer_is_admin"`
+	ViewerID      uuid.UUID `json:"viewer_id"`
+}
+
+func (q *Queries) CountUserActivity(ctx context.Context, arg CountUserActivityParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserActivity, arg.ActorID, arg.ViewerIsAdmin, arg.ViewerID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -678,22 +694,38 @@ func (q *Queries) CreateTaskTemplate(ctx context.Context, arg CreateTaskTemplate
 	return i, err
 }
 
-const deleteProjectLabel = `-- name: DeleteProjectLabel :exec
-DELETE FROM project_labels WHERE id = $1
+const deleteProjectLabel = `-- name: DeleteProjectLabel :execrows
+DELETE FROM project_labels WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) DeleteProjectLabel(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteProjectLabel, id)
-	return err
+type DeleteProjectLabelParams struct {
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"project_id"`
 }
 
-const deleteProjectState = `-- name: DeleteProjectState :exec
-DELETE FROM project_states WHERE id = $1
+func (q *Queries) DeleteProjectLabel(ctx context.Context, arg DeleteProjectLabelParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProjectLabel, arg.ID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteProjectState = `-- name: DeleteProjectState :execrows
+DELETE FROM project_states WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) DeleteProjectState(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteProjectState, id)
-	return err
+type DeleteProjectStateParams struct {
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"project_id"`
+}
+
+func (q *Queries) DeleteProjectState(ctx context.Context, arg DeleteProjectStateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProjectState, arg.ID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteTaskBlockerLinks = `-- name: DeleteTaskBlockerLinks :exec
@@ -2775,7 +2807,11 @@ FROM (
   JOIN users u ON al.actor_id = u.id
   JOIN tasks t ON al.task_id = t.id
   JOIN projects p ON t.project_id = p.id
-  WHERE al.actor_id = $1
+  WHERE al.actor_id = $1::uuid
+    AND ($2::boolean OR EXISTS (
+      SELECT 1 FROM project_members pm
+      WHERE pm.project_id = t.project_id AND pm.user_id = $3::uuid
+    ))
 
   UNION ALL
 
@@ -2787,21 +2823,27 @@ FROM (
   FROM tasks t
   JOIN users u ON t.created_by = u.id
   JOIN projects p ON t.project_id = p.id
-  WHERE t.created_by = $1
+  WHERE t.created_by = $1::uuid
     AND t.deleted_at IS NULL
     AND NOT EXISTS (
       SELECT 1 FROM activity_log al
-      WHERE al.task_id = t.id AND al.actor_id = $1 AND al.activity_type = 'task_created'
+      WHERE al.task_id = t.id AND al.actor_id = $1::uuid AND al.activity_type = 'task_created'
     )
+    AND ($2::boolean OR EXISTS (
+      SELECT 1 FROM project_members pm
+      WHERE pm.project_id = t.project_id AND pm.user_id = $3::uuid
+    ))
 ) combined
 ORDER BY created_at DESC
-LIMIT $2 OFFSET $3
+LIMIT $5::int OFFSET $4::int
 `
 
 type ListUserActivityParams struct {
-	ActorID uuid.UUID `json:"actor_id"`
-	Limit   int32     `json:"limit"`
-	Offset  int32     `json:"offset"`
+	ActorID       uuid.UUID `json:"actor_id"`
+	ViewerIsAdmin bool      `json:"viewer_is_admin"`
+	ViewerID      uuid.UUID `json:"viewer_id"`
+	Offset        int32     `json:"offset"`
+	Limit         int32     `json:"limit"`
 }
 
 type ListUserActivityRow struct {
@@ -2824,7 +2866,13 @@ type ListUserActivityRow struct {
 
 // ==================== USER ACTIVITY ====================
 func (q *Queries) ListUserActivity(ctx context.Context, arg ListUserActivityParams) ([]ListUserActivityRow, error) {
-	rows, err := q.db.Query(ctx, listUserActivity, arg.ActorID, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, listUserActivity,
+		arg.ActorID,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2864,18 +2912,27 @@ SELECT activity_date, SUM(cnt)::int as activity_count
 FROM (
   SELECT DATE(al.created_at AT TIME ZONE 'UTC') as activity_date, COUNT(*) as cnt
   FROM activity_log al
-  WHERE al.actor_id = $1 AND al.created_at >= $2
+  JOIN tasks t1 ON al.task_id = t1.id
+  WHERE al.actor_id = $1::uuid AND al.created_at >= $2::timestamptz
+    AND ($3::boolean OR EXISTS (
+      SELECT 1 FROM project_members pm
+      WHERE pm.project_id = t1.project_id AND pm.user_id = $4::uuid
+    ))
   GROUP BY DATE(al.created_at AT TIME ZONE 'UTC')
 
   UNION ALL
 
   SELECT DATE(t.created_at AT TIME ZONE 'UTC') as activity_date, COUNT(*) as cnt
   FROM tasks t
-  WHERE t.created_by = $1 AND t.deleted_at IS NULL AND t.created_at >= $2
+  WHERE t.created_by = $1::uuid AND t.deleted_at IS NULL AND t.created_at >= $2::timestamptz
     AND NOT EXISTS (
       SELECT 1 FROM activity_log al
-      WHERE al.task_id = t.id AND al.actor_id = $1 AND al.activity_type = 'task_created'
+      WHERE al.task_id = t.id AND al.actor_id = $1::uuid AND al.activity_type = 'task_created'
     )
+    AND ($3::boolean OR EXISTS (
+      SELECT 1 FROM project_members pm
+      WHERE pm.project_id = t.project_id AND pm.user_id = $4::uuid
+    ))
   GROUP BY DATE(t.created_at AT TIME ZONE 'UTC')
 ) combined
 GROUP BY activity_date
@@ -2883,8 +2940,10 @@ ORDER BY activity_date ASC
 `
 
 type ListUserActivityDatesParams struct {
-	ActorID   uuid.UUID          `json:"actor_id"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ActorID       uuid.UUID          `json:"actor_id"`
+	Since         pgtype.Timestamptz `json:"since"`
+	ViewerIsAdmin bool               `json:"viewer_is_admin"`
+	ViewerID      uuid.UUID          `json:"viewer_id"`
 }
 
 type ListUserActivityDatesRow struct {
@@ -2893,7 +2952,12 @@ type ListUserActivityDatesRow struct {
 }
 
 func (q *Queries) ListUserActivityDates(ctx context.Context, arg ListUserActivityDatesParams) ([]ListUserActivityDatesRow, error) {
-	rows, err := q.db.Query(ctx, listUserActivityDates, arg.ActorID, arg.CreatedAt)
+	rows, err := q.db.Query(ctx, listUserActivityDates,
+		arg.ActorID,
+		arg.Since,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -3698,20 +3762,26 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 
 const updateProjectLabel = `-- name: UpdateProjectLabel :one
 UPDATE project_labels
-SET name = COALESCE($2, name),
-    color = COALESCE($3, color)
-WHERE id = $1
+SET name = COALESCE($1, name),
+    color = COALESCE($2, color)
+WHERE id = $3 AND project_id = $4
 RETURNING id, project_id, name, color, created_at
 `
 
 type UpdateProjectLabelParams struct {
-	ID    uuid.UUID   `json:"id"`
-	Name  pgtype.Text `json:"name"`
-	Color pgtype.Text `json:"color"`
+	Name      pgtype.Text `json:"name"`
+	Color     pgtype.Text `json:"color"`
+	ID        uuid.UUID   `json:"id"`
+	ProjectID uuid.UUID   `json:"project_id"`
 }
 
 func (q *Queries) UpdateProjectLabel(ctx context.Context, arg UpdateProjectLabelParams) (ProjectLabel, error) {
-	row := q.db.QueryRow(ctx, updateProjectLabel, arg.ID, arg.Name, arg.Color)
+	row := q.db.QueryRow(ctx, updateProjectLabel,
+		arg.Name,
+		arg.Color,
+		arg.ID,
+		arg.ProjectID,
+	)
 	var i ProjectLabel
 	err := row.Scan(
 		&i.ID,
@@ -3742,26 +3812,28 @@ func (q *Queries) UpdateProjectMemberRole(ctx context.Context, arg UpdateProject
 
 const updateProjectState = `-- name: UpdateProjectState :one
 UPDATE project_states
-SET name = COALESCE($2, name),
-    color = COALESCE($3, color),
-    position = COALESCE($4, position)
-WHERE id = $1
+SET name = COALESCE($1, name),
+    color = COALESCE($2, color),
+    position = COALESCE($3, position)
+WHERE id = $4 AND project_id = $5
 RETURNING id, project_id, state_type, name, color, position, is_default, created_at
 `
 
 type UpdateProjectStateParams struct {
-	ID       uuid.UUID   `json:"id"`
-	Name     pgtype.Text `json:"name"`
-	Color    pgtype.Text `json:"color"`
-	Position pgtype.Int4 `json:"position"`
+	Name      pgtype.Text `json:"name"`
+	Color     pgtype.Text `json:"color"`
+	Position  pgtype.Int4 `json:"position"`
+	ID        uuid.UUID   `json:"id"`
+	ProjectID uuid.UUID   `json:"project_id"`
 }
 
 func (q *Queries) UpdateProjectState(ctx context.Context, arg UpdateProjectStateParams) (ProjectState, error) {
 	row := q.db.QueryRow(ctx, updateProjectState,
-		arg.ID,
 		arg.Name,
 		arg.Color,
 		arg.Position,
+		arg.ID,
+		arg.ProjectID,
 	)
 	var i ProjectState
 	err := row.Scan(

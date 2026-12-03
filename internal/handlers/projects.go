@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
 
@@ -1213,6 +1215,10 @@ func (h *ProjectHandler) CreateState(c *echo.Context) error {
 //	@Security		BearerAuth
 //	@Router			/projects/{projectKey}/states/{stateId} [patch]
 func (h *ProjectHandler) UpdateState(c *echo.Context) error {
+	projectID, err := templateProjectID(c)
+	if err != nil {
+		return err
+	}
 	stateIDStr := c.Param("stateId")
 	stateID, err := uuid.Parse(stateIDStr)
 	if err != nil {
@@ -1227,11 +1233,15 @@ func (h *ProjectHandler) UpdateState(c *echo.Context) error {
 	ctx := c.Request().Context()
 
 	state, err := h.store.UpdateProjectState(ctx, store.UpdateProjectStateParams{
-		ID:       stateID,
-		Name:     stringToPgtypeText(req.Name),
-		Color:    stringToPgtypeText(req.Color),
-		Position: intToPgtypeInt4(req.Position),
+		ID:        stateID,
+		ProjectID: projectID,
+		Name:      stringToPgtypeText(req.Name),
+		Color:     stringToPgtypeText(req.Color),
+		Position:  intToPgtypeInt4(req.Position),
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.NewHTTPError(http.StatusNotFound, "state not found")
+	}
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update state")
 	}
@@ -1317,6 +1327,10 @@ func (h *ProjectHandler) SetDefaultState(c *echo.Context) error {
 //	@Security		BearerAuth
 //	@Router			/projects/{projectKey}/states/{stateId} [delete]
 func (h *ProjectHandler) DeleteState(c *echo.Context) error {
+	projectID, err := templateProjectID(c)
+	if err != nil {
+		return err
+	}
 	stateIDStr := c.Param("stateId")
 	stateID, err := uuid.Parse(stateIDStr)
 	if err != nil {
@@ -1327,7 +1341,7 @@ func (h *ProjectHandler) DeleteState(c *echo.Context) error {
 
 	// Check if state is default
 	state, err := h.store.GetProjectStateByID(ctx, stateID)
-	if err != nil {
+	if err != nil || state.ProjectID != projectID {
 		return echo.NewHTTPError(http.StatusNotFound, "state not found")
 	}
 	if state.IsDefault {
@@ -1343,9 +1357,15 @@ func (h *ProjectHandler) DeleteState(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "cannot delete state with tasks")
 	}
 
-	err = h.store.DeleteProjectState(ctx, stateID)
+	deleted, err := h.store.DeleteProjectState(ctx, store.DeleteProjectStateParams{
+		ID:        stateID,
+		ProjectID: projectID,
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to delete state")
+	}
+	if deleted == 0 {
+		return echo.NewHTTPError(http.StatusNotFound, "state not found")
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"message": "state deleted"})
@@ -1478,6 +1498,10 @@ func (h *ProjectHandler) CreateLabel(c *echo.Context) error {
 //	@Security		BearerAuth
 //	@Router			/projects/{projectKey}/labels/{labelId} [patch]
 func (h *ProjectHandler) UpdateLabel(c *echo.Context) error {
+	projectID, err := templateProjectID(c)
+	if err != nil {
+		return err
+	}
 	labelIDStr := c.Param("labelId")
 	labelID, err := uuid.Parse(labelIDStr)
 	if err != nil {
@@ -1492,10 +1516,14 @@ func (h *ProjectHandler) UpdateLabel(c *echo.Context) error {
 	ctx := c.Request().Context()
 
 	label, err := h.store.UpdateProjectLabel(ctx, store.UpdateProjectLabelParams{
-		ID:    labelID,
-		Name:  stringToPgtypeText(req.Name),
-		Color: stringToPgtypeText(req.Color),
+		ID:        labelID,
+		ProjectID: projectID,
+		Name:      stringToPgtypeText(req.Name),
+		Color:     stringToPgtypeText(req.Color),
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.NewHTTPError(http.StatusNotFound, "label not found")
+	}
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update label")
 	}
@@ -1522,6 +1550,10 @@ func (h *ProjectHandler) UpdateLabel(c *echo.Context) error {
 //	@Security		BearerAuth
 //	@Router			/projects/{projectKey}/labels/{labelId} [delete]
 func (h *ProjectHandler) DeleteLabel(c *echo.Context) error {
+	projectID, err := templateProjectID(c)
+	if err != nil {
+		return err
+	}
 	labelIDStr := c.Param("labelId")
 	labelID, err := uuid.Parse(labelIDStr)
 	if err != nil {
@@ -1530,9 +1562,15 @@ func (h *ProjectHandler) DeleteLabel(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 
-	err = h.store.DeleteProjectLabel(ctx, labelID)
+	deleted, err := h.store.DeleteProjectLabel(ctx, store.DeleteProjectLabelParams{
+		ID:        labelID,
+		ProjectID: projectID,
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to delete label")
+	}
+	if deleted == 0 {
+		return echo.NewHTTPError(http.StatusNotFound, "label not found")
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"message": "label deleted"})

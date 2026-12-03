@@ -84,7 +84,7 @@ type Querier interface {
 	CountTasksInState(ctx context.Context, stateID uuid.UUID) (int64, error)
 	CountTopLevelTasks(ctx context.Context) (int64, error)
 	CountUnreadNotifications(ctx context.Context, recipientID uuid.UUID) (int64, error)
-	CountUserActivity(ctx context.Context, actorID uuid.UUID) (int64, error)
+	CountUserActivity(ctx context.Context, arg CountUserActivityParams) (int64, error)
 	CountUserProjects(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountUserProjectsFiltered(ctx context.Context, arg CountUserProjectsFilteredParams) (int64, error)
 	CountUserWorkspaces(ctx context.Context, userID uuid.UUID) (int64, error)
@@ -138,8 +138,8 @@ type Querier interface {
 	DeleteAttachmentsByEntity(ctx context.Context, arg DeleteAttachmentsByEntityParams) error
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 	DeletePersonalAccessToken(ctx context.Context, arg DeletePersonalAccessTokenParams) error
-	DeleteProjectLabel(ctx context.Context, id uuid.UUID) error
-	DeleteProjectState(ctx context.Context, id uuid.UUID) error
+	DeleteProjectLabel(ctx context.Context, arg DeleteProjectLabelParams) (int64, error)
+	DeleteProjectState(ctx context.Context, arg DeleteProjectStateParams) (int64, error)
 	DeleteTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) error
 	DeleteTaskCycleLinks(ctx context.Context, taskID uuid.UUID) error
 	DeleteTaskModuleLinks(ctx context.Context, taskID uuid.UUID) error

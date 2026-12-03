@@ -219,11 +219,11 @@ UPDATE project_states
 SET name = COALESCE(sqlc.narg('name'), name),
     color = COALESCE(sqlc.narg('color'), color),
     position = COALESCE(sqlc.narg('position'), position)
-WHERE id = $1
+WHERE id = sqlc.arg('id') AND project_id = sqlc.arg('project_id')
 RETURNING id, project_id, state_type, name, color, position, is_default, created_at;
 
--- name: DeleteProjectState :exec
-DELETE FROM project_states WHERE id = $1;
+-- name: DeleteProjectState :execrows
+DELETE FROM project_states WHERE id = sqlc.arg('id') AND project_id = sqlc.arg('project_id');
 
 -- name: SetDefaultProjectState :exec
 -- Marks exactly one state as default for the project, clearing any previous
@@ -263,11 +263,11 @@ WHERE id = $1;
 UPDATE project_labels
 SET name = COALESCE(sqlc.narg('name'), name),
     color = COALESCE(sqlc.narg('color'), color)
-WHERE id = $1
+WHERE id = sqlc.arg('id') AND project_id = sqlc.arg('project_id')
 RETURNING id, project_id, name, color, created_at;
 
--- name: DeleteProjectLabel :exec
-DELETE FROM project_labels WHERE id = $1;
+-- name: DeleteProjectLabel :execrows
+DELETE FROM project_labels WHERE id = sqlc.arg('id') AND project_id = sqlc.arg('project_id');
 
 -- name: ListProjectLabels :many
 SELECT id, project_id, name, color, created_at
@@ -830,7 +830,11 @@ FROM (
   JOIN users u ON al.actor_id = u.id
   JOIN tasks t ON al.task_id = t.id
   JOIN projects p ON t.project_id = p.id
-  WHERE al.actor_id = $1
+  WHERE al.actor_id = sqlc.arg('actor_id')::uuid
+    AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_members pm
+      WHERE pm.project_id = t.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+    ))
 
   UNION ALL
 
@@ -842,26 +846,40 @@ FROM (
   FROM tasks t
   JOIN users u ON t.created_by = u.id
   JOIN projects p ON t.project_id = p.id
-  WHERE t.created_by = $1
+  WHERE t.created_by = sqlc.arg('actor_id')::uuid
     AND t.deleted_at IS NULL
     AND NOT EXISTS (
       SELECT 1 FROM activity_log al
-      WHERE al.task_id = t.id AND al.actor_id = $1 AND al.activity_type = 'task_created'
+      WHERE al.task_id = t.id AND al.actor_id = sqlc.arg('actor_id')::uuid AND al.activity_type = 'task_created'
     )
+    AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_members pm
+      WHERE pm.project_id = t.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+    ))
 ) combined
 ORDER BY created_at DESC
-LIMIT $2 OFFSET $3;
+LIMIT sqlc.arg('limit')::int OFFSET sqlc.arg('offset')::int;
 
 -- name: CountUserActivity :one
 SELECT (
-  (SELECT COUNT(*) FROM activity_log al1 WHERE al1.actor_id = $1)
+  (SELECT COUNT(*) FROM activity_log al1
+   JOIN tasks t1 ON al1.task_id = t1.id
+   WHERE al1.actor_id = sqlc.arg('actor_id')::uuid
+   AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+     SELECT 1 FROM project_members pm
+     WHERE pm.project_id = t1.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+   )))
   +
   (SELECT COUNT(*) FROM tasks t
-   WHERE t.created_by = $1 AND t.deleted_at IS NULL
+   WHERE t.created_by = sqlc.arg('actor_id')::uuid AND t.deleted_at IS NULL
    AND NOT EXISTS (
      SELECT 1 FROM activity_log al2
-     WHERE al2.task_id = t.id AND al2.actor_id = $1 AND al2.activity_type = 'task_created'
-   ))
+     WHERE al2.task_id = t.id AND al2.actor_id = sqlc.arg('actor_id')::uuid AND al2.activity_type = 'task_created'
+   )
+   AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+     SELECT 1 FROM project_members pm
+     WHERE pm.project_id = t.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+   )))
 )::bigint;
 
 -- name: ListUserActivityDates :many
@@ -869,18 +887,27 @@ SELECT activity_date, SUM(cnt)::int as activity_count
 FROM (
   SELECT DATE(al.created_at AT TIME ZONE 'UTC') as activity_date, COUNT(*) as cnt
   FROM activity_log al
-  WHERE al.actor_id = $1 AND al.created_at >= $2
+  JOIN tasks t1 ON al.task_id = t1.id
+  WHERE al.actor_id = sqlc.arg('actor_id')::uuid AND al.created_at >= sqlc.arg('since')::timestamptz
+    AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_members pm
+      WHERE pm.project_id = t1.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+    ))
   GROUP BY DATE(al.created_at AT TIME ZONE 'UTC')
 
   UNION ALL
 
   SELECT DATE(t.created_at AT TIME ZONE 'UTC') as activity_date, COUNT(*) as cnt
   FROM tasks t
-  WHERE t.created_by = $1 AND t.deleted_at IS NULL AND t.created_at >= $2
+  WHERE t.created_by = sqlc.arg('actor_id')::uuid AND t.deleted_at IS NULL AND t.created_at >= sqlc.arg('since')::timestamptz
     AND NOT EXISTS (
       SELECT 1 FROM activity_log al
-      WHERE al.task_id = t.id AND al.actor_id = $1 AND al.activity_type = 'task_created'
+      WHERE al.task_id = t.id AND al.actor_id = sqlc.arg('actor_id')::uuid AND al.activity_type = 'task_created'
     )
+    AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_members pm
+      WHERE pm.project_id = t.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+    ))
   GROUP BY DATE(t.created_at AT TIME ZONE 'UTC')
 ) combined
 GROUP BY activity_date

@@ -736,16 +736,27 @@ func (h *AuthHandler) GetUserActivity(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 
+	viewerID, viewerIsAdmin, err := activityViewer(c)
+	if err != nil {
+		return err
+	}
+
 	activities, err := h.store.ListUserActivity(ctx, store.ListUserActivityParams{
-		ActorID: userID,
-		Limit:   int32(perPage),
-		Offset:  int32(offset),
+		ActorID:       userID,
+		ViewerIsAdmin: viewerIsAdmin,
+		ViewerID:      viewerID,
+		Limit:         int32(perPage),
+		Offset:        int32(offset),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list user activity")
 	}
 
-	total, err := h.store.CountUserActivity(ctx, userID)
+	total, err := h.store.CountUserActivity(ctx, store.CountUserActivityParams{
+		ActorID:       userID,
+		ViewerIsAdmin: viewerIsAdmin,
+		ViewerID:      viewerID,
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count user activity")
 	}
@@ -802,9 +813,16 @@ func (h *AuthHandler) GetUserActivityGraph(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 
+	viewerID, viewerIsAdmin, err := activityViewer(c)
+	if err != nil {
+		return err
+	}
+
 	dates, err := h.store.ListUserActivityDates(ctx, store.ListUserActivityDatesParams{
-		ActorID:   userID,
-		CreatedAt: pgtype.Timestamptz{Time: since, Valid: true},
+		ActorID:       userID,
+		Since:         pgtype.Timestamptz{Time: since, Valid: true},
+		ViewerIsAdmin: viewerIsAdmin,
+		ViewerID:      viewerID,
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list activity dates")
@@ -819,6 +837,15 @@ func (h *AuthHandler) GetUserActivityGraph(c *echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, items)
+}
+
+// activityViewer identifies the caller so activity is limited to projects they can open.
+func activityViewer(c *echo.Context) (uuid.UUID, bool, error) {
+	viewerID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderUserID))
+	if err != nil {
+		return uuid.Nil, false, echo.NewHTTPError(http.StatusUnauthorized, "invalid user")
+	}
+	return viewerID, c.Request().Header.Get(auth.HeaderUserType) == "admin", nil
 }
 
 // parseJSONBAuth safely parses JSONB data.
