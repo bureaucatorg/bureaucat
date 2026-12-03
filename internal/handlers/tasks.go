@@ -970,6 +970,7 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 			},
 		})
 		h.applyWorkflowOnEnter(ctx, requestBaseURL(c), projectID, projectKey, task.ID, taskNum, task.Title, task.StateID, userID)
+		h.applyWorkflowAutoAdvance(ctx, requestBaseURL(c), projectID, projectKey, task.ID, taskNum, task.Title, task.StateID, userID)
 	}
 	if req.Priority != nil && int32(*req.Priority) != oldTask.Priority {
 		h.activityService.LogActivity(ctx, activity.LogActivityParams{
@@ -2524,6 +2525,28 @@ func (h *TaskHandler) applyWorkflowOnEnter(ctx context.Context, baseURL string, 
 			},
 		})
 	}
+}
+
+// applyWorkflowAutoAdvance follows stateID's automatic transition (best-effort).
+// The target's own automatic transition is not followed, so it moves one hop at most.
+func (h *TaskHandler) applyWorkflowAutoAdvance(ctx context.Context, baseURL string, projectID uuid.UUID, projectKey string, taskID uuid.UUID, taskNum int, title string, stateID, actorID uuid.UUID) {
+	to, ok, err := workflow.AutoAdvance(ctx, h.store, projectID, taskID, stateID)
+	if err != nil || !ok {
+		return
+	}
+	if _, err := h.store.UpdateTask(ctx, store.UpdateTaskParams{ID: taskID, StateID: pgtype.UUID{Bytes: to, Valid: true}}); err != nil {
+		return
+	}
+	fromState, _ := h.store.GetProjectStateByID(ctx, stateID)
+	toState, _ := h.store.GetProjectStateByID(ctx, to)
+	h.activityService.LogActivity(auth.WithVia(ctx, auth.ViaWorkflow), activity.LogActivityParams{
+		TaskID:       taskID,
+		ActivityType: activity.StateChanged,
+		ActorID:      actorID,
+		OldValue:     map[string]interface{}{"state_id": stateID.String(), "name": fromState.Name},
+		NewValue:     map[string]interface{}{"state_id": to.String(), "name": toState.Name},
+	})
+	h.applyWorkflowOnEnter(ctx, baseURL, projectID, projectKey, taskID, taskNum, title, to, actorID)
 }
 
 func workflowHTTPError(err error) error {

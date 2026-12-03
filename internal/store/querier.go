@@ -36,6 +36,7 @@ type Querier interface {
 	AddUserToDefaultProjects(ctx context.Context, arg AddUserToDefaultProjectsParams) error
 	AddWorkflowStateAction(ctx context.Context, arg AddWorkflowStateActionParams) error
 	AddWorkflowTransitionMover(ctx context.Context, arg AddWorkflowTransitionMoverParams) error
+	AddWorkflowTransitionRequirement(ctx context.Context, arg AddWorkflowTransitionRequirementParams) error
 	// ==================== WORKSPACE MEMBERS ====================
 	AddWorkspaceMember(ctx context.Context, arg AddWorkspaceMemberParams) (WorkspaceMember, error)
 	AdminUpdateUser(ctx context.Context, arg AdminUpdateUserParams) error
@@ -89,6 +90,7 @@ type Querier interface {
 	CountUserWorkspaces(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountUserWorkspacesFiltered(ctx context.Context, arg CountUserWorkspacesFilteredParams) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
+	CountVisitedStates(ctx context.Context, arg CountVisitedStatesParams) (int64, error)
 	CountWorkflowEnforcedProjects(ctx context.Context) (int64, error)
 	CountWorkspaces(ctx context.Context) (int64, error)
 	// ==================== ACTIVITY LOG ====================
@@ -155,6 +157,7 @@ type Querier interface {
 	GetAssistantConversation(ctx context.Context, arg GetAssistantConversationParams) (AssistantConversation, error)
 	GetAssistantMattermostThread(ctx context.Context, arg GetAssistantMattermostThreadParams) (uuid.UUID, error)
 	GetAssistantToolOutput(ctx context.Context, arg GetAssistantToolOutputParams) (string, error)
+	GetAutoWorkflowTransition(ctx context.Context, fromStateID uuid.UUID) (GetAutoWorkflowTransitionRow, error)
 	GetBlockerTaskRef(ctx context.Context, id uuid.UUID) (GetBlockerTaskRefRow, error)
 	GetCommentByID(ctx context.Context, id uuid.UUID) (GetCommentByIDRow, error)
 	GetCycleByID(ctx context.Context, id uuid.UUID) (GetCycleByIDRow, error)
@@ -317,6 +320,7 @@ type Querier interface {
 	ListTaskTemplates(ctx context.Context, projectID uuid.UUID) ([]TaskTemplate, error)
 	ListTasksByAssignee(ctx context.Context, arg ListTasksByAssigneeParams) ([]ListTasksByAssigneeRow, error)
 	ListTransitionMoverIDs(ctx context.Context, transitionID uuid.UUID) ([]uuid.UUID, error)
+	ListTransitionRequiredStateIDs(ctx context.Context, transitionID uuid.UUID) ([]uuid.UUID, error)
 	ListUnassignedProjectTasks(ctx context.Context, arg ListUnassignedProjectTasksParams) ([]ListUnassignedProjectTasksRow, error)
 	ListUploadsByUser(ctx context.Context, arg ListUploadsByUserParams) ([]Upload, error)
 	// ==================== USER ACTIVITY ====================
@@ -331,6 +335,7 @@ type Querier interface {
 	ListWorkflowStateActions(ctx context.Context, projectID uuid.UUID) ([]WorkflowStateAction, error)
 	ListWorkflowStates(ctx context.Context, projectID uuid.UUID) ([]WorkflowState, error)
 	ListWorkflowTransitionMovers(ctx context.Context, projectID uuid.UUID) ([]WorkflowTransitionMover, error)
+	ListWorkflowTransitionRequirements(ctx context.Context, projectID uuid.UUID) ([]WorkflowTransitionRequirement, error)
 	ListWorkflowTransitions(ctx context.Context, projectID uuid.UUID) ([]WorkflowTransition, error)
 	ListWorkspaceMembers(ctx context.Context, workspaceID uuid.UUID) ([]ListWorkspaceMembersRow, error)
 	// ==================== NOTIFICATIONS ====================

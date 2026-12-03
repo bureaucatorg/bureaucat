@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -23,13 +24,16 @@ type WorkflowStateConfig struct {
 	RemoveAssignees []uuid.UUID `json:"remove_assignees"`
 }
 
-// WorkflowTransitionConfig is an allowed transition and who may make it.
+// WorkflowTransitionConfig is an allowed transition and who may make it. An
+// automatic one is never made by hand: it fires once RequiredStateIDs are all visited.
 type WorkflowTransitionConfig struct {
-	FromStateID    uuid.UUID   `json:"from_state_id"`
-	ToStateID      uuid.UUID   `json:"to_state_id"`
-	AllowAssignees bool        `json:"allow_assignees"`
-	AllowCreator   bool        `json:"allow_creator"`
-	MoverIDs       []uuid.UUID `json:"mover_ids"`
+	FromStateID      uuid.UUID   `json:"from_state_id"`
+	ToStateID        uuid.UUID   `json:"to_state_id"`
+	AllowAssignees   bool        `json:"allow_assignees"`
+	AllowCreator     bool        `json:"allow_creator"`
+	MoverIDs         []uuid.UUID `json:"mover_ids"`
+	IsAuto           bool        `json:"is_auto"`
+	RequiredStateIDs []uuid.UUID `json:"required_state_ids"`
 }
 
 // WorkflowResponse is a project's workflow configuration.
@@ -126,18 +130,27 @@ func (h *TaskHandler) loadWorkflow(c *echo.Context, projectID uuid.UUID) (Workfl
 	if err != nil {
 		return resp, err
 	}
+	requirements, err := h.store.ListWorkflowTransitionRequirements(ctx, projectID)
+	if err != nil {
+		return resp, err
+	}
 	trIdx := map[uuid.UUID]int{}
 	for _, t := range transitions {
 		trIdx[t.ID] = len(resp.Transitions)
 		resp.Transitions = append(resp.Transitions, WorkflowTransitionConfig{
 			FromStateID: t.FromStateID, ToStateID: t.ToStateID,
 			AllowAssignees: t.AllowAssignees, AllowCreator: t.AllowCreator,
-			MoverIDs: []uuid.UUID{},
+			MoverIDs: []uuid.UUID{}, IsAuto: t.IsAuto, RequiredStateIDs: []uuid.UUID{},
 		})
 	}
 	for _, m := range movers {
 		if i, ok := trIdx[m.TransitionID]; ok {
 			resp.Transitions[i].MoverIDs = append(resp.Transitions[i].MoverIDs, m.UserID)
+		}
+	}
+	for _, r := range requirements {
+		if i, ok := trIdx[r.TransitionID]; ok {
+			resp.Transitions[i].RequiredStateIDs = append(resp.Transitions[i].RequiredStateIDs, r.StateID)
 		}
 	}
 	return resp, nil
@@ -218,6 +231,9 @@ func (h *TaskHandler) SaveWorkflow(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusBadRequest, "transition movers must be project members")
 		}
 	}
+	if msg := validateAutoTransitions(req.Transitions, seenStates); msg != "" {
+		return echo.NewHTTPError(http.StatusBadRequest, msg)
+	}
 
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -236,6 +252,35 @@ func (h *TaskHandler) SaveWorkflow(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load workflow")
 	}
 	return c.JSON(http.StatusOK, resp)
+}
+
+// validateAutoTransitions returns why the automatic transitions are invalid, or "".
+func validateAutoTransitions(transitions []WorkflowTransitionConfig, inWorkflow map[uuid.UUID]bool) string {
+	autoFrom := map[uuid.UUID]bool{}
+	for _, t := range transitions {
+		if !t.IsAuto {
+			if len(t.RequiredStateIDs) > 0 {
+				return "only automatic transitions can have required states"
+			}
+			continue
+		}
+		if autoFrom[t.FromStateID] {
+			return "a state can have only one automatic transition"
+		}
+		autoFrom[t.FromStateID] = true
+		if len(t.MoverIDs) > 0 || t.AllowAssignees || t.AllowCreator {
+			return "automatic transitions cannot be limited to movers"
+		}
+		if len(t.RequiredStateIDs) == 0 {
+			return "automatic transitions need at least one required state"
+		}
+		for i, id := range t.RequiredStateIDs {
+			if !inWorkflow[id] || slices.Contains(t.RequiredStateIDs[:i], id) {
+				return "required states must be distinct states in the workflow"
+			}
+		}
+	}
+	return ""
 }
 
 func saveWorkflowTx(c *echo.Context, q *store.Queries, projectID uuid.UUID, req SaveWorkflowRequest) error {
@@ -269,13 +314,18 @@ func saveWorkflowTx(c *echo.Context, q *store.Queries, projectID uuid.UUID, req 
 	for _, t := range req.Transitions {
 		id, err := q.CreateWorkflowTransition(ctx, store.CreateWorkflowTransitionParams{
 			ProjectID: projectID, FromStateID: t.FromStateID, ToStateID: t.ToStateID,
-			AllowAssignees: t.AllowAssignees, AllowCreator: t.AllowCreator,
+			AllowAssignees: t.AllowAssignees, AllowCreator: t.AllowCreator, IsAuto: t.IsAuto,
 		})
 		if err != nil {
 			return err
 		}
 		for _, uid := range t.MoverIDs {
 			if err := q.AddWorkflowTransitionMover(ctx, store.AddWorkflowTransitionMoverParams{TransitionID: id, UserID: uid}); err != nil {
+				return err
+			}
+		}
+		for _, sid := range t.RequiredStateIDs {
+			if err := q.AddWorkflowTransitionRequirement(ctx, store.AddWorkflowTransitionRequirementParams{TransitionID: id, StateID: sid}); err != nil {
 				return err
 			}
 		}

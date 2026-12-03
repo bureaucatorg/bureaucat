@@ -58,6 +58,9 @@ func CheckTransition(ctx context.Context, q store.Querier, projectID, taskID, cr
 	if err != nil {
 		return err
 	}
+	if tr.IsAuto {
+		return &Error{http.StatusUnprocessableEntity, fmt.Sprintf("tasks move from %q to %q automatically once the required states have been visited", from.Name, to.Name)}
+	}
 
 	movers, err := q.ListTransitionMoverIDs(ctx, tr.ID)
 	if err != nil {
@@ -101,6 +104,35 @@ func CheckEntry(ctx context.Context, q store.Querier, projectID, stateID uuid.UU
 	}
 	st, _ := q.GetProjectStateByID(ctx, stateID)
 	return &Error{http.StatusUnprocessableEntity, fmt.Sprintf("the project workflow does not allow new tasks to start in %q", st.Name)}
+}
+
+// AutoAdvance returns the target of stateID's automatic transition when the task
+// has visited every state it requires; ok is false when nothing should happen.
+func AutoAdvance(ctx context.Context, q store.Querier, projectID, taskID, stateID uuid.UUID) (to uuid.UUID, ok bool, err error) {
+	on, err := Enabled(ctx, q, projectID)
+	if err != nil || !on {
+		return uuid.Nil, false, err
+	}
+	tr, err := q.GetAutoWorkflowTransition(ctx, stateID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	required, err := q.ListTransitionRequiredStateIDs(ctx, tr.ID)
+	if err != nil || len(required) == 0 {
+		return uuid.Nil, false, err
+	}
+	ids := make([]string, len(required))
+	for i, id := range required {
+		ids[i] = id.String()
+	}
+	visited, err := q.CountVisitedStates(ctx, store.CountVisitedStatesParams{TaskID: taskID, StateIds: ids})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	return tr.ToStateID, visited == int64(len(required)), nil
 }
 
 // ApplyOnEnter runs stateID's on-enter actions for the task and returns the

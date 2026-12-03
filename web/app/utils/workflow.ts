@@ -7,6 +7,7 @@ function isActive(wf: Workflow | undefined): wf is Workflow {
 // Mirrors internal/workflow.CheckTransition. Unknown assignees count as allowed;
 // the server stays authoritative.
 export function canUseTransition(t: WorkflowTransitionConfig, task: WorkflowTaskRef, userId?: string) {
+  if (t.is_auto) return false;
   if (t.mover_ids.length === 0 && !t.allow_assignees && !t.allow_creator) return true;
   if (userId && t.mover_ids.includes(userId)) return true;
   if (t.allow_creator && userId && task.created_by === userId) return true;

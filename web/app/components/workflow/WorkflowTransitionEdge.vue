@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { BaseEdge, EdgeLabelRenderer, type EdgeProps, type GraphNode } from "@vue-flow/core";
-import { Lock } from "lucide-vue-next";
+import { Lock, Zap } from "lucide-vue-next";
 
-const props = defineProps<EdgeProps<{ restricted: boolean; selected: boolean }>>();
+const props = defineProps<EdgeProps<{ restricted: boolean; auto: boolean; selected: boolean }>>();
 
 const CURVE = 28;
 
@@ -52,15 +52,16 @@ const color = computed(() => (props.data?.selected ? "var(--foreground)" : "var(
     :id="id"
     :path="geometry.path"
     :interaction-width="16"
-    :style="{ stroke: color, strokeWidth: data?.selected ? 2 : 1.25 }"
+    :style="{ stroke: color, strokeWidth: data?.selected ? 2 : 1.25, strokeDasharray: data?.auto ? '5 4' : undefined }"
   />
   <path d="M -9 -5 L 0 0 L -9 5 Z" :transform="geometry.arrow" :style="{ fill: color, stroke: 'none' }" />
-  <EdgeLabelRenderer v-if="data?.restricted">
+  <EdgeLabelRenderer v-if="data?.restricted || data?.auto">
     <div
       class="nodrag nopan pointer-events-none absolute flex size-5 items-center justify-center rounded-full border bg-card text-muted-foreground"
       :style="{ transform: `translate(-50%, -50%) translate(${geometry.mid.x}px, ${geometry.mid.y}px)` }"
     >
-      <Lock class="size-3" />
+      <Zap v-if="data?.auto" class="size-3" />
+      <Lock v-else class="size-3" />
     </div>
   </EdgeLabelRenderer>
 </template>

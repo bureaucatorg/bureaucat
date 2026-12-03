@@ -64,7 +64,15 @@ function blankState(id: string, pos: { x: number; y: number }, isEntry: boolean)
 }
 
 function openTransition(from: string, to: string): WorkflowTransitionConfig {
-  return { from_state_id: from, to_state_id: to, allow_assignees: false, allow_creator: false, mover_ids: [] };
+  return {
+    from_state_id: from,
+    to_state_id: to,
+    allow_assignees: false,
+    allow_creator: false,
+    mover_ids: [],
+    is_auto: false,
+    required_state_ids: [],
+  };
 }
 
 // Configured workflows keep their graph; new projects start from a two-way chain.
@@ -136,7 +144,7 @@ const warnings = computed(() => {
     if (!cfg) continue;
     const terminal = s.state_type === "completed" || s.state_type === "cancelled";
     if (!cfg.is_entry && !entries.has(s.id)) out[s.id] = "Unreachable: no transition leads here";
-    else if (!exits.has(s.id) && !terminal) out[s.id] = "No exits: tasks here can only be moved by admins";
+    else if (!exits.has(s.id) && !terminal) out[s.id] = "No exits: tasks here can't be moved on";
   }
   return out;
 });
@@ -169,7 +177,8 @@ const edges = computed<Edge[]>(() =>
       target: t.to_state_id,
       type: "transition",
       data: {
-        restricted: t.mover_ids.length > 0 || t.allow_assignees || t.allow_creator,
+        restricted: !t.is_auto && (t.mover_ids.length > 0 || t.allow_assignees || t.allow_creator),
+        auto: t.is_auto,
         selected: isSelected,
       },
     };
@@ -277,7 +286,8 @@ onBeforeRouteUpdate((to) => to.query.tab === "workflow" || confirmLeave());
         <h2 class="text-lg font-semibold">Workflow</h2>
         <p class="max-w-xl text-sm text-muted-foreground">
           When on, tasks can only move along the arrows below, and each arrow can be limited to certain people. States can
-          also assign or unassign people when a task enters them. Project admins can always make any move.
+          also assign or unassign people when a task enters them. An automatic arrow moves a task on by itself once it
+          has been through the states it requires.
         </p>
       </div>
       <div v-if="editable && workflow" class="flex items-center gap-2">
@@ -372,13 +382,14 @@ onBeforeRouteUpdate((to) => to.query.tab === "workflow" || confirmLeave());
             :transition="selectedTransition"
             :from="stateById.get(selectedTransition.from_state_id)"
             :to="stateById.get(selectedTransition.to_state_id)"
+            :states="orderedStates"
             :members="members"
             :editable="editable"
             @remove="removeSelectedTransition"
           />
           <p v-else class="text-sm text-muted-foreground">
             Select a state to choose who gets assigned or unassigned when a task enters it, or select an arrow to choose
-            who can make that move.
+            who can make that move or make it automatic.
           </p>
         </aside>
       </div>

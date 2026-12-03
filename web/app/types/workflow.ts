@@ -13,6 +13,8 @@ export interface WorkflowTransitionConfig {
   allow_assignees: boolean;
   allow_creator: boolean;
   mover_ids: string[];
+  is_auto: boolean;
+  required_state_ids: string[];
 }
 
 export interface Workflow {

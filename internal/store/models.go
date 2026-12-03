@@ -643,11 +643,17 @@ type WorkflowTransition struct {
 	ToStateID      uuid.UUID `json:"to_state_id"`
 	AllowAssignees bool      `json:"allow_assignees"`
 	AllowCreator   bool      `json:"allow_creator"`
+	IsAuto         bool      `json:"is_auto"`
 }
 
 type WorkflowTransitionMover struct {
 	TransitionID uuid.UUID `json:"transition_id"`
 	UserID       uuid.UUID `json:"user_id"`
+}
+
+type WorkflowTransitionRequirement struct {
+	TransitionID uuid.UUID `json:"transition_id"`
+	StateID      uuid.UUID `json:"state_id"`
 }
 
 type Workspace struct {

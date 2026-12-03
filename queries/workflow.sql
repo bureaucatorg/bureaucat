@@ -33,21 +33,26 @@ INSERT INTO workflow_states (state_id, project_id, is_entry, pos_x, pos_y)
 VALUES (sqlc.arg('state_id'), sqlc.arg('project_id'), sqlc.arg('is_entry'), sqlc.arg('pos_x'), sqlc.arg('pos_y'));
 
 -- name: ListWorkflowTransitions :many
-SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator
+SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator, is_auto
 FROM workflow_transitions
 WHERE project_id = $1;
 
 -- name: GetWorkflowTransition :one
-SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator
+SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator, is_auto
 FROM workflow_transitions
 WHERE from_state_id = sqlc.arg('from_state_id') AND to_state_id = sqlc.arg('to_state_id');
+
+-- name: GetAutoWorkflowTransition :one
+SELECT id, to_state_id
+FROM workflow_transitions
+WHERE from_state_id = $1 AND is_auto;
 
 -- name: DeleteWorkflowTransitions :exec
 DELETE FROM workflow_transitions WHERE project_id = $1;
 
 -- name: CreateWorkflowTransition :one
-INSERT INTO workflow_transitions (project_id, from_state_id, to_state_id, allow_assignees, allow_creator)
-VALUES (sqlc.arg('project_id'), sqlc.arg('from_state_id'), sqlc.arg('to_state_id'), sqlc.arg('allow_assignees'), sqlc.arg('allow_creator'))
+INSERT INTO workflow_transitions (project_id, from_state_id, to_state_id, allow_assignees, allow_creator, is_auto)
+VALUES (sqlc.arg('project_id'), sqlc.arg('from_state_id'), sqlc.arg('to_state_id'), sqlc.arg('allow_assignees'), sqlc.arg('allow_creator'), sqlc.arg('is_auto'))
 RETURNING id;
 
 -- name: ListWorkflowTransitionMovers :many
@@ -63,6 +68,27 @@ SELECT user_id FROM workflow_transition_movers WHERE transition_id = $1;
 INSERT INTO workflow_transition_movers (transition_id, user_id)
 VALUES (sqlc.arg('transition_id'), sqlc.arg('user_id'))
 ON CONFLICT DO NOTHING;
+
+-- name: ListWorkflowTransitionRequirements :many
+SELECT r.transition_id, r.state_id
+FROM workflow_transition_requirements r
+JOIN workflow_transitions t ON t.id = r.transition_id
+WHERE t.project_id = $1;
+
+-- name: ListTransitionRequiredStateIDs :many
+SELECT state_id FROM workflow_transition_requirements WHERE transition_id = $1;
+
+-- name: AddWorkflowTransitionRequirement :exec
+INSERT INTO workflow_transition_requirements (transition_id, state_id)
+VALUES (sqlc.arg('transition_id'), sqlc.arg('state_id'))
+ON CONFLICT DO NOTHING;
+
+-- name: CountVisitedStates :one
+SELECT COUNT(DISTINCT new_value->>'state_id')
+FROM activity_log
+WHERE task_id = sqlc.arg('task_id')
+  AND activity_type IN ('task_created', 'state_changed')
+  AND new_value->>'state_id' = ANY(sqlc.arg('state_ids')::text[]);
 
 -- name: ListWorkflowStateActions :many
 SELECT a.state_id, a.action, a.user_id

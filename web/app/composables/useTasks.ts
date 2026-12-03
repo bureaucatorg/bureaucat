@@ -1,3 +1,4 @@
+import { toast } from "vue-sonner";
 import type {
   Task,
   Subtask,
@@ -208,6 +209,9 @@ export function useTasks() {
       }
 
       const task: Task = await response.json();
+      if (data.state_id && task.state_id !== data.state_id) {
+        toast.info(`The workflow moved this task on to ${task.state_name}`);
+      }
 
       // Only sync currentTask when it's the one being edited — otherwise editing
       // a related task (e.g. a subtask from its parent's page) would clobber the

@@ -44,6 +44,42 @@ func (q *Queries) AddWorkflowTransitionMover(ctx context.Context, arg AddWorkflo
 	return err
 }
 
+const addWorkflowTransitionRequirement = `-- name: AddWorkflowTransitionRequirement :exec
+INSERT INTO workflow_transition_requirements (transition_id, state_id)
+VALUES ($1, $2)
+ON CONFLICT DO NOTHING
+`
+
+type AddWorkflowTransitionRequirementParams struct {
+	TransitionID uuid.UUID `json:"transition_id"`
+	StateID      uuid.UUID `json:"state_id"`
+}
+
+func (q *Queries) AddWorkflowTransitionRequirement(ctx context.Context, arg AddWorkflowTransitionRequirementParams) error {
+	_, err := q.db.Exec(ctx, addWorkflowTransitionRequirement, arg.TransitionID, arg.StateID)
+	return err
+}
+
+const countVisitedStates = `-- name: CountVisitedStates :one
+SELECT COUNT(DISTINCT new_value->>'state_id')
+FROM activity_log
+WHERE task_id = $1
+  AND activity_type IN ('task_created', 'state_changed')
+  AND new_value->>'state_id' = ANY($2::text[])
+`
+
+type CountVisitedStatesParams struct {
+	TaskID   uuid.UUID `json:"task_id"`
+	StateIds []string  `json:"state_ids"`
+}
+
+func (q *Queries) CountVisitedStates(ctx context.Context, arg CountVisitedStatesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countVisitedStates, arg.TaskID, arg.StateIds)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createWorkflowState = `-- name: CreateWorkflowState :exec
 INSERT INTO workflow_states (state_id, project_id, is_entry, pos_x, pos_y)
 VALUES ($1, $2, $3, $4, $5)
@@ -69,8 +105,8 @@ func (q *Queries) CreateWorkflowState(ctx context.Context, arg CreateWorkflowSta
 }
 
 const createWorkflowTransition = `-- name: CreateWorkflowTransition :one
-INSERT INTO workflow_transitions (project_id, from_state_id, to_state_id, allow_assignees, allow_creator)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO workflow_transitions (project_id, from_state_id, to_state_id, allow_assignees, allow_creator, is_auto)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id
 `
 
@@ -80,6 +116,7 @@ type CreateWorkflowTransitionParams struct {
 	ToStateID      uuid.UUID `json:"to_state_id"`
 	AllowAssignees bool      `json:"allow_assignees"`
 	AllowCreator   bool      `json:"allow_creator"`
+	IsAuto         bool      `json:"is_auto"`
 }
 
 func (q *Queries) CreateWorkflowTransition(ctx context.Context, arg CreateWorkflowTransitionParams) (uuid.UUID, error) {
@@ -89,6 +126,7 @@ func (q *Queries) CreateWorkflowTransition(ctx context.Context, arg CreateWorkfl
 		arg.ToStateID,
 		arg.AllowAssignees,
 		arg.AllowCreator,
+		arg.IsAuto,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -111,6 +149,24 @@ DELETE FROM workflow_transitions WHERE project_id = $1
 func (q *Queries) DeleteWorkflowTransitions(ctx context.Context, projectID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteWorkflowTransitions, projectID)
 	return err
+}
+
+const getAutoWorkflowTransition = `-- name: GetAutoWorkflowTransition :one
+SELECT id, to_state_id
+FROM workflow_transitions
+WHERE from_state_id = $1 AND is_auto
+`
+
+type GetAutoWorkflowTransitionRow struct {
+	ID        uuid.UUID `json:"id"`
+	ToStateID uuid.UUID `json:"to_state_id"`
+}
+
+func (q *Queries) GetAutoWorkflowTransition(ctx context.Context, fromStateID uuid.UUID) (GetAutoWorkflowTransitionRow, error) {
+	row := q.db.QueryRow(ctx, getAutoWorkflowTransition, fromStateID)
+	var i GetAutoWorkflowTransitionRow
+	err := row.Scan(&i.ID, &i.ToStateID)
+	return i, err
 }
 
 const getProjectWorkflow = `-- name: GetProjectWorkflow :one
@@ -148,7 +204,7 @@ func (q *Queries) GetWorkflowState(ctx context.Context, stateID uuid.UUID) (Work
 }
 
 const getWorkflowTransition = `-- name: GetWorkflowTransition :one
-SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator
+SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator, is_auto
 FROM workflow_transitions
 WHERE from_state_id = $1 AND to_state_id = $2
 `
@@ -168,6 +224,7 @@ func (q *Queries) GetWorkflowTransition(ctx context.Context, arg GetWorkflowTran
 		&i.ToStateID,
 		&i.AllowAssignees,
 		&i.AllowCreator,
+		&i.IsAuto,
 	)
 	return i, err
 }
@@ -218,6 +275,30 @@ func (q *Queries) ListTransitionMoverIDs(ctx context.Context, transitionID uuid.
 			return nil, err
 		}
 		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTransitionRequiredStateIDs = `-- name: ListTransitionRequiredStateIDs :many
+SELECT state_id FROM workflow_transition_requirements WHERE transition_id = $1
+`
+
+func (q *Queries) ListTransitionRequiredStateIDs(ctx context.Context, transitionID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listTransitionRequiredStateIDs, transitionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var state_id uuid.UUID
+		if err := rows.Scan(&state_id); err != nil {
+			return nil, err
+		}
+		items = append(items, state_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -311,8 +392,35 @@ func (q *Queries) ListWorkflowTransitionMovers(ctx context.Context, projectID uu
 	return items, nil
 }
 
+const listWorkflowTransitionRequirements = `-- name: ListWorkflowTransitionRequirements :many
+SELECT r.transition_id, r.state_id
+FROM workflow_transition_requirements r
+JOIN workflow_transitions t ON t.id = r.transition_id
+WHERE t.project_id = $1
+`
+
+func (q *Queries) ListWorkflowTransitionRequirements(ctx context.Context, projectID uuid.UUID) ([]WorkflowTransitionRequirement, error) {
+	rows, err := q.db.Query(ctx, listWorkflowTransitionRequirements, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkflowTransitionRequirement{}
+	for rows.Next() {
+		var i WorkflowTransitionRequirement
+		if err := rows.Scan(&i.TransitionID, &i.StateID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkflowTransitions = `-- name: ListWorkflowTransitions :many
-SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator
+SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator, is_auto
 FROM workflow_transitions
 WHERE project_id = $1
 `
@@ -333,6 +441,7 @@ func (q *Queries) ListWorkflowTransitions(ctx context.Context, projectID uuid.UU
 			&i.ToStateID,
 			&i.AllowAssignees,
 			&i.AllowCreator,
+			&i.IsAuto,
 		); err != nil {
 			return nil, err
 		}

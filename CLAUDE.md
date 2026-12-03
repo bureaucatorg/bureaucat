@@ -107,6 +107,7 @@ PUT    /api/v1/projects/:key/workflow          # Replace graph atomically (proje
 PUT    /api/v1/projects/:key/workflow/enabled  # Toggle enforcement, config kept (project admin)
 ```
 Opt-in per project. Enforced in `internal/workflow` from `CreateTask` (entry states), `UpdateTask` (edges are an allowlist, optional movers: users/assignees/creator) and on-enter assignee actions (also on cross-project move-in). Admins are not exempt.
+Automatic transitions (`is_auto` + `required_state_ids`) can't be made by hand: after a manual state change in `UpdateTask`, `workflow.AutoAdvance` moves the task on once its activity log shows every required state (one hop, at most one per state).
 
 ### Template Routes (project-scoped)
 ```

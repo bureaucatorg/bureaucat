@@ -46,6 +46,10 @@ export function diffWorkflow(
     if (t.allow_creator) who.push("the task's creator");
     return who.length ? joinList(who, "or") : "anyone";
   };
+  const rule = (t: WorkflowTransitionConfig) =>
+    t.is_auto
+      ? `automatic once ${joinList(arr<string>(t.required_state_ids).map(stateName).sort(), "and")} have been visited`
+      : `allowed for ${movers(t)}`;
 
   const out: WorkflowChange[] = [];
   const prevStates = new Map(arr<WorkflowStateConfig>(before?.states).map((s) => [s.state_id, s]));
@@ -78,9 +82,9 @@ export function diffWorkflow(
   }
   for (const [k, t] of nextTransitions) {
     const prev = prevTransitions.get(k);
-    if (!prev) out.push({ kind: "add", subject: arrow(t), detail: `allowed for ${movers(t)}` });
-    else if (movers(prev) !== movers(t)) {
-      out.push({ kind: "change", subject: arrow(t), detail: `now allowed for ${movers(t)} (was ${movers(prev)})` });
+    if (!prev) out.push({ kind: "add", subject: arrow(t), detail: rule(t) });
+    else if (rule(prev) !== rule(t)) {
+      out.push({ kind: "change", subject: arrow(t), detail: `now ${rule(t)} (was ${rule(prev)})` });
     }
   }
   return out;
