@@ -9,11 +9,11 @@
 <h1 align="center">BureauCat</h1>
 
 <p align="center">
-  BureauCat is an open-source, self-hosted task manager that ships as a single
-  small binary. Run it on a laptop, a server or a fully air-gapped network.
-  Kanban boards, approval workflows, a tamper-evident audit log, an AI assistant
-  and an MCP server, all free under AGPL-3.0. A lightweight alternative to Jira
-  and Plane.
+  🔥️📝️⏰ Open-source Jira, Linear, Monday, ClickUp, Plane alternative.
+  BureauCat is a modern AI native project management platform that ships as a
+  single binary. Run it on a laptop, a server or a fully air-gapped network.
+  Kanban boards, approval workflows, a tamper-evident audit log, an AI
+  assistant and an MCP server, all free under AGPL-3.0.
 </p>
 
 <p align="center">
