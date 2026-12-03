@@ -54,28 +54,32 @@ changelog:
       - "^chore: bump version"
       - "Merge "
 
-# Docker image is built and pushed via the host daemon (socket mounted into
-# the runner). Single-arch (linux/amd64) to mirror the previous `docker build`
-# behaviour and avoid needing QEMU/buildx inside the container.
-dockers:
+# Multi-arch images via buildx. Both Dockerfiles avoid RUN in the target stage, so no QEMU is needed.
+dockers_v2:
   - id: bureaucat
-    goos: linux
-    goarch: amd64
+    ids: [bureaucat]
     dockerfile: Dockerfile.goreleaser
-    image_templates:
-      - "ghcr.io/bureaucatorg/bureaucat:{{ .Tag }}"
-      - "ghcr.io/bureaucatorg/bureaucat:latest"
-    build_flag_templates:
-      - "--label=org.opencontainers.image.title={{ .ProjectName }}"
-      - "--label=org.opencontainers.image.source=https://github.com/bureaucatorg/bureaucat"
-      - "--label=org.opencontainers.image.version={{ .Tag }}"
-      - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    images:
+      - "ghcr.io/bureaucatorg/bureaucat"
+    tags:
+      - "{{ .Tag }}"
+      - "latest"
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.source: "https://github.com/bureaucatorg/bureaucat"
+      org.opencontainers.image.version: "{{ .Tag }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
 
   # Static marketing site (nginx). It ignores the binary goreleaser copies into the context.
   - id: landing
-    goos: linux
-    goarch: amd64
+    ids: [bureaucat]
     dockerfile: landing/Dockerfile
+    platforms:
+      - linux/amd64
+      - linux/arm64
     extra_files:
       - landing/package.json
       - landing/bun.lock
@@ -86,14 +90,16 @@ dockers:
       - landing/src
       - landing/public
       - landing/nginx
-    image_templates:
-      - "ghcr.io/bureaucatorg/bureaucat-landing:{{ .Tag }}"
-      - "ghcr.io/bureaucatorg/bureaucat-landing:latest"
-    build_flag_templates:
-      - "--label=org.opencontainers.image.title={{ .ProjectName }}-landing"
-      - "--label=org.opencontainers.image.source=https://github.com/bureaucatorg/bureaucat"
-      - "--label=org.opencontainers.image.version={{ .Tag }}"
-      - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
+    images:
+      - "ghcr.io/bureaucatorg/bureaucat-landing"
+    tags:
+      - "{{ .Tag }}"
+      - "latest"
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}-landing"
+      org.opencontainers.image.source: "https://github.com/bureaucatorg/bureaucat"
+      org.opencontainers.image.version: "{{ .Tag }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
 
 release:
   # origin -> github.com:bureaucatorg/bureaucat (auto-detected)

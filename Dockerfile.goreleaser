@@ -1,11 +1,8 @@
-# Runtime image used by goreleaser's `dockers` step.
-# goreleaser copies the prebuilt `bureaucat` binary (CGO disabled, fully static,
-# with the frontend + migrations already embedded) into the build context, so
-# this stage only needs to wrap it. distroless ships ca-certificates and runs
-# as nonroot; no RUN steps are needed.
+# goreleaser puts the static binary at $TARGETPLATFORM/bureaucat in the context.
 FROM gcr.io/distroless/static:nonroot
+ARG TARGETPLATFORM
 WORKDIR /app
-COPY bureaucat /app/bureaucat
+COPY $TARGETPLATFORM/bureaucat /app/bureaucat
 EXPOSE 1341
 ENTRYPOINT ["/app/bureaucat"]
 CMD ["serve", "--migrate"]

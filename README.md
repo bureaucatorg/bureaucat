@@ -110,7 +110,7 @@ and the [air-gapped install guide](https://www.bureaucat.org/air-gapped).
 | [`ghcr.io/bureaucatorg/bureaucat`](https://github.com/bureaucatorg/bureaucat/pkgs/container/bureaucat) | App (API + web UI) on port `1341` |
 | [`ghcr.io/bureaucatorg/bureaucat-landing`](https://github.com/bureaucatorg/bureaucat/pkgs/container/bureaucat-landing) | Optional marketing site (nginx), needs `APP_URL` |
 
-Tags: `latest` and each release version (e.g. `v0.16.47`), `linux/amd64` only.
+Tags: `latest` and each release version (e.g. `v0.16.47`), `linux/amd64` and `linux/arm64`.
 
 ```bash
 docker pull ghcr.io/bureaucatorg/bureaucat:latest
