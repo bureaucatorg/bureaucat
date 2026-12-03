@@ -36,8 +36,13 @@ function isResolved(subtask: Subtask) {
 const { updateTask } = useTasks();
 const updatingId = ref<string | null>(null);
 
-// Which subtask's detail card is currently open (null = none).
-const openId = ref<string | null>(null);
+const openSubtask = ref<Subtask | null>(null);
+const sheetOpen = ref(false);
+
+function openDetail(subtask: Subtask) {
+  openSubtask.value = subtask;
+  sheetOpen.value = true;
+}
 
 // Inline state editing is only offered to members who have states to pick from.
 const canEditState = computed(() => props.isMember && props.states.length > 0);
@@ -85,133 +90,122 @@ function involvedPeople(subtask: Subtask) {
 
 <template>
   <div class="overflow-hidden rounded-lg border border-border/50 divide-y divide-border/50">
-    <Popover
+    <button
       v-for="subtask in subtasks"
       :key="subtask.id"
-      :open="openId === subtask.id"
-      @update:open="(v: boolean) => (openId = v ? subtask.id : null)"
+      type="button"
+      class="block w-full text-left"
+      @click="openDetail(subtask)"
     >
-      <PopoverTrigger as-child>
-        <button
-          type="button"
-          class="block w-full text-left"
+      <div
+        class="subtask-row group grid items-center bg-background/50 px-3 py-2.5 transition-colors hover:bg-muted/50"
+        :class="{ 'subtask-row--removable': removable }"
+      >
+        <!-- Col 1: Task ID (opens the full page) -->
+        <NuxtLink
+          :to="`/projects/${projectKey}/tasks/${subtask.task_number}`"
+          :title="`Open ${subtask.task_id}`"
+          class="-my-2.5 flex w-fit items-center gap-1.5 rounded-md px-2 py-2.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          @click.stop
         >
+          <Maximize2 class="size-3.5 shrink-0 opacity-50" />
+          <span class="font-mono text-sm truncate">{{ subtask.task_id }}</span>
+        </NuxtLink>
+
+        <!-- Col 2: Title -->
+        <span
+          class="truncate text-sm font-medium min-w-0"
+          :class="strikeResolved && isResolved(subtask) ? 'text-muted-foreground line-through' : ''"
+        >
+          {{ subtask.title }}
+        </span>
+
+        <!-- Col 3: State badge (editable for members) -->
+        <div class="justify-self-end" @click.stop.prevent>
+          <TaskStateSelector
+            v-if="canEditState"
+            :states="states"
+            :model-value="subtask.state_id"
+            :task="subtask"
+            :disabled="updatingId === subtask.id"
+            compact
+            dense
+            @update:model-value="(id: string) => changeState(subtask, id)"
+          />
           <div
-            class="subtask-row group grid items-center bg-background/50 px-3 py-2.5 transition-colors hover:bg-muted/50"
-            :class="{ 'subtask-row--removable': removable }"
+            v-else
+            class="flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit"
           >
-            <!-- Col 1: Task ID (opens the full page) -->
+            <span
+              class="size-2.5 shrink-0 rounded-full"
+              :style="{ backgroundColor: subtask.state_color }"
+            />
+            <span class="text-xs text-muted-foreground whitespace-nowrap">{{ subtask.state_name }}</span>
+          </div>
+        </div>
+
+        <!-- Col 4: Stacked avatars -->
+        <div class="flex items-center justify-end">
+          <div v-if="involvedPeople(subtask).length > 0" class="flex -space-x-1.5">
             <NuxtLink
-              :to="`/projects/${projectKey}/tasks/${subtask.task_number}`"
-              :title="`Open ${subtask.task_id}`"
-              class="-my-2.5 flex w-fit items-center gap-1.5 rounded-md px-2 py-2.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              v-for="person in involvedPeople(subtask).slice(0, 4)"
+              :key="person.id"
+              :to="`/profile/${person.id}`"
+              :title="`${person.firstName} ${person.lastName}`"
+              class="hover:z-10"
               @click.stop
             >
-              <Maximize2 class="size-3.5 shrink-0 opacity-50" />
-              <span class="font-mono text-sm truncate">{{ subtask.task_id }}</span>
-            </NuxtLink>
-
-            <!-- Col 2: Title -->
-            <span
-              class="truncate text-sm font-medium min-w-0"
-              :class="strikeResolved && isResolved(subtask) ? 'text-muted-foreground line-through' : ''"
-            >
-              {{ subtask.title }}
-            </span>
-
-            <!-- Col 3: State badge (editable for members) -->
-            <div class="justify-self-end" @click.stop.prevent>
-              <TaskStateSelector
-                v-if="canEditState"
-                :states="states"
-                :model-value="subtask.state_id"
-                :task="subtask"
-                :disabled="updatingId === subtask.id"
-                compact
-                dense
-                @update:model-value="(id: string) => changeState(subtask, id)"
-              />
-              <div
-                v-else
-                class="flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit"
-              >
-                <span
-                  class="size-2.5 shrink-0 rounded-full"
-                  :style="{ backgroundColor: subtask.state_color }"
+              <Avatar class="size-6 border-2 border-background transition-transform hover:scale-110">
+                <AvatarImage
+                  v-if="person.avatarUrl"
+                  :src="person.avatarUrl"
+                  :alt="`${person.firstName} ${person.lastName}`"
                 />
-                <span class="text-xs text-muted-foreground whitespace-nowrap">{{ subtask.state_name }}</span>
-              </div>
-            </div>
-
-            <!-- Col 4: Stacked avatars -->
-            <div class="flex items-center justify-end">
-              <div v-if="involvedPeople(subtask).length > 0" class="flex -space-x-1.5">
-                <NuxtLink
-                  v-for="person in involvedPeople(subtask).slice(0, 4)"
-                  :key="person.id"
-                  :to="`/profile/${person.id}`"
-                  :title="`${person.firstName} ${person.lastName}`"
-                  class="hover:z-10"
-                  @click.stop
-                >
-                  <Avatar class="size-6 border-2 border-background transition-transform hover:scale-110">
-                    <AvatarImage
-                      v-if="person.avatarUrl"
-                      :src="person.avatarUrl"
-                      :alt="`${person.firstName} ${person.lastName}`"
-                    />
-                    <AvatarFallback class="text-[10px]" :seed="person.id">
-                      {{ person.firstName?.[0] || "" }}{{ person.lastName?.[0] || "" }}
-                    </AvatarFallback>
-                  </Avatar>
-                </NuxtLink>
-                <Avatar
-                  v-if="involvedPeople(subtask).length > 4"
-                  class="size-6 border-2 border-background"
-                  :title="`${involvedPeople(subtask).length - 4} more`"
-                >
-                  <AvatarFallback class="text-[10px] bg-muted">
-                    +{{ involvedPeople(subtask).length - 4 }}
-                  </AvatarFallback>
-                </Avatar>
-              </div>
-            </div>
-
-            <!-- Col 5 (optional): Unlink -->
-            <div v-if="removable" class="flex justify-end" @click.stop.prevent>
-              <Button
-                variant="ghost"
-                size="icon"
-                class="size-6 text-muted-foreground hover:text-destructive"
-                :aria-label="`Unlink ${subtask.task_id}`"
-                :disabled="removingId === subtask.id"
-                @click="emit('remove', subtask)"
-              >
-                <Loader2 v-if="removingId === subtask.id" class="size-3.5 animate-spin" />
-                <X v-else class="size-3.5" />
-              </Button>
-            </div>
+                <AvatarFallback class="text-[10px]" :seed="person.id">
+                  {{ person.firstName?.[0] || "" }}{{ person.lastName?.[0] || "" }}
+                </AvatarFallback>
+              </Avatar>
+            </NuxtLink>
+            <Avatar
+              v-if="involvedPeople(subtask).length > 4"
+              class="size-6 border-2 border-background"
+              :title="`${involvedPeople(subtask).length - 4} more`"
+            >
+              <AvatarFallback class="text-[10px] bg-muted">
+                +{{ involvedPeople(subtask).length - 4 }}
+              </AvatarFallback>
+            </Avatar>
           </div>
-        </button>
-      </PopoverTrigger>
+        </div>
 
-      <PopoverContent
-        align="start"
-        :collision-padding="16"
-        class="w-[48rem] max-w-[calc(100vw-2rem)] max-h-[min(75vh,var(--reka-popover-content-available-height))] overflow-y-auto shadow-lg"
-      >
-        <TaskDetailCard
-          v-if="openId === subtask.id"
-          :project-key="projectKey"
-          :task-number="subtask.task_number"
-          :states="states"
-          :members="members"
-          :project-labels="labels"
-          :is-member="isMember"
-          @updated="emit('updated')"
-        />
-      </PopoverContent>
-    </Popover>
+        <!-- Col 5 (optional): Unlink -->
+        <div v-if="removable" class="flex justify-end" @click.stop.prevent>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-6 text-muted-foreground hover:text-destructive"
+            :aria-label="`Unlink ${subtask.task_id}`"
+            :disabled="removingId === subtask.id"
+            @click="emit('remove', subtask)"
+          >
+            <Loader2 v-if="removingId === subtask.id" class="size-3.5 animate-spin" />
+            <X v-else class="size-3.5" />
+          </Button>
+        </div>
+      </div>
+    </button>
+
+    <TaskDetailSheet
+      v-model:open="sheetOpen"
+      :project-key="projectKey"
+      :task-number="openSubtask?.task_number ?? null"
+      :title="openSubtask ? `${openSubtask.task_id}: ${openSubtask.title}` : undefined"
+      :states="states"
+      :members="members"
+      :labels="labels"
+      :is-member="isMember"
+      @updated="emit('updated')"
+    />
   </div>
 </template>
 
