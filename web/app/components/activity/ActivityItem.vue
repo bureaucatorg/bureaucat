@@ -14,6 +14,7 @@ import {
   Circle,
   Link2,
   Link2Off,
+  FolderInput,
 } from "lucide-vue-next";
 import type { ActivityLogEntry, ActivityType } from "~/types";
 import { activityActorName, activityLabel } from "~/types";
@@ -37,6 +38,7 @@ const iconMap: Record<ActivityType, typeof Plus> = {
   comment_deleted: MessageSquareX,
   blocker_added: Link2,
   blocker_removed: Link2Off,
+  task_moved: FolderInput,
 };
 
 const Icon = computed(() => iconMap[props.activity.activity_type] || Circle);

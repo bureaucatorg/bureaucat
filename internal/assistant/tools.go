@@ -300,7 +300,7 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 	{Name: "delete_task", Title: "Delete task", Description: "Delete a task and its subtasks (creator or project admin).", Method: http.MethodDelete, Path: ppt, Confirm: true, Params: []Param{pProject, pTask}},
 	{Name: "delete_tasks", Title: "Delete tasks", Description: "Bulk delete tasks by number (project admin).", Method: http.MethodPost, Path: pp + "/tasks/delete", Confirm: true,
 		Params: []Param{pProject, body("task_numbers", "integer[]", "Task numbers").req()}},
-	{Name: "move_task", Title: "Move task", Description: "Move a top-level task (with subtasks) to another project; states/labels remapped by name, cycle/module links dropped.", Method: http.MethodPost, Path: ppt + "/move", Confirm: true,
+	{Name: "move_task", Title: "Move task", Description: "Move a top-level task (with subtasks) to another project; only its creator or a project admin. Lands in the target's entry state if its workflow is on, else state remapped by name; labels remapped by name, cycle/module links dropped.", Method: http.MethodPost, Path: ppt + "/move", Confirm: true,
 		Params: []Param{pProject, pTask, body("target_project_key", "string", "Destination project key").req()}},
 	{Name: "move_tasks", Title: "Move tasks", Description: "Bulk move top-level tasks to another project.", Method: http.MethodPost, Path: pp + "/tasks/move", Confirm: true,
 		Params: []Param{pProject, body("target_project_key", "string", "Destination project key").req(), body("task_numbers", "integer[]", "Task numbers").req()}},

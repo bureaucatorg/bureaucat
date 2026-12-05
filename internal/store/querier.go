@@ -295,7 +295,7 @@ type Querier interface {
 	// Tasks parented elsewhere ARE included (they can be re-parented) and flagged
 	// via has_parent so the UI can warn.
 	ListSubtaskCandidates(ctx context.Context, arg ListSubtaskCandidatesParams) ([]ListSubtaskCandidatesRow, error)
-	// Child ids + state name of a task, used to cascade a cross-project move.
+	// Child ids + number/state of a task, used to cascade and log a cross-project move.
 	ListSubtaskIDsForMove(ctx context.Context, parentID uuid.UUID) ([]ListSubtaskIDsForMoveRow, error)
 	// Direct children of a task, in task-number order. Used on the parent's detail page.
 	ListSubtasks(ctx context.Context, parentID uuid.UUID) ([]ListSubtasksRow, error)

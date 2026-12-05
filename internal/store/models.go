@@ -28,6 +28,7 @@ const (
 	ActivityTypeCommentDeleted  ActivityType = "comment_deleted"
 	ActivityTypeBlockerAdded    ActivityType = "blocker_added"
 	ActivityTypeBlockerRemoved  ActivityType = "blocker_removed"
+	ActivityTypeTaskMoved       ActivityType = "task_moved"
 )
 
 func (e *ActivityType) Scan(src interface{}) error {

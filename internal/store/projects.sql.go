@@ -2206,7 +2206,7 @@ func (q *Queries) ListSubtaskCandidates(ctx context.Context, arg ListSubtaskCand
 }
 
 const listSubtaskIDsForMove = `-- name: ListSubtaskIDsForMove :many
-SELECT t.id, ps.name as state_name
+SELECT t.id, t.task_number, t.state_id, ps.name as state_name
 FROM tasks t
 JOIN project_states ps ON t.state_id = ps.id
 WHERE t.parent_task_id = $1::uuid AND t.deleted_at IS NULL
@@ -2214,11 +2214,13 @@ ORDER BY t.task_number ASC
 `
 
 type ListSubtaskIDsForMoveRow struct {
-	ID        uuid.UUID `json:"id"`
-	StateName string    `json:"state_name"`
+	ID         uuid.UUID `json:"id"`
+	TaskNumber int32     `json:"task_number"`
+	StateID    uuid.UUID `json:"state_id"`
+	StateName  string    `json:"state_name"`
 }
 
-// Child ids + state name of a task, used to cascade a cross-project move.
+// Child ids + number/state of a task, used to cascade and log a cross-project move.
 func (q *Queries) ListSubtaskIDsForMove(ctx context.Context, parentID uuid.UUID) ([]ListSubtaskIDsForMoveRow, error) {
 	rows, err := q.db.Query(ctx, listSubtaskIDsForMove, parentID)
 	if err != nil {
@@ -2228,7 +2230,12 @@ func (q *Queries) ListSubtaskIDsForMove(ctx context.Context, parentID uuid.UUID)
 	items := []ListSubtaskIDsForMoveRow{}
 	for rows.Next() {
 		var i ListSubtaskIDsForMoveRow
-		if err := rows.Scan(&i.ID, &i.StateName); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskNumber,
+			&i.StateID,
+			&i.StateName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

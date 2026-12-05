@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -1993,8 +1994,76 @@ func (h *TaskHandler) resolveMoveTarget(ctx context.Context, c *echo.Context, ta
 	return dest, nil
 }
 
+const errMoveNotAllowed = "only admins or the task creator can move this task"
+
+// canMoveOut mirrors the delete rule, so a move can't be used to remove others' tasks.
+func canMoveOut(role string, createdBy, userID uuid.UUID) bool {
+	return role == "admin" || createdBy == userID
+}
+
+// pickEntryState returns the default state when it is an entry state, else the
+// first entry state by position. states must be ordered by position.
+func pickEntryState(states []store.ProjectState, entry map[uuid.UUID]bool) (store.ProjectState, bool) {
+	for _, s := range states {
+		if s.IsDefault && entry[s.ID] {
+			return s, true
+		}
+	}
+	for _, s := range states {
+		if entry[s.ID] {
+			return s, true
+		}
+	}
+	return store.ProjectState{}, false
+}
+
+// destEntryState returns the state moved tasks must land in when dest enforces
+// a workflow, or nil when it does not.
+func destEntryState(ctx context.Context, q store.Querier, projectID uuid.UUID) (*store.ProjectState, error) {
+	on, err := workflow.Enabled(ctx, q, projectID)
+	if err != nil || !on {
+		return nil, err
+	}
+	wfStates, err := q.ListWorkflowStates(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	entry := make(map[uuid.UUID]bool, len(wfStates))
+	for _, ws := range wfStates {
+		if ws.IsEntry {
+			entry[ws.StateID] = true
+		}
+	}
+	states, err := q.ListProjectStates(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	st, ok := pickEntryState(states, entry)
+	if !ok {
+		return nil, &workflow.Error{Status: http.StatusUnprocessableEntity, Message: "the target project's workflow has no entry state to move tasks into"}
+	}
+	return &st, nil
+}
+
+// moveFailure maps a moveTaskTx error to the status and message the caller sees.
+func moveFailure(err error) (int, string) {
+	var wfErr *workflow.Error
+	if errors.As(err, &wfErr) {
+		return wfErr.Status, wfErr.Message
+	}
+	return http.StatusInternalServerError, "failed to move task"
+}
+
+type movedTask struct {
+	row        store.MoveTaskRow
+	oldNumber  int32
+	oldStateID uuid.UUID
+	oldState   string
+	newState   string
+}
+
 // moveTaskTx moves one task to destProject inside a transaction, remapping the
-// state and labels by name and dropping cycle/module links. It returns the new
+// state and labels and dropping cycle/module links. It returns the new
 // (destination-local) task number. Activity is logged after commit.
 func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjectAndNumberRow, dest store.Project, actorID uuid.UUID, baseURL string) (int32, error) {
 	tx, err := h.pool.Begin(ctx)
@@ -2004,12 +2073,17 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 	defer tx.Rollback(ctx)
 	q := store.New(tx)
 
-	parent, err := h.moveOneWithinTx(ctx, q, task.ID, task.StateName, dest, actorID)
+	entry, err := destEntryState(ctx, q, dest.ID)
+	if err != nil {
+		return 0, err
+	}
+
+	parent, newState, err := h.moveOneWithinTx(ctx, q, task.ID, task.StateName, dest, entry, actorID)
 	if err != nil {
 		return 0, err
 	}
 	newNumber := parent.TaskNumber
-	entered := []store.MoveTaskRow{parent}
+	entered := []movedTask{{row: parent, oldNumber: task.TaskNumber, oldStateID: task.StateID, oldState: task.StateName, newState: newState}}
 
 	// Cascade the move to subtasks: children move with their parent, keeping the
 	// parent link (the parent's UUID is unchanged). Each child is renumbered in
@@ -2019,62 +2093,67 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 		return 0, err
 	}
 	for _, child := range children {
-		moved, err := h.moveOneWithinTx(ctx, q, child.ID, child.StateName, dest, actorID)
+		moved, newState, err := h.moveOneWithinTx(ctx, q, child.ID, child.StateName, dest, entry, actorID)
 		if err != nil {
 			return 0, err
 		}
-		entered = append(entered, moved)
+		entered = append(entered, movedTask{row: moved, oldNumber: child.TaskNumber, oldStateID: child.StateID, oldState: child.StateName, newState: newState})
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
 
-	// The remapped state is accepted as-is; only its on-enter actions apply.
 	for _, m := range entered {
-		h.applyWorkflowOnEnter(ctx, baseURL, dest.ID, dest.ProjectKey, m.ID, int(m.TaskNumber), m.Title, m.StateID, actorID)
+		if err := h.activityService.LogActivity(ctx, activity.LogActivityParams{
+			TaskID:       m.row.ID,
+			ActivityType: activity.TaskMoved,
+			ActorID:      actorID,
+			OldValue: map[string]interface{}{
+				"project_key": task.ProjectKey,
+				"task_id":     task.ProjectKey + "-" + strconv.Itoa(int(m.oldNumber)),
+				"state_id":    m.oldStateID.String(),
+				"state_name":  m.oldState,
+			},
+			NewValue: map[string]interface{}{
+				"project_key": dest.ProjectKey,
+				"task_id":     dest.ProjectKey + "-" + strconv.Itoa(int(m.row.TaskNumber)),
+				"state_id":    m.row.StateID.String(),
+				"state_name":  m.newState,
+			},
+		}); err != nil {
+			log.Printf("tasks: failed to log move of task %s to %s: %v", m.row.ID, dest.ProjectKey, err)
+		}
+		h.applyWorkflowOnEnter(ctx, baseURL, dest.ID, dest.ProjectKey, m.row.ID, int(m.row.TaskNumber), m.row.Title, m.row.StateID, actorID)
 	}
-
-	// Log the move outside the transaction (best-effort, matching other handlers).
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.TaskMoved,
-		ActorID:      actorID,
-		OldValue: map[string]interface{}{
-			"project_key": task.ProjectKey,
-			"task_id":     task.ProjectKey + "-" + strconv.Itoa(int(task.TaskNumber)),
-		},
-		NewValue: map[string]interface{}{
-			"project_key": dest.ProjectKey,
-			"task_id":     dest.ProjectKey + "-" + strconv.Itoa(int(newNumber)),
-		},
-	})
 
 	return newNumber, nil
 }
 
 // moveOneWithinTx moves a single task to dest within an existing transaction:
-// remaps state and labels by name and drops cycle/module/blocker links. It
-// returns the new (destination-local) task number. The task's parent_task_id is preserved.
-func (h *TaskHandler) moveOneWithinTx(ctx context.Context, q *store.Queries, taskID uuid.UUID, stateName string, dest store.Project, actorID uuid.UUID) (store.MoveTaskRow, error) {
-	// Remap state by name; fall back to the destination's default state.
+// lands it in entry (when set) or remaps its state by name, remaps labels and
+// drops cycle/module/blocker links. The task's parent_task_id is preserved.
+func (h *TaskHandler) moveOneWithinTx(ctx context.Context, q *store.Queries, taskID uuid.UUID, stateName string, dest store.Project, entry *store.ProjectState, actorID uuid.UUID) (store.MoveTaskRow, string, error) {
 	var newStateID uuid.UUID
-	if st, err := q.GetProjectStateByProjectAndName(ctx, store.GetProjectStateByProjectAndNameParams{
+	var newStateName string
+	if entry != nil {
+		newStateID, newStateName = entry.ID, entry.Name
+	} else if st, err := q.GetProjectStateByProjectAndName(ctx, store.GetProjectStateByProjectAndNameParams{
 		ProjectID: dest.ID,
 		Name:      stateName,
 	}); err == nil {
-		newStateID = st.ID
+		newStateID, newStateName = st.ID, st.Name
 	} else {
 		def, err := q.GetDefaultProjectState(ctx, dest.ID)
 		if err != nil {
-			return store.MoveTaskRow{}, err
+			return store.MoveTaskRow{}, "", err
 		}
-		newStateID = def.ID
+		newStateID, newStateName = def.ID, def.Name
 	}
 
 	nextNumber, err := q.GetNextTaskNumber(ctx, dest.ID)
 	if err != nil {
-		return store.MoveTaskRow{}, err
+		return store.MoveTaskRow{}, "", err
 	}
 
 	moved, err := q.MoveTask(ctx, store.MoveTaskParams{
@@ -2084,32 +2163,32 @@ func (h *TaskHandler) moveOneWithinTx(ctx context.Context, q *store.Queries, tas
 		StateID:    newStateID,
 	})
 	if err != nil {
-		return store.MoveTaskRow{}, err
+		return store.MoveTaskRow{}, "", err
 	}
 
 	// Drop project-scoped cycle/module/blocker associations.
 	if err := q.DeleteTaskCycleLinks(ctx, taskID); err != nil {
-		return store.MoveTaskRow{}, err
+		return store.MoveTaskRow{}, "", err
 	}
 	if err := q.DeleteTaskModuleLinks(ctx, taskID); err != nil {
-		return store.MoveTaskRow{}, err
+		return store.MoveTaskRow{}, "", err
 	}
 	if err := q.DeleteTaskBlockerLinks(ctx, taskID); err != nil {
-		return store.MoveTaskRow{}, err
+		return store.MoveTaskRow{}, "", err
 	}
 
 	// Remap labels by name: drop the source labels, re-add matching ones from
 	// the destination project. Unmatched labels are silently dropped.
 	labels, err := q.ListTaskLabels(ctx, taskID)
 	if err != nil {
-		return store.MoveTaskRow{}, err
+		return store.MoveTaskRow{}, "", err
 	}
 	for _, l := range labels {
 		if err := q.RemoveTaskLabel(ctx, store.RemoveTaskLabelParams{
 			TaskID:  taskID,
 			LabelID: l.LabelID,
 		}); err != nil {
-			return store.MoveTaskRow{}, err
+			return store.MoveTaskRow{}, "", err
 		}
 		destLabel, err := q.GetProjectLabelByProjectAndName(ctx, store.GetProjectLabelByProjectAndNameParams{
 			ProjectID: dest.ID,
@@ -2123,11 +2202,11 @@ func (h *TaskHandler) moveOneWithinTx(ctx context.Context, q *store.Queries, tas
 			LabelID: destLabel.ID,
 			AddedBy: actorID,
 		}); err != nil {
-			return store.MoveTaskRow{}, err
+			return store.MoveTaskRow{}, "", err
 		}
 	}
 
-	return moved, nil
+	return moved, newStateName, nil
 }
 
 // MoveTask moves a single task to another project.
@@ -2182,10 +2261,13 @@ func (h *TaskHandler) MoveTask(c *echo.Context) error {
 	if task.ParentTaskID.Valid {
 		return echo.NewHTTPError(http.StatusBadRequest, "cannot move a subtask; move its parent task instead")
 	}
+	if !canMoveOut(c.Request().Header.Get(auth.HeaderProjectRole), task.CreatedBy, userID) {
+		return echo.NewHTTPError(http.StatusForbidden, errMoveNotAllowed)
+	}
 
 	newNumber, err := h.moveTaskTx(ctx, task, dest, userID, requestBaseURL(c))
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to move task")
+		return echo.NewHTTPError(moveFailure(err))
 	}
 
 	// Return the moved task in its new project context.
@@ -2262,6 +2344,7 @@ func (h *TaskHandler) MoveTasks(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+	role := c.Request().Header.Get(auth.HeaderProjectRole)
 
 	resp := MoveTasksResponse{Results: make([]MoveTaskResult, 0, len(req.TaskNumbers))}
 	for _, num := range req.TaskNumbers {
@@ -2282,9 +2365,15 @@ func (h *TaskHandler) MoveTasks(c *echo.Context) error {
 			resp.Results = append(resp.Results, result)
 			continue
 		}
+		if !canMoveOut(role, task.CreatedBy, userID) {
+			result.Error = errMoveNotAllowed
+			resp.Failed++
+			resp.Results = append(resp.Results, result)
+			continue
+		}
 		newNumber, err := h.moveTaskTx(ctx, task, dest, userID, requestBaseURL(c))
 		if err != nil {
-			result.Error = "failed to move task"
+			_, result.Error = moveFailure(err)
 			resp.Failed++
 			resp.Results = append(resp.Results, result)
 			continue

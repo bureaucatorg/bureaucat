@@ -34,7 +34,8 @@ export type ActivityType =
   | "comment_updated"
   | "comment_deleted"
   | "blocker_added"
-  | "blocker_removed";
+  | "blocker_removed"
+  | "task_moved";
 
 export const ACTIVITY_TYPE_LABELS: Record<ActivityType, string> = {
   task_created: "created the task",
@@ -50,6 +51,7 @@ export const ACTIVITY_TYPE_LABELS: Record<ActivityType, string> = {
   comment_deleted: "deleted a comment",
   blocker_added: "linked a blocker",
   blocker_removed: "unlinked a blocker",
+  task_moved: "moved the task",
 };
 
 // field_name holds the relation as seen from the task the entry belongs to.

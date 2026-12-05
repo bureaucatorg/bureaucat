@@ -17,6 +17,7 @@ import {
   ArrowUpDown,
   Link2,
   Link2Off,
+  FolderInput,
   Workflow,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
@@ -68,6 +69,7 @@ const iconMap: Record<ActivityType, typeof Plus> = {
   comment_deleted: Trash2,
   blocker_added: Link2,
   blocker_removed: Link2Off,
+  task_moved: FolderInput,
 };
 
 interface ActivityFeedItem {
@@ -138,7 +140,7 @@ function groupActivities(activities: ActivityLogEntry[]): ActivityFeedItem[] {
     };
     out.push(item);
     prev = item;
-    if (activity.via !== "workflow" && (type === "state_changed" || type === "task_created")) {
+    if (activity.via !== "workflow" && (type === "state_changed" || type === "task_created" || type === "task_moved")) {
       triggerByActor.set(activity.actor_id, item);
     }
   }
@@ -378,10 +380,16 @@ function getActivityDetail(activity: ActivityLogEntry): string | null {
 
 // Get state change details separately for special formatting
 function getStateChangeDetail(activity: ActivityLogEntry): { from: string; to: string } | null {
-  if (activity.activity_type !== "state_changed") return null;
-
   const oldData = parseActivityValue(activity.old_value);
   const newData = parseActivityValue(activity.new_value);
+
+  if (activity.activity_type === "task_moved") {
+    if (!oldData?.task_id || !newData?.task_id) return null;
+    const withState = (d: Record<string, unknown>) =>
+      d.state_name ? `${d.task_id} (${d.state_name})` : (d.task_id as string);
+    return { from: withState(oldData), to: withState(newData) };
+  }
+  if (activity.activity_type !== "state_changed") return null;
 
   if (oldData?.name && newData?.name) {
     return {

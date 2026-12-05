@@ -364,8 +364,8 @@ WHERE t.parent_task_id = sqlc.arg('parent_id')::uuid AND t.deleted_at IS NULL
 ORDER BY t.task_number ASC;
 
 -- name: ListSubtaskIDsForMove :many
--- Child ids + state name of a task, used to cascade a cross-project move.
-SELECT t.id, ps.name as state_name
+-- Child ids + number/state of a task, used to cascade and log a cross-project move.
+SELECT t.id, t.task_number, t.state_id, ps.name as state_name
 FROM tasks t
 JOIN project_states ps ON t.state_id = ps.id
 WHERE t.parent_task_id = sqlc.arg('parent_id')::uuid AND t.deleted_at IS NULL

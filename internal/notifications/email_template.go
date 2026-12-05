@@ -36,6 +36,7 @@ var activityLabels = map[string]string{
 	"comment_deleted":  "deleted a comment",
 	"blocker_added":    "linked a blocker",
 	"blocker_removed":  "unlinked a blocker",
+	"task_moved":       "moved the task",
 }
 
 // Mirrors PRIORITY_LABELS in web/app/types/task.ts.
@@ -279,7 +280,7 @@ func groupEvents(activity []store.ListEmailActivityRow) []emailEvent {
 				continue
 			}
 		}
-		if a.Via != auth.ViaWorkflow && (a.ActivityType == "state_changed" || a.ActivityType == "task_created") {
+		if a.Via != auth.ViaWorkflow && (a.ActivityType == "state_changed" || a.ActivityType == "task_created" || a.ActivityType == "task_moved") {
 			e.isTrigger = true
 			triggers[trigger] = len(events)
 		}
@@ -353,6 +354,11 @@ func eventFromActivity(a store.ListEmailActivityRow) emailEvent {
 		if from, to := str(oldV["name"]), str(newV["name"]); from != "" && to != "" {
 			e.From = &emailPill{Name: from, Color: neutralColor}
 			e.To = &emailPill{Name: to, Color: "#f59e0b"}
+		}
+	case "task_moved":
+		if from, to := str(oldV["task_id"]), str(newV["task_id"]); from != "" && to != "" {
+			e.From = &emailPill{Name: from, Color: neutralColor}
+			e.To = &emailPill{Name: to, Color: neutralColor}
 		}
 	case "task_updated":
 		var quote string

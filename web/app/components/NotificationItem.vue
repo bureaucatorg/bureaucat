@@ -14,6 +14,7 @@ import {
   Circle,
   Link2,
   Link2Off,
+  FolderInput,
 } from "lucide-vue-next";
 import type { ActivityType, NotificationEntry } from "~/types";
 import { ACTIVITY_TYPE_LABELS, activityActorName } from "~/types";
@@ -40,6 +41,7 @@ const iconMap: Record<ActivityType, typeof Plus> = {
   comment_deleted: MessageSquareX,
   blocker_added: Link2,
   blocker_removed: Link2Off,
+  task_moved: FolderInput,
 };
 
 function formatRelativeDate(dateStr: string): string {
