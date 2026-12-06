@@ -125,6 +125,14 @@ PATCH|DELETE     /api/v1/projects/:key/templates/:templateId  # Update / delete 
 ```
 Templates carry typed `fields` (text, textarea, number, select) plus default priority/labels/assignees. `CreateTask` takes `template_id` + `fields`; `applyTemplate` in `internal/handlers/templates.go` validates them on every path (UI, assistant, MCP, CLI) and renders answers into the description (HTML, or markdown when the extra description is markdown). With `projects.require_template` on (set via `PATCH /projects/:key`), top-level tasks need a template; subtasks are exempt.
 
+### Reaction Routes (project-scoped, any project role, UI-only)
+```
+GET         /api/v1/projects/:key/tasks/:num/reactions                     # Task + per-comment summaries
+POST|DELETE /api/v1/projects/:key/tasks/:num/reactions                     # body {emoji} / ?emoji=
+POST|DELETE /api/v1/projects/:key/tasks/:num/comments/:commentId/reactions # same, for a comment
+```
+`internal/handlers/reactions.go`: `validEmoji` accepts one emoji sequence by Unicode range, at most 20 distinct emojis per target, no activity or notifications, listed in `nonCatalogRoutes`. The picker's emoji data is isolated in `web/app/utils/emojiData.ts` (`unicode-emoji-json`, lazy-loaded). `EmojiPicker.vue` follows WhatsApp Web's layout (icon tabs, one scrolling grid, Recent from localStorage via `useRecentEmojis`).
+
 ### Admin Routes (requires Bearer token + admin role)
 ```
 GET    /api/v1/admin/users           # List users (paginated)

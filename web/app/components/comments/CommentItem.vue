@@ -44,6 +44,18 @@ const emit = defineEmits<{
 }>();
 
 const { updateComment, deleteComment } = useComments();
+const { reactionsFor, toggle: toggleReaction } = useReactions(
+  () => props.projectKey,
+  () => props.taskNum
+);
+const myReactions = computed(() =>
+  reactionsFor(props.comment.id).filter((r) => r.reacted).map((r) => r.emoji)
+);
+
+async function handleReact(emoji: string) {
+  const result = await toggleReaction(emoji, props.comment.id);
+  if (!result.success) toast.error(result.error || "Failed to update reaction");
+}
 const { listAttachments, deleteAttachment } = useAttachments();
 
 const editing = ref(false);
@@ -215,6 +227,12 @@ onMounted(() => {
           (edited)
         </span>
         <span class="flex-1" />
+        <ReactionPicker
+          v-if="!editing"
+          :selected="myReactions"
+          trigger-class="md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+          @select="handleReact"
+        />
         <DropdownMenu v-if="!editing">
           <DropdownMenuTrigger as-child>
             <Button
@@ -282,6 +300,14 @@ onMounted(() => {
           :can-delete="canEdit"
           :loading="attachmentsLoading"
           @delete="handleDeleteAttachment"
+        />
+
+        <ReactionBar
+          :project-key="projectKey"
+          :task-num="taskNum"
+          :comment-id="comment.id"
+          :picker-when-empty="false"
+          class="pt-1"
         />
 
         <!-- Edit history toggle -->

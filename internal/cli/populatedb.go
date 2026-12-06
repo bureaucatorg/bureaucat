@@ -1320,6 +1320,10 @@ func populate(ctx context.Context, o seedOptions) error {
 			return fmt.Errorf("bulk seed: %w", err)
 		}
 	}
+	fmt.Println("Sprinkling emoji reactions...")
+	if err := seedReactions(ctx, pool); err != nil {
+		return fmt.Errorf("reactions: %w", err)
+	}
 	if demoID, ok := userIDs["demo"]; ok {
 		fmt.Println("Creating sample assistant conversations...")
 		if err := seedShowcaseChats(ctx, pool, client, demoEmail, demoPassword, demoID, userIDs["admin"]); err != nil {

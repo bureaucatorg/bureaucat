@@ -70,6 +70,13 @@ var nonCatalogRoutes = map[string]bool{
 	"DELETE /api/v1/projects/{}/tasks/{}/attachments/{}":             true,
 	"GET /api/v1/projects/{}/tasks/{}/comments/{}/attachments":       true,
 	"DELETE /api/v1/projects/{}/tasks/{}/comments/{}/attachments/{}": true,
+
+	// Emoji reactions are UI-only.
+	"GET /api/v1/projects/{}/tasks/{}/reactions":                true,
+	"POST /api/v1/projects/{}/tasks/{}/reactions":               true,
+	"DELETE /api/v1/projects/{}/tasks/{}/reactions":             true,
+	"POST /api/v1/projects/{}/tasks/{}/comments/{}/reactions":   true,
+	"DELETE /api/v1/projects/{}/tasks/{}/comments/{}/reactions": true,
 }
 
 var routeParam = regexp.MustCompile(`:[A-Za-z_]+|\{[a-z_]+\}`)

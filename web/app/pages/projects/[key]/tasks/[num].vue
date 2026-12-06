@@ -800,6 +800,8 @@ onDataChanged(() => loadData(true));
                   :attachments="taskAttachments"
                   :loading="taskAttachmentsLoading"
                 />
+
+                <ReactionBar :project-key="projectKey" :task-num="taskNum" class="mt-3" />
               </div>
 
               <!-- Subtasks (one level only, so not shown on a subtask itself) -->

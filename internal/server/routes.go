@@ -355,6 +355,13 @@ func (s *Server) registerRoutes() {
 				projectGroup.PATCH("/tasks/:taskNum/comments/:commentId", s.commentHandler.UpdateComment, auth.ProjectRoleMiddleware("member"))
 				projectGroup.DELETE("/tasks/:taskNum/comments/:commentId", s.commentHandler.DeleteComment, auth.ProjectRoleMiddleware("member"))
 
+				// Emoji reactions (any project role; no activity or notifications)
+				projectGroup.GET("/tasks/:taskNum/reactions", s.commentHandler.ListReactions)
+				projectGroup.POST("/tasks/:taskNum/reactions", s.commentHandler.AddTaskReaction)
+				projectGroup.DELETE("/tasks/:taskNum/reactions", s.commentHandler.RemoveTaskReaction)
+				projectGroup.POST("/tasks/:taskNum/comments/:commentId/reactions", s.commentHandler.AddCommentReaction)
+				projectGroup.DELETE("/tasks/:taskNum/comments/:commentId/reactions", s.commentHandler.RemoveCommentReaction)
+
 				// Activity log
 				projectGroup.GET("/tasks/:taskNum/activity", s.commentHandler.GetActivity)
 				projectGroup.GET("/tasks/:taskNum/activity/verify", s.commentHandler.VerifyActivity)

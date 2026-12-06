@@ -15,6 +15,8 @@ type Querier interface {
 	// All activity_log events except comment lifecycle events (state changes,
 	// assignee/label edits, task lifecycle, etc.).
 	ActivityCreatedPerDay(ctx context.Context, arg ActivityCreatedPerDayParams) ([]ActivityCreatedPerDayRow, error)
+	// Inserts unless the comment already carries max_emojis distinct emojis and this one is new.
+	AddCommentReaction(ctx context.Context, arg AddCommentReactionParams) (int64, error)
 	// ==================== MODULE MEMBERS ====================
 	AddModuleMember(ctx context.Context, arg AddModuleMemberParams) error
 	AddModuleMembersBulk(ctx context.Context, arg AddModuleMembersBulkParams) error
@@ -30,6 +32,9 @@ type Querier interface {
 	AddTaskBlocker(ctx context.Context, arg AddTaskBlockerParams) (int64, error)
 	// ==================== TASK LABELS ====================
 	AddTaskLabel(ctx context.Context, arg AddTaskLabelParams) error
+	// ==================== REACTIONS ====================
+	// Inserts unless the task already carries max_emojis distinct emojis and this one is new.
+	AddTaskReaction(ctx context.Context, arg AddTaskReactionParams) (int64, error)
 	// ==================== CYCLE TASKS ====================
 	AddTasksToCycle(ctx context.Context, arg AddTasksToCycleParams) error
 	// Adds the user to each live project with the given role, plus each project's workspace.
@@ -217,7 +222,9 @@ type Querier interface {
 	GetWorkspaceByID(ctx context.Context, id uuid.UUID) (Workspace, error)
 	GetWorkspaceByKey(ctx context.Context, workspaceKey string) (Workspace, error)
 	GetWorkspaceMember(ctx context.Context, arg GetWorkspaceMemberParams) (GetWorkspaceMemberRow, error)
+	HasCommentReaction(ctx context.Context, arg HasCommentReactionParams) (bool, error)
 	HasTaskLabel(ctx context.Context, arg HasTaskLabelParams) (bool, error)
+	HasTaskReaction(ctx context.Context, arg HasTaskReactionParams) (bool, error)
 	IsAssignableProjectMember(ctx context.Context, arg IsAssignableProjectMemberParams) (bool, error)
 	IsProjectMember(ctx context.Context, arg IsProjectMemberParams) (bool, error)
 	IsTaskAssignee(ctx context.Context, arg IsTaskAssigneeParams) (bool, error)
@@ -246,6 +253,7 @@ type Querier interface {
 	ListBlockerCandidates(ctx context.Context, arg ListBlockerCandidatesParams) ([]ListBlockerCandidatesRow, error)
 	// Blocker links where both tasks are already on the graph.
 	ListBlockerLinksForGraph(ctx context.Context, taskIds []uuid.UUID) ([]ListBlockerLinksForGraphRow, error)
+	ListCommentReactions(ctx context.Context, commentID uuid.UUID) ([]ListCommentReactionsRow, error)
 	ListCycleAssignees(ctx context.Context, cycleID uuid.UUID) ([]ListCycleAssigneesRow, error)
 	ListCycleTasks(ctx context.Context, arg ListCycleTasksParams) ([]ListCycleTasksRow, error)
 	ListDeletedProjects(ctx context.Context, arg ListDeletedProjectsParams) ([]ListDeletedProjectsRow, error)
@@ -311,6 +319,7 @@ type Querier interface {
 	// Both sides of a task's blocker links: is_blocked_by is true when the row is a
 	// blocker of the given task, false when the given task blocks it.
 	ListTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) ([]ListTaskBlockerLinksRow, error)
+	ListTaskCommentReactions(ctx context.Context, taskID uuid.UUID) ([]ListTaskCommentReactionsRow, error)
 	ListTaskComments(ctx context.Context, taskID uuid.UUID) ([]ListTaskCommentsRow, error)
 	ListTaskFollowers(ctx context.Context, taskID uuid.UUID) ([]ListTaskFollowersRow, error)
 	ListTaskLabels(ctx context.Context, taskID uuid.UUID) ([]ListTaskLabelsRow, error)
@@ -320,6 +329,7 @@ type Querier interface {
 	// Everyone involved with a task: its creator, current assignees, followers, and
 	// anyone who has commented (non-deleted comments). Used to fan out notifications.
 	ListTaskParticipants(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error)
+	ListTaskReactions(ctx context.Context, taskID uuid.UUID) ([]ListTaskReactionsRow, error)
 	ListTaskTemplates(ctx context.Context, projectID uuid.UUID) ([]TaskTemplate, error)
 	ListTasksByAssignee(ctx context.Context, arg ListTasksByAssigneeParams) ([]ListTasksByAssigneeRow, error)
 	ListTasksInAutoTransitionStates(ctx context.Context, projectID uuid.UUID) ([]ListTasksInAutoTransitionStatesRow, error)
@@ -375,6 +385,7 @@ type Querier interface {
 	// Open tasks and subtasks per assignee.
 	ProjectWorkload(ctx context.Context, projectID uuid.UUID) ([]ProjectWorkloadRow, error)
 	ProjectsPerWorkspace(ctx context.Context) ([]ProjectsPerWorkspaceRow, error)
+	RemoveCommentReaction(ctx context.Context, arg RemoveCommentReactionParams) error
 	RemoveModuleMember(ctx context.Context, arg RemoveModuleMemberParams) error
 	RemoveModuleTask(ctx context.Context, arg RemoveModuleTaskParams) error
 	RemoveProjectMember(ctx context.Context, arg RemoveProjectMemberParams) error
@@ -383,6 +394,7 @@ type Querier interface {
 	RemoveTaskBlockerLink(ctx context.Context, arg RemoveTaskBlockerLinkParams) ([]RemoveTaskBlockerLinkRow, error)
 	RemoveTaskFromCycle(ctx context.Context, arg RemoveTaskFromCycleParams) error
 	RemoveTaskLabel(ctx context.Context, arg RemoveTaskLabelParams) error
+	RemoveTaskReaction(ctx context.Context, arg RemoveTaskReactionParams) error
 	RemoveWorkspaceMember(ctx context.Context, arg RemoveWorkspaceMemberParams) error
 	RenameAssistantConversation(ctx context.Context, arg RenameAssistantConversationParams) (int64, error)
 	// Pass a JSON array of {id, new_position} objects.

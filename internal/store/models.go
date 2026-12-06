@@ -360,6 +360,13 @@ type Comment struct {
 	SearchVector interface{}        `json:"search_vector"`
 }
 
+type CommentReaction struct {
+	CommentID uuid.UUID          `json:"comment_id"`
+	UserID    uuid.UUID          `json:"user_id"`
+	Emoji     string             `json:"emoji"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type Cycle struct {
 	ID          uuid.UUID          `json:"id"`
 	ProjectID   uuid.UUID          `json:"project_id"`
@@ -584,6 +591,13 @@ type TaskLabel struct {
 	LabelID uuid.UUID          `json:"label_id"`
 	AddedAt pgtype.Timestamptz `json:"added_at"`
 	AddedBy uuid.UUID          `json:"added_by"`
+}
+
+type TaskReaction struct {
+	TaskID    uuid.UUID          `json:"task_id"`
+	UserID    uuid.UUID          `json:"user_id"`
+	Emoji     string             `json:"emoji"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type TaskTemplate struct {

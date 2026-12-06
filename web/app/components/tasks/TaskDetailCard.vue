@@ -578,6 +578,8 @@ onDataChanged(() => {
             :attachments="attachments"
             :loading="attachmentsLoading"
           />
+
+          <ReactionBar :project-key="projectKey" :task-num="taskNumber" class="mt-3" />
         </div>
 
         <!-- Properties grid -->
