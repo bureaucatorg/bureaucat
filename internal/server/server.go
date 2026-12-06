@@ -180,7 +180,7 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		srv.importHandler = handlers.NewImportHandler(srv.pool)
 		srv.patHandler = handlers.NewPATHandler(srv.store)
 		srv.feedbackHandler = handlers.NewFeedbackHandler(srv.pool, srv.store)
-		srv.searchHandler = handlers.NewSearchHandler(srv.store)
+		srv.searchHandler = handlers.NewSearchHandler(srv.store, store.NewSearchRunner(srv.pool))
 		srv.releasesHandler = handlers.NewReleasesHandler()
 
 		// Assistant tools call back into this router as the requesting user.

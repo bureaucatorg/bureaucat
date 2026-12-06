@@ -2,7 +2,7 @@
 import { Circle, CircleDot, CheckCircle2, XCircle, Clock, MessageSquare, Building2 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { Task, ProjectState } from "~/types";
-import { PRIORITY_LABELS, formatEstimate } from "~/types";
+import { PRIORITY_LABELS, formatEstimate, hasBodySnippet } from "~/types";
 
 const props = withDefaults(
   defineProps<{
@@ -131,7 +131,16 @@ const involvedPeople = computed(() => {
       <span class="font-mono text-sm text-muted-foreground truncate">{{ task.task_id }}</span>
 
       <!-- Col 2: Title -->
-      <span class="truncate text-sm font-medium min-w-0">{{ task.title }}</span>
+      <div class="min-w-0">
+        <span class="block truncate text-sm font-medium">{{ task.title }}</span>
+        <SearchSnippet
+          v-if="hasBodySnippet(task.search_match)"
+          class="mt-0.5"
+          :parts="task.search_match.snippet"
+          :source="task.search_match.source"
+          :author="task.search_match.comment_author"
+        />
+      </div>
 
       <!-- Col 3: State badge (editable for members) -->
       <div class="justify-self-end" @click.stop.prevent>

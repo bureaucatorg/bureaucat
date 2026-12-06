@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -313,29 +314,6 @@ func escapeLike(s string) string {
 
 // taskIDSearch matches a task ID typed as "KEY-123", "#123" or "123".
 var taskIDSearch = regexp.MustCompile(`^(?:([A-Za-z][A-Za-z0-9]*)-|#)?(\d{1,9})$`)
-
-// searchContains matches the term against title and description, and against
-// the task ID when the term looks like one. The OR is a SQL-level
-// implementation detail of this opcode, not a user-visible boolean; the DSL has
-// no OR node.
-func searchContains(a *argBuffer, _ uuid.UUID, _ time.Time, v json.RawMessage) (string, error) {
-	s, err := decodeString(v)
-	if err != nil {
-		return "", err
-	}
-	p := a.push(escapeLike(s))
-	sql := "t.title ILIKE '%' || " + p + " || '%' ESCAPE '\\' OR t.description ILIKE '%' || " + p + " || '%' ESCAPE '\\'"
-
-	if m := taskIDSearch.FindStringSubmatch(strings.TrimSpace(s)); m != nil {
-		num, _ := strconv.Atoi(m[2])
-		idMatch := "t.task_number = " + a.push(int32(num))
-		if m[1] != "" {
-			idMatch = "(" + idMatch + " AND p.project_key = " + a.push(strings.ToUpper(m[1])) + ")"
-		}
-		sql += " OR " + idMatch
-	}
-	return "(" + sql + ")", nil
-}
 
 func textLike(col string, negate bool) predicateHandler {
 	return func(a *argBuffer, _ uuid.UUID, _ time.Time, v json.RawMessage) (string, error) {
@@ -833,28 +811,52 @@ func (r *FilterRunner) ListTasks(ctx context.Context, p FilterListParams) ([]Fil
 	args = append(args, compiled.Args...)
 	args = append(args, p.Limit, p.Offset)
 
-	rows, err := r.pool.Query(ctx, sqlStr, args...)
+	out := make([]FilteredTaskRow, 0)
+	err = r.run(ctx, p.Tree, func(db DBTX) error {
+		rows, err := db.Query(ctx, sqlStr, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var i FilteredTaskRow
+			if err := rows.Scan(
+				&i.ID, &i.ProjectID, &i.TaskNumber, &i.Title, &i.Description,
+				&i.StateID, &i.Priority, &i.CreatedBy, &i.StartDate, &i.DueDate,
+				&i.CreatedAt, &i.UpdatedAt, &i.DeletedAt, &i.Estimate, &i.ProjectKey,
+				&i.StateName, &i.StateType, &i.StateColor,
+				&i.CreatorUsername, &i.CreatorFirstName, &i.CreatorLastName, &i.CreatorAvatarUrl,
+				&i.CommentCount,
+			); err != nil {
+				return err
+			}
+			out = append(out, i)
+		}
+		return rows.Err()
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	return out, nil
+}
 
-	out := make([]FilteredTaskRow, 0)
-	for rows.Next() {
-		var i FilteredTaskRow
-		if err := rows.Scan(
-			&i.ID, &i.ProjectID, &i.TaskNumber, &i.Title, &i.Description,
-			&i.StateID, &i.Priority, &i.CreatedBy, &i.StartDate, &i.DueDate,
-			&i.CreatedAt, &i.UpdatedAt, &i.DeletedAt, &i.Estimate, &i.ProjectKey,
-			&i.StateName, &i.StateType, &i.StateColor,
-			&i.CreatorUsername, &i.CreatorFirstName, &i.CreatorLastName, &i.CreatorAvatarUrl,
-			&i.CommentCount,
-		); err != nil {
-			return nil, err
-		}
-		out = append(out, i)
+// run uses a search transaction (typo threshold applied) only when the tree has search text.
+func (r *FilterRunner) run(ctx context.Context, tree FilterTree, fn func(db DBTX) error) error {
+	if SearchTextFromTree(tree) == "" {
+		return fn(r.pool)
 	}
-	return out, rows.Err()
+	return withSearchTx(ctx, r.pool, func(tx pgx.Tx) error { return fn(tx) })
+}
+
+// TaskMatches explains why each listed task matched the board's search text.
+func (r *FilterRunner) TaskMatches(ctx context.Context, ids []uuid.UUID, text string) (map[uuid.UUID]TaskMatch, error) {
+	var out map[uuid.UUID]TaskMatch
+	err := withSearchTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var err error
+		out, err = taskMatches(ctx, tx, ids, text)
+		return err
+	})
+	return out, err
 }
 
 // CountTasks runs the filter tree as a COUNT(*) query.
@@ -872,8 +874,8 @@ func (r *FilterRunner) CountTasks(ctx context.Context, p FilterListParams) (int6
 	args = append(args, p.ProjectID)
 	args = append(args, compiled.Args...)
 	var total int64
-	if err := r.pool.QueryRow(ctx, sqlStr, args...).Scan(&total); err != nil {
-		return 0, err
-	}
-	return total, nil
+	err = r.run(ctx, p.Tree, func(db DBTX) error {
+		return db.QueryRow(ctx, sqlStr, args...).Scan(&total)
+	})
+	return total, err
 }

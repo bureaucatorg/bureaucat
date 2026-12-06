@@ -52,6 +52,10 @@ export interface DashboardMessage {
   content: string;
 }
 
+export interface SearchSettings {
+  typo_threshold: number;
+}
+
 export interface SignupSettings {
   enabled: boolean;
 }
@@ -283,6 +287,47 @@ export function useSettings() {
       const data = await response.json();
       if (!response.ok) {
         return { success: false, error: data.message || "Failed to update new user defaults" };
+      }
+      return { success: true, data };
+    } catch {
+      return { success: false, error: "Network error" };
+    }
+  }
+
+  // --- Search Settings ---
+
+  async function fetchSearchSettings(): Promise<{ success: boolean; data?: SearchSettings; error?: string }> {
+    try {
+      const response = await fetch("/api/v1/admin/settings/search", {
+        headers: { ...getAuthHeader() },
+        credentials: "include",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        return { success: false, error: data.message || "Failed to fetch search settings" };
+      }
+      return { success: true, data };
+    } catch {
+      return { success: false, error: "Network error" };
+    }
+  }
+
+  async function updateSearchSettings(
+    settings: SearchSettings
+  ): Promise<{ success: boolean; data?: SearchSettings; error?: string }> {
+    try {
+      const response = await fetch("/api/v1/admin/settings/search", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeader(),
+        },
+        credentials: "include",
+        body: JSON.stringify(settings),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        return { success: false, error: data.message || "Failed to update search settings" };
       }
       return { success: true, data };
     } catch {
@@ -656,6 +701,8 @@ export function useSettings() {
     updateSSOSettings,
     fetchNewUserDefaults,
     updateNewUserDefaults,
+    fetchSearchSettings,
+    updateSearchSettings,
     fetchMattermostSettings,
     updateMattermostSettings,
     testMattermostConnection,

@@ -1,17 +1,7 @@
-export interface SearchTaskResult {
-  id: string;
-  task_number: number;
-  task_key: string;
-  title: string;
-  description?: string;
-  project_id: string;
-  project_key: string;
-  project_name: string;
-  state_name: string;
-  state_type: string;
-  state_color: string;
-  updated_at: string;
-}
+import type { SearchTaskHit, SearchPageHit } from "~/types";
+
+export type SearchTaskResult = SearchTaskHit;
+export type SearchPageResult = SearchPageHit;
 
 export interface SearchCycleResult {
   id: string;
@@ -33,11 +23,12 @@ export interface SearchProjectResult {
 
 export interface SearchResponse {
   tasks: SearchTaskResult[];
+  pages: SearchPageResult[];
   cycles: SearchCycleResult[];
   projects: SearchProjectResult[];
 }
 
-const emptyResults: SearchResponse = { tasks: [], cycles: [], projects: [] };
+const emptyResults: SearchResponse = { tasks: [], pages: [], cycles: [], projects: [] };
 
 export function useSearch() {
   const { getAuthHeader } = useAuth();
@@ -77,6 +68,7 @@ export function useSearch() {
       if (activeController === controller) {
         results.value = {
           tasks: data.tasks ?? [],
+          pages: data.pages ?? [],
           cycles: data.cycles ?? [],
           projects: data.projects ?? [],
         };

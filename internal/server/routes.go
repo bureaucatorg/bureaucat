@@ -160,6 +160,7 @@ func (s *Server) registerRoutes() {
 		// Global search across tasks, cycles, projects the user can see.
 		if s.searchHandler != nil {
 			protected.GET("/search", s.searchHandler.Search)
+			protected.GET("/search/advanced", s.searchHandler.AdvancedSearch)
 		}
 
 		protected.GET("/users/:id", s.authHandler.GetUserProfile)
@@ -396,6 +397,8 @@ func (s *Server) registerRoutes() {
 			admin.GET("/settings/smtp", s.settingsHandler.GetSMTPSettings)
 			admin.PUT("/settings/smtp", s.settingsHandler.UpdateSMTPSettings)
 			admin.POST("/settings/smtp/test", s.settingsHandler.TestSMTPSettings)
+			admin.GET("/settings/search", s.settingsHandler.GetSearchSettings)
+			admin.PUT("/settings/search", s.settingsHandler.UpdateSearchSettings)
 		}
 
 		if s.assistantHandler != nil {

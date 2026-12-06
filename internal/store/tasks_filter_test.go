@@ -72,10 +72,10 @@ func TestCompileSearchPredicate(t *testing.T) {
 		{Predicate: &Predicate{Field: "search", Op: "contains", Value: mustRaw(t, "bug")}},
 	}}
 	c := compileOrFail(t, tree, uuid.Nil)
-	// The opcode internally matches both columns via a single parenthesised
-	// ILIKE … OR ILIKE … expression — the DSL itself has no OR node.
-	if !strings.Contains(c.WhereSQL, "t.title ILIKE") || !strings.Contains(c.WhereSQL, "t.description ILIKE") {
-		t.Fatalf("search must hit both title and description: %q", c.WhereSQL)
+	for _, want := range []string{"t.search_vector @@ websearch_to_tsquery", "t.title %>", "FROM comments sc", "su.filename"} {
+		if !strings.Contains(c.WhereSQL, want) {
+			t.Errorf("search SQL missing %q: %q", want, c.WhereSQL)
+		}
 	}
 }
 

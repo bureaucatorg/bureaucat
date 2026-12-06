@@ -45,7 +45,7 @@ ${fence}
 | --- | --- |
 | Current user | \`GET /me\` |
 | My assigned tasks | \`GET /me/tasks\` |
-| Search tasks, cycles, projects | \`GET /search?q=TEXT\` |
+| Search tasks, comments, pages | \`GET /search/advanced?q=TEXT&type=tasks\` (q takes operators like \`assignee:me state:open project:KEY\`; \`type=pages\` for pages) |
 | List projects | \`GET /projects\` |
 | List tasks | \`GET /projects/{KEY}/tasks?page=1&per_page=20\` |
 | Get a task | \`GET /projects/{KEY}/tasks/{N}\` |

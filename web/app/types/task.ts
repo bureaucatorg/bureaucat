@@ -1,3 +1,5 @@
+import type { TaskSearchMatch } from "./search";
+
 export interface Task {
   id: string;
   project_key: string;
@@ -29,6 +31,7 @@ export interface Task {
   cycle_title?: string;
   modules?: TaskModule[];
   followers?: TaskFollower[];
+  search_match?: TaskSearchMatch;
   created_at: string;
   updated_at: string;
 }

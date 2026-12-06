@@ -281,6 +281,33 @@ func (h *SettingsHandler) IsSignupEnabled(ctx context.Context) bool {
 	return signup.Enabled
 }
 
+// --- Search Settings ---
+
+// GetSearchSettings returns the search typo tolerance (admin only).
+func (h *SettingsHandler) GetSearchSettings(c *echo.Context) error {
+	return c.JSON(http.StatusOK, store.LoadSearchSettings(c.Request().Context(), h.store))
+}
+
+// UpdateSearchSettings sets the trigram threshold for typo-tolerant search (admin only).
+// Lower values tolerate more typos; higher values match more strictly.
+func (h *SettingsHandler) UpdateSearchSettings(c *echo.Context) error {
+	var req store.SearchSettings
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	if req.TypoThreshold < store.MinTypoThreshold || req.TypoThreshold > store.MaxTypoThreshold {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("typo_threshold must be between %.1f and %.1f", store.MinTypoThreshold, store.MaxTypoThreshold))
+	}
+	value, err := json.Marshal(req)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to marshal settings")
+	}
+	if _, err := h.store.UpsertSetting(c.Request().Context(), store.UpsertSettingParams{Key: store.SearchSettingsKey, Value: value}); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update settings")
+	}
+	return c.JSON(http.StatusOK, req)
+}
+
 // --- Dashboard Message ---
 
 const maxDashboardMessageLen = 20000

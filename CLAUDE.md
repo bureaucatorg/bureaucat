@@ -78,6 +78,14 @@ GET  /api/v1/ht/              # Detailed health check
 GET  /api/v1/me               # Get current user
 ```
 
+### Search Routes (requires Bearer token)
+```
+GET /api/v1/search                 # Command palette: up to 8 tasks, pages, cycles, projects
+GET /api/v1/search/advanced        # q + type=tasks|pages, paginated (assistant/MCP/CLI `search` tool)
+GET|PUT /api/v1/admin/settings/search  # typo_threshold (0.1-0.9, default 0.5)
+```
+`internal/store/search.go` + `search_query.go`: generated `search_vector` columns (english, HTML stripped by `bureaucat_search_text`) on tasks/comments/pages, pg_trgm `%>` word similarity on titles and upload filenames, threshold applied per read-only tx via `set_config`. Inline operators (`project:`, `state:`, `assignee:me`, `-label:bug`, `created:>DATE`, ...) compile to SQL; task-only operators return no pages. The board's `search contains` predicate uses the same match and returns `search_match` snippets. Snippets and title highlights are `[{text, match}]` parts, never HTML; `fuzzy` marks title hits that matched by spelling only.
+
 ### Assistant Routes (requires Bearer token, PATs rejected)
 ```
 GET    /api/v1/assistant/status                              # Enabled + pinned model

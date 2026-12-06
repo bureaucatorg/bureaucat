@@ -152,6 +152,7 @@ type TaskResponse struct {
 	CycleTitle       *string           `json:"cycle_title,omitempty"`
 	Modules          []TaskModuleInfo  `json:"modules,omitempty"`
 	Followers        []FollowerResponse `json:"followers,omitempty"`
+	SearchMatch      *store.TaskMatch   `json:"search_match,omitempty"`
 	CreatedAt       time.Time          `json:"created_at"`
 	UpdatedAt       time.Time          `json:"updated_at"`
 }
@@ -308,6 +309,17 @@ func (h *TaskHandler) ListTasks(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load task associations")
 	}
 
+	var matches map[uuid.UUID]store.TaskMatch
+	if text := store.SearchTextFromTree(tree); text != "" && len(tasks) > 0 {
+		ids := make([]uuid.UUID, len(tasks))
+		for i, t := range tasks {
+			ids[i] = t.ID
+		}
+		if matches, err = h.filterRunner.TaskMatches(ctx, ids, text); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to load search matches")
+		}
+	}
+
 	taskResponses := make([]TaskResponse, len(tasks))
 	for i, t := range tasks {
 		taskResponses[i] = TaskResponse{
@@ -341,6 +353,9 @@ func (h *TaskHandler) ListTasks(c *echo.Context) error {
 		}
 		if taskResponses[i].Labels == nil {
 			taskResponses[i].Labels = []TaskLabelInfo{}
+		}
+		if m, ok := matches[t.ID]; ok {
+			taskResponses[i].SearchMatch = &m
 		}
 	}
 

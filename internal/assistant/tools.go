@@ -97,8 +97,16 @@ var catalog = []Tool{
 	{Name: "mark_notification_read", Title: "Mark notification read", Description: "Mark one notification as read.", Method: http.MethodPost, Path: "/me/notifications/{notification_id}/read",
 		Params: []Param{pathStr("notification_id", "Notification UUID")}},
 	{Name: "mark_all_notifications_read", Title: "Mark all notifications read", Description: "Mark all notifications as read.", Method: http.MethodPost, Path: "/me/notifications/read_all"},
-	{Name: "search", Title: "Search", Description: "Search tasks (title, description, KEY-N), cycles and projects the user can see. Max 8 results per category.", Method: http.MethodGet, Path: "/search",
-		Params: []Param{query("q", "string", "Search text").req()}},
+	{Name: "search", Title: "Search", Description: "Full-text search over tasks the user can see (title, description, comments, attachment names, KEY-N; typo tolerant), or project pages with type=pages. " +
+		"Each task hit says where it matched (match.source) with a snippet. Closed tasks are included but ranked lower; add state:open to hide them.", Method: http.MethodGet, Path: "/search/advanced",
+		Params: []Param{
+			query("q", "string", `Words to find ("exact phrase", a OR b, -exclude) plus optional operators, comma-separated values allowed, "-" prefix negates: `+
+				`project:KEY workspace:KEY state:open|closed|<state name> is:open|closed|subtask|parent|overdue has:attachment|comment|assignee|label|estimate|due `+
+				`assignee:me|none|<username> creator:me|<username> commenter:me|<username> label:<name> priority:urgent|high|medium|low|none `+
+				`created:>YYYY-MM-DD updated:<YYYY-MM-DD (also >=, <=, a bare date, or today/last_7_days/this_week...)`).req(),
+			query("type", "string", "What to search, default tasks").oneOf("tasks", "pages"),
+			pPage, pPerPage,
+		}},
 	{Name: "get_user", Title: "Get user", Description: "Get a user's profile by UUID.", Method: http.MethodGet, Path: "/users/{user_id}", Params: []Param{pUser}},
 	{Name: "get_user_activity", Title: "Get user activity", Description: "Recent activity performed by a user.", Method: http.MethodGet, Path: "/users/{user_id}/activity",
 		Params: []Param{pUser, pPage, pPerPage}},

@@ -43,6 +43,9 @@ var nonCatalogRoutes = map[string]bool{
 	"GET /api/v1/uploads/{}":           true,
 	"POST /api/v1/uploads":             true,
 
+	// Command-palette quick search; the assistant uses /search/advanced.
+	"GET /api/v1/search": true,
+
 	// Admin-authored UI content, not useful to the assistant.
 	"GET /api/v1/settings/dashboard_message": true,
 

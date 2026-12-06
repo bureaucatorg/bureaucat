@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Maximize2 } from "lucide-vue-next";
 import type { Task, ProjectState, ProjectMember, ProjectLabel } from "~/types";
-import { PRIORITY_LABELS, formatEstimate } from "~/types";
+import { PRIORITY_LABELS, formatEstimate, hasBodySnippet } from "~/types";
 
 const props = withDefaults(
   defineProps<{
@@ -99,6 +99,14 @@ function toggleDetail(open: boolean) {
 
       <!-- Title -->
       <p class="line-clamp-2 text-sm font-medium">{{ task.title }}</p>
+      <SearchSnippet
+        v-if="hasBodySnippet(task.search_match)"
+        class="mt-1.5"
+        :parts="task.search_match.snippet"
+        :source="task.search_match.source"
+        :author="task.search_match.comment_author"
+        :lines="2"
+      />
 
       <!-- Labels -->
       <div

@@ -1,10 +1,10 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -15,33 +15,18 @@ import (
 
 // SearchHandler handles global search endpoints.
 type SearchHandler struct {
-	store store.Querier
+	store  store.Querier
+	runner *store.SearchRunner
 }
 
 // NewSearchHandler creates a new search handler.
-func NewSearchHandler(s store.Querier) *SearchHandler {
-	return &SearchHandler{store: s}
+func NewSearchHandler(s store.Querier, runner *store.SearchRunner) *SearchHandler {
+	return &SearchHandler{store: s, runner: runner}
 }
 
 // Per-category result cap. Kept small so the palette stays responsive and the
 // total payload is bounded regardless of query breadth.
 const searchResultLimit = 8
-
-// SearchTaskResult represents a task in global search results.
-type SearchTaskResult struct {
-	ID          uuid.UUID `json:"id"`
-	TaskNumber  int       `json:"task_number"`
-	TaskKey     string    `json:"task_key"`
-	Title       string    `json:"title"`
-	Description *string   `json:"description,omitempty"`
-	ProjectID   uuid.UUID `json:"project_id"`
-	ProjectKey  string    `json:"project_key"`
-	ProjectName string    `json:"project_name"`
-	StateName   string    `json:"state_name"`
-	StateType   string    `json:"state_type"`
-	StateColor  string    `json:"state_color"`
-	UpdatedAt   time.Time `json:"updated_at"`
-}
 
 // SearchCycleResult represents a cycle in global search results.
 type SearchCycleResult struct {
@@ -65,16 +50,97 @@ type SearchProjectResult struct {
 
 // SearchResponse bundles results across entity types.
 type SearchResponse struct {
-	Tasks    []SearchTaskResult    `json:"tasks"`
+	Tasks    []store.TaskSearchHit `json:"tasks"`
+	Pages    []store.PageSearchHit `json:"pages"`
 	Cycles   []SearchCycleResult   `json:"cycles"`
 	Projects []SearchProjectResult `json:"projects"`
 }
 
-// Search performs a global search across tasks, cycles, and projects the
+// AdvancedSearchResponse is one page of task or page results.
+type AdvancedSearchResponse struct {
+	Type       string                `json:"type"`
+	Query      store.SearchQuery     `json:"query"`
+	Tasks      []store.TaskSearchHit `json:"tasks"`
+	Pages      []store.PageSearchHit `json:"pages"`
+	Total      int64                 `json:"total"`
+	Page       int                   `json:"page"`
+	PerPage    int                   `json:"per_page"`
+	TotalPages int                   `json:"total_pages"`
+}
+
+func searchError(err error) error {
+	var qe *store.SearchQueryError
+	if errors.As(err, &qe) {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid search query: "+qe.Error())
+	}
+	return echo.NewHTTPError(http.StatusInternalServerError, "search failed")
+}
+
+// AdvancedSearch runs full-text search with inline operators over tasks (with their
+// comments and attachment names) or project pages.
+//
+//	@Summary		Advanced search
+//	@Description	Full-text search over tasks, comments, attachment names and pages. q accepts operators: project:, workspace:, state:, is:, has:, assignee:, creator:, commenter:, label:, priority:, created:, updated:.
+//	@Tags			Search
+//	@Produce		json
+//	@Param			q			query		string	true	"Search text with optional operators"
+//	@Param			type		query		string	false	"tasks (default) or pages"
+//	@Param			page		query		int		false	"Page number"		default(1)
+//	@Param			per_page	query		int		false	"Items per page"	default(20)
+//	@Success		200			{object}	AdvancedSearchResponse
+//	@Failure		400			{object}	ErrorResponse
+//	@Security		BearerAuth
+//	@Router			/search/advanced [get]
+func (h *SearchHandler) AdvancedSearch(c *echo.Context) error {
+	userID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderUserID))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusUnauthorized, "invalid user ID")
+	}
+	kind := c.QueryParam("type")
+	if kind == "" {
+		kind = "tasks"
+	}
+	if kind != "tasks" && kind != "pages" {
+		return echo.NewHTTPError(http.StatusBadRequest, "type must be tasks or pages")
+	}
+	page, _ := strconv.Atoi(c.QueryParam("page"))
+	if page < 1 {
+		page = 1
+	}
+	perPage, _ := strconv.Atoi(c.QueryParam("per_page"))
+	if perPage < 1 || perPage > 100 {
+		perPage = 20
+	}
+	query := store.ParseSearchQuery(c.QueryParam("q"))
+	resp := AdvancedSearchResponse{Type: kind, Query: query, Tasks: []store.TaskSearchHit{}, Pages: []store.PageSearchHit{}, Page: page, PerPage: perPage}
+	if query.IsEmpty() {
+		return c.JSON(http.StatusOK, resp)
+	}
+	params := store.SearchParams{
+		CallerID: userID,
+		IsAdmin:  c.Request().Header.Get(auth.HeaderUserType) == "admin",
+		Query:    query,
+		Limit:    int32(perPage),
+		Offset:   int32((page - 1) * perPage),
+	}
+	ctx := c.Request().Context()
+	if kind == "tasks" {
+		resp.Tasks, resp.Total, err = h.runner.SearchTasks(ctx, params)
+	} else {
+		resp.Pages, resp.Total, err = h.runner.SearchPages(ctx, params)
+	}
+	if err != nil {
+		return searchError(err)
+	}
+	resp.TotalPages = int((resp.Total + int64(perPage) - 1) / int64(perPage))
+	return c.JSON(http.StatusOK, resp)
+}
+
+// Search performs a global search across tasks, pages, cycles, and projects the
 // authenticated user has access to (or all records, if the user is admin).
 //
 //	@Summary		Global search
-//	@Description	Search across tasks, cycles, and projects the user has access to.
+//	@Description	Quick search for the command palette: up to 8 tasks, pages, cycles and projects.
 //	@Tags			Search
 //	@Produce		json
 //	@Param			q	query		string	true	"Search query"
@@ -89,69 +155,25 @@ func (h *SearchHandler) Search(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid user ID")
 	}
 
-	q := strings.TrimSpace(c.QueryParam("q"))
-	empty := SearchResponse{Tasks: []SearchTaskResult{}, Cycles: []SearchCycleResult{}, Projects: []SearchProjectResult{}}
-	if q == "" {
-		return c.JSON(http.StatusOK, empty)
+	parsed := store.ParseSearchQuery(c.QueryParam("q"))
+	q := strings.TrimSpace(parsed.Text)
+	resp := SearchResponse{Tasks: []store.TaskSearchHit{}, Pages: []store.PageSearchHit{}, Cycles: []SearchCycleResult{}, Projects: []SearchProjectResult{}}
+	if parsed.IsEmpty() {
+		return c.JSON(http.StatusOK, resp)
 	}
 
 	ctx := c.Request().Context()
 	isAdmin := c.Request().Header.Get(auth.HeaderUserType) == "admin"
+	params := store.SearchParams{CallerID: userID, IsAdmin: isAdmin, Query: parsed, Limit: searchResultLimit}
 
-	resp := empty
-
-	// Tasks
-	if isAdmin {
-		rows, err := h.store.SearchAllTasks(ctx, store.SearchAllTasksParams{
-			Query:      q,
-			LimitCount: searchResultLimit,
-		})
-		if err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "failed to search tasks")
-		}
-		resp.Tasks = make([]SearchTaskResult, len(rows))
-		for i, r := range rows {
-			resp.Tasks[i] = SearchTaskResult{
-				ID:          r.ID,
-				TaskNumber:  int(r.TaskNumber),
-				TaskKey:     r.ProjectKey + "-" + strconv.Itoa(int(r.TaskNumber)),
-				Title:       r.Title,
-				Description: textToStringPtr(r.Description),
-				ProjectID:   r.ProjectID,
-				ProjectKey:  r.ProjectKey,
-				ProjectName: r.ProjectName,
-				StateName:   r.StateName,
-				StateType:   r.StateType,
-				StateColor:  textToString(r.StateColor, "#6B7280"),
-				UpdatedAt:   r.UpdatedAt.Time,
-			}
-		}
-	} else {
-		rows, err := h.store.SearchUserTasks(ctx, store.SearchUserTasksParams{
-			UserID:     userID,
-			Query:      q,
-			LimitCount: searchResultLimit,
-		})
-		if err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "failed to search tasks")
-		}
-		resp.Tasks = make([]SearchTaskResult, len(rows))
-		for i, r := range rows {
-			resp.Tasks[i] = SearchTaskResult{
-				ID:          r.ID,
-				TaskNumber:  int(r.TaskNumber),
-				TaskKey:     r.ProjectKey + "-" + strconv.Itoa(int(r.TaskNumber)),
-				Title:       r.Title,
-				Description: textToStringPtr(r.Description),
-				ProjectID:   r.ProjectID,
-				ProjectKey:  r.ProjectKey,
-				ProjectName: r.ProjectName,
-				StateName:   r.StateName,
-				StateType:   r.StateType,
-				StateColor:  textToString(r.StateColor, "#6B7280"),
-				UpdatedAt:   r.UpdatedAt.Time,
-			}
-		}
+	if resp.Tasks, _, err = h.runner.SearchTasks(ctx, params); err != nil {
+		return searchError(err)
+	}
+	if resp.Pages, _, err = h.runner.SearchPages(ctx, params); err != nil {
+		return searchError(err)
+	}
+	if q == "" || len(parsed.Operators) > 0 {
+		return c.JSON(http.StatusOK, resp)
 	}
 
 	// Cycles

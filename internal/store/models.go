@@ -349,14 +349,15 @@ type Attachment struct {
 }
 
 type Comment struct {
-	ID        uuid.UUID          `json:"id"`
-	TaskID    uuid.UUID          `json:"task_id"`
-	Content   string             `json:"content"`
-	Version   int32              `json:"version"`
-	CreatedBy uuid.UUID          `json:"created_by"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
-	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
+	ID           uuid.UUID          `json:"id"`
+	TaskID       uuid.UUID          `json:"task_id"`
+	Content      string             `json:"content"`
+	Version      int32              `json:"version"`
+	CreatedBy    uuid.UUID          `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	SearchVector interface{}        `json:"search_vector"`
 }
 
 type Cycle struct {
@@ -433,15 +434,16 @@ type Notification struct {
 }
 
 type Page struct {
-	ID         uuid.UUID          `json:"id"`
-	ProjectID  uuid.UUID          `json:"project_id"`
-	PageNumber int32              `json:"page_number"`
-	Title      string             `json:"title"`
-	Content    string             `json:"content"`
-	CreatedBy  uuid.UUID          `json:"created_by"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
+	ID           uuid.UUID          `json:"id"`
+	ProjectID    uuid.UUID          `json:"project_id"`
+	PageNumber   int32              `json:"page_number"`
+	Title        string             `json:"title"`
+	Content      string             `json:"content"`
+	CreatedBy    uuid.UUID          `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	SearchVector interface{}        `json:"search_vector"`
 }
 
 type PersonalAccessToken struct {
@@ -554,6 +556,7 @@ type Task struct {
 	DueDate      pgtype.Timestamptz `json:"due_date"`
 	ParentTaskID pgtype.UUID        `json:"parent_task_id"`
 	Estimate     pgtype.Int4        `json:"estimate"`
+	SearchVector interface{}        `json:"search_vector"`
 }
 
 type TaskAssignee struct {

@@ -102,7 +102,7 @@ type Querier interface {
 	CreateAssistantMessage(ctx context.Context, arg CreateAssistantMessageParams) (AssistantMessage, error)
 	CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error)
 	// ==================== COMMENTS ====================
-	CreateComment(ctx context.Context, arg CreateCommentParams) (Comment, error)
+	CreateComment(ctx context.Context, arg CreateCommentParams) (CreateCommentRow, error)
 	// ==================== CYCLES ====================
 	CreateCycle(ctx context.Context, arg CreateCycleParams) (Cycle, error)
 	// ==================== MODULES ====================
@@ -111,7 +111,7 @@ type Querier interface {
 	// sidesteps sqlc's handling of nullable enum args under a string override.
 	CreateModule(ctx context.Context, arg CreateModuleParams) (Module, error)
 	CreateNotification(ctx context.Context, arg CreateNotificationParams) (CreateNotificationRow, error)
-	CreatePage(ctx context.Context, arg CreatePageParams) (Page, error)
+	CreatePage(ctx context.Context, arg CreatePageParams) (CreatePageRow, error)
 	CreatePersonalAccessToken(ctx context.Context, arg CreatePersonalAccessTokenParams) (PersonalAccessToken, error)
 	// ==================== PROJECTS ====================
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
@@ -395,17 +395,12 @@ type Querier interface {
 	SearchAllCycles(ctx context.Context, arg SearchAllCyclesParams) ([]SearchAllCyclesRow, error)
 	// Admin variant: matches across all projects.
 	SearchAllProjects(ctx context.Context, arg SearchAllProjectsParams) ([]SearchAllProjectsRow, error)
-	// Admin variant: matches across all projects.
-	SearchAllTasks(ctx context.Context, arg SearchAllTasksParams) ([]SearchAllTasksRow, error)
 	// ==================== GLOBAL SEARCH ====================
 	// Matches cycles by title across projects the user is a member of.
 	SearchUserCycles(ctx context.Context, arg SearchUserCyclesParams) ([]SearchUserCyclesRow, error)
+	// ==================== GLOBAL SEARCH ====================
 	// Matches projects by key, name, or description across projects the user is a member of.
 	SearchUserProjects(ctx context.Context, arg SearchUserProjectsParams) ([]SearchUserProjectsRow, error)
-	// ==================== GLOBAL SEARCH ====================
-	// Matches tasks by title, description, or composed task key ("KEY-123") across
-	// projects the user is a member of.
-	SearchUserTasks(ctx context.Context, arg SearchUserTasksParams) ([]SearchUserTasksRow, error)
 	SearchUsersPaginated(ctx context.Context, arg SearchUsersPaginatedParams) ([]SearchUsersPaginatedRow, error)
 	// Marks exactly one state as default for the project, clearing any previous
 	// default. Atomic in a single statement (no transaction needed).
@@ -436,12 +431,12 @@ type Querier interface {
 	// When a member leaves a project, keep their shared views alive by reassigning ownership.
 	TransferOwnedSharedViews(ctx context.Context, arg TransferOwnedSharedViewsParams) error
 	UnfollowTask(ctx context.Context, arg UnfollowTaskParams) error
-	UpdateComment(ctx context.Context, arg UpdateCommentParams) (Comment, error)
+	UpdateComment(ctx context.Context, arg UpdateCommentParams) (UpdateCommentRow, error)
 	UpdateCycle(ctx context.Context, arg UpdateCycleParams) (Cycle, error)
 	// `status` is passed as plain text; when empty string, no change. Avoids narg
 	// around the enum type under the string override.
 	UpdateModule(ctx context.Context, arg UpdateModuleParams) (Module, error)
-	UpdatePage(ctx context.Context, arg UpdatePageParams) (Page, error)
+	UpdatePage(ctx context.Context, arg UpdatePageParams) (UpdatePageRow, error)
 	UpdatePersonalAccessTokenLastUsed(ctx context.Context, id uuid.UUID) error
 	UpdatePersonalAccessTokenScope(ctx context.Context, arg UpdatePersonalAccessTokenScopeParams) (UpdatePersonalAccessTokenScopeRow, error)
 	UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error)

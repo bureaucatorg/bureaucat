@@ -26,7 +26,19 @@ type CreatePageParams struct {
 	CreatedBy  uuid.UUID `json:"created_by"`
 }
 
-func (q *Queries) CreatePage(ctx context.Context, arg CreatePageParams) (Page, error) {
+type CreatePageRow struct {
+	ID         uuid.UUID          `json:"id"`
+	ProjectID  uuid.UUID          `json:"project_id"`
+	PageNumber int32              `json:"page_number"`
+	Title      string             `json:"title"`
+	Content    string             `json:"content"`
+	CreatedBy  uuid.UUID          `json:"created_by"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
+}
+
+func (q *Queries) CreatePage(ctx context.Context, arg CreatePageParams) (CreatePageRow, error) {
 	row := q.db.QueryRow(ctx, createPage,
 		arg.ProjectID,
 		arg.PageNumber,
@@ -34,7 +46,7 @@ func (q *Queries) CreatePage(ctx context.Context, arg CreatePageParams) (Page, e
 		arg.Content,
 		arg.CreatedBy,
 	)
-	var i Page
+	var i CreatePageRow
 	err := row.Scan(
 		&i.ID,
 		&i.ProjectID,
@@ -205,9 +217,21 @@ type UpdatePageParams struct {
 	Content pgtype.Text `json:"content"`
 }
 
-func (q *Queries) UpdatePage(ctx context.Context, arg UpdatePageParams) (Page, error) {
+type UpdatePageRow struct {
+	ID         uuid.UUID          `json:"id"`
+	ProjectID  uuid.UUID          `json:"project_id"`
+	PageNumber int32              `json:"page_number"`
+	Title      string             `json:"title"`
+	Content    string             `json:"content"`
+	CreatedBy  uuid.UUID          `json:"created_by"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
+}
+
+func (q *Queries) UpdatePage(ctx context.Context, arg UpdatePageParams) (UpdatePageRow, error) {
 	row := q.db.QueryRow(ctx, updatePage, arg.ID, arg.Title, arg.Content)
-	var i Page
+	var i UpdatePageRow
 	err := row.Scan(
 		&i.ID,
 		&i.ProjectID,

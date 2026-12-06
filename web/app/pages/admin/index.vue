@@ -735,6 +735,18 @@ const adminModels = [
           </Card>
         </div>
 
+        <!-- Search -->
+        <div class="mt-12">
+          <div class="mb-4">
+            <h2 class="text-xl font-semibold">Search</h2>
+            <p class="text-sm text-muted-foreground">
+              Tune typo-tolerant matching for search across tasks, comments, attachments and pages
+            </p>
+          </div>
+
+          <SearchSettingsCard />
+        </div>
+
         <!-- Authentication / SSO Settings -->
         <div class="mt-12">
           <div class="mb-4">

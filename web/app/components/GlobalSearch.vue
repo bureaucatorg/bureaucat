@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { Search, ListTodo, Calendar, FolderKanban, CornerDownLeft, Loader2 } from "lucide-vue-next";
+import { Search, ListTodo, Calendar, FolderKanban, CornerDownLeft, Loader2, FileText, ArrowRight } from "lucide-vue-next";
 import type {
   SearchTaskResult,
+  SearchPageResult,
   SearchCycleResult,
   SearchProjectResult,
 } from "~/composables/useSearch";
+import { taskHitHref, hasBodySnippet } from "~/types";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -12,14 +14,21 @@ const { query, results, loading, search, reset } = useSearch();
 
 type FlatItem =
   | { type: "task"; data: SearchTaskResult }
+  | { type: "page"; data: SearchPageResult }
   | { type: "cycle"; data: SearchCycleResult }
-  | { type: "project"; data: SearchProjectResult };
+  | { type: "project"; data: SearchProjectResult }
+  | { type: "all" };
 
-const flatItems = computed<FlatItem[]>(() => [
-  ...results.value.tasks.map((t) => ({ type: "task" as const, data: t })),
-  ...results.value.cycles.map((c) => ({ type: "cycle" as const, data: c })),
-  ...results.value.projects.map((p) => ({ type: "project" as const, data: p })),
-]);
+const flatItems = computed<FlatItem[]>(() => {
+  const items: FlatItem[] = [
+    ...results.value.tasks.map((t) => ({ type: "task" as const, data: t })),
+    ...results.value.pages.map((p) => ({ type: "page" as const, data: p })),
+    ...results.value.cycles.map((c) => ({ type: "cycle" as const, data: c })),
+    ...results.value.projects.map((p) => ({ type: "project" as const, data: p })),
+  ];
+  if (query.value.trim()) items.push({ type: "all" });
+  return items;
+});
 
 const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
@@ -38,8 +47,14 @@ watch(flatItems, () => {
 });
 
 function hrefFor(item: FlatItem): string {
+  if (item.type === "all") {
+    return `/search?q=${encodeURIComponent(query.value.trim())}`;
+  }
   if (item.type === "task") {
-    return `/projects/${item.data.project_key}/tasks/${item.data.task_number}`;
+    return taskHitHref(item.data);
+  }
+  if (item.type === "page") {
+    return `/projects/${item.data.project_key}/pages/${item.data.page_number}`;
   }
   if (item.type === "cycle") {
     return `/projects/${item.data.project_key}/cycles/${item.data.id}`;
@@ -108,7 +123,7 @@ watch(open, (isOpen) => {
   }
 });
 
-const hasResults = computed(() => flatItems.value.length > 0);
+const hasResults = computed(() => flatItems.value.some((item) => item.type !== "all"));
 const showEmpty = computed(
   () => !loading.value && query.value.trim().length > 0 && !hasResults.value,
 );
@@ -116,10 +131,10 @@ const showIdle = computed(() => query.value.trim().length === 0);
 
 // Index offsets so rows can compute their flat index for activeIndex comparison
 const taskOffset = 0;
-const cycleOffset = computed(() => results.value.tasks.length);
-const projectOffset = computed(
-  () => results.value.tasks.length + results.value.cycles.length,
-);
+const pageOffset = computed(() => results.value.tasks.length);
+const cycleOffset = computed(() => pageOffset.value + results.value.pages.length);
+const projectOffset = computed(() => cycleOffset.value + results.value.cycles.length);
+const allIndex = computed(() => flatItems.value.length - 1);
 
 const isMac = computed(() => {
   if (typeof navigator === "undefined") return false;
@@ -137,7 +152,7 @@ const isMac = computed(() => {
       <!-- visually-hidden title/description for a11y (DialogContent requires them) -->
       <DialogTitle class="sr-only">Global search</DialogTitle>
       <DialogDescription class="sr-only">
-        Search across tasks, cycles, and projects you have access to.
+        Search across tasks, comments, pages, cycles, and projects you have access to.
       </DialogDescription>
 
       <div class="flex items-center gap-3 border-b border-border/60 px-4 py-3">
@@ -146,7 +161,7 @@ const isMac = computed(() => {
           ref="inputRef"
           :value="query"
           type="text"
-          placeholder="Search tasks, cycles, projects…"
+          placeholder="Search tasks, comments, pages… try assignee:me"
           autocomplete="off"
           spellcheck="false"
           class="w-full bg-transparent text-[15px] placeholder:text-muted-foreground focus:outline-none"
@@ -205,11 +220,11 @@ const isMac = computed(() => {
           </div>
         </div>
 
-        <div v-else-if="showEmpty" class="px-4 py-10 text-center text-sm text-muted-foreground">
-          No matches for <span class="text-foreground">"{{ query }}"</span>.
-        </div>
-
         <template v-else>
+          <div v-if="showEmpty" class="px-4 pt-8 pb-4 text-center text-sm text-muted-foreground">
+            No quick matches for <span class="text-foreground">"{{ query }}"</span>.
+          </div>
+
           <!-- Tasks -->
           <div v-if="results.tasks.length" class="mb-1">
             <div
@@ -232,13 +247,22 @@ const isMac = computed(() => {
               @mouseenter="activeIndex = taskOffset + i"
             >
               <ListTodo class="size-4 shrink-0 text-muted-foreground" />
-              <div class="min-w-0 flex-1 flex items-center gap-2">
-                <span
-                  class="font-mono text-[11px] text-muted-foreground shrink-0 tabular-nums"
-                >
-                  {{ task.task_key }}
-                </span>
-                <span class="truncate text-sm">{{ task.title }}</span>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span
+                    class="font-mono text-[11px] text-muted-foreground shrink-0 tabular-nums"
+                  >
+                    {{ task.task_key }}
+                  </span>
+                  <span class="truncate text-sm"><SearchHighlight :parts="task.match?.title" :text="task.title" /></span>
+                </div>
+                <SearchSnippet
+                  v-if="hasBodySnippet(task.match)"
+                  class="mt-0.5"
+                  :parts="task.match.snippet"
+                  :source="task.match.source"
+                  :author="task.match.comment_author"
+                />
               </div>
               <div
                 class="shrink-0 hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground"
@@ -249,6 +273,38 @@ const isMac = computed(() => {
                 />
                 <span>{{ task.state_name }}</span>
               </div>
+            </button>
+          </div>
+
+          <!-- Pages -->
+          <div v-if="results.pages.length" class="mb-1">
+            <div
+              class="px-4 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/80"
+            >
+              Pages
+            </div>
+            <button
+              v-for="(page, i) in results.pages"
+              :key="page.id"
+              type="button"
+              :data-index="pageOffset + i"
+              class="w-full flex items-center gap-3 px-4 py-2 text-left transition-colors"
+              :class="
+                activeIndex === pageOffset + i
+                  ? 'bg-accent/70'
+                  : 'hover:bg-accent/40'
+              "
+              @click="selectItem({ type: 'page', data: page })"
+              @mouseenter="activeIndex = pageOffset + i"
+            >
+              <FileText class="size-4 shrink-0 text-muted-foreground" />
+              <div class="min-w-0 flex-1">
+                <span class="block truncate text-sm"><SearchHighlight :parts="page.title_highlight" :text="page.title" /></span>
+                <SearchSnippet v-if="page.snippet?.length" class="mt-0.5" :parts="page.snippet" />
+              </div>
+              <span class="shrink-0 hidden sm:inline font-mono text-[11px] text-muted-foreground">
+                {{ page.project_key }}
+              </span>
             </button>
           </div>
 
@@ -331,6 +387,21 @@ const isMac = computed(() => {
               </div>
             </button>
           </div>
+
+          <button
+            type="button"
+            :data-index="allIndex"
+            class="w-full flex items-center gap-3 border-t border-border/40 px-4 py-2.5 text-left text-sm transition-colors"
+            :class="activeIndex === allIndex ? 'bg-accent/70' : 'hover:bg-accent/40'"
+            @click="selectItem({ type: 'all' })"
+            @mouseenter="activeIndex = allIndex"
+          >
+            <Search class="size-4 shrink-0 text-muted-foreground" />
+            <span class="min-w-0 flex-1 truncate">
+              See all results for <span class="font-medium">"{{ query.trim() }}"</span>
+            </span>
+            <ArrowRight class="size-4 shrink-0 text-muted-foreground" />
+          </button>
         </template>
       </div>
 
