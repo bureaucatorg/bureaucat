@@ -4,7 +4,7 @@ VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id, username, email, first_name, last_name, user_type, created_at, updated_at;
 
 -- name: GetUserByID :one
-SELECT id, username, email, first_name, last_name, user_type, avatar_url, created_at, updated_at
+SELECT id, username, email, first_name, last_name, user_type, avatar_url, auth_provider, created_at, updated_at
 FROM users
 WHERE id = $1;
 

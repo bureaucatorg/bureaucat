@@ -349,14 +349,15 @@ func (h *OAuthHandler) findOrCreateUser(ctx context.Context, provider string, cl
 		}
 		avatarPtr := textToStringPtr(pgtype.Text{String: claims.Picture, Valid: claims.Picture != ""})
 		return &userInfo{
-			ID:        user.ID,
-			Username:  user.Username,
-			Email:     user.Email,
-			FirstName: user.FirstName,
-			LastName:  user.LastName,
-			UserType:  user.UserType,
-			AvatarURL: avatarPtr,
-			CreatedAt: user.CreatedAt.Time,
+			ID:           user.ID,
+			Username:     user.Username,
+			Email:        user.Email,
+			FirstName:    user.FirstName,
+			LastName:     user.LastName,
+			UserType:     user.UserType,
+			AvatarURL:    avatarPtr,
+			AuthProvider: &provider,
+			CreatedAt:    user.CreatedAt.Time,
 		}, nil
 	}
 
@@ -378,14 +379,15 @@ func (h *OAuthHandler) findOrCreateUser(ctx context.Context, provider string, cl
 		}
 		avatarPtr := textToStringPtr(pgtype.Text{String: claims.Picture, Valid: claims.Picture != ""})
 		return &userInfo{
-			ID:        userByEmail.ID,
-			Username:  userByEmail.Username,
-			Email:     userByEmail.Email,
-			FirstName: userByEmail.FirstName,
-			LastName:  userByEmail.LastName,
-			UserType:  userByEmail.UserType,
-			AvatarURL: avatarPtr,
-			CreatedAt: userByEmail.CreatedAt.Time,
+			ID:           userByEmail.ID,
+			Username:     userByEmail.Username,
+			Email:        userByEmail.Email,
+			FirstName:    userByEmail.FirstName,
+			LastName:     userByEmail.LastName,
+			UserType:     userByEmail.UserType,
+			AvatarURL:    avatarPtr,
+			AuthProvider: &provider,
+			CreatedAt:    userByEmail.CreatedAt.Time,
 		}, nil
 	}
 
@@ -426,14 +428,15 @@ func (h *OAuthHandler) findOrCreateUser(ctx context.Context, provider string, cl
 
 	avatarPtr := textToStringPtr(pgtype.Text{String: claims.Picture, Valid: claims.Picture != ""})
 	return &userInfo{
-		ID:        newUser.ID,
-		Username:  newUser.Username,
-		Email:     newUser.Email,
-		FirstName: newUser.FirstName,
-		LastName:  newUser.LastName,
-		UserType:  newUser.UserType,
-		AvatarURL: avatarPtr,
-		CreatedAt: newUser.CreatedAt.Time,
+		ID:           newUser.ID,
+		Username:     newUser.Username,
+		Email:        newUser.Email,
+		FirstName:    newUser.FirstName,
+		LastName:     newUser.LastName,
+		UserType:     newUser.UserType,
+		AvatarURL:    avatarPtr,
+		AuthProvider: &provider,
+		CreatedAt:    newUser.CreatedAt.Time,
 	}, nil
 }
 

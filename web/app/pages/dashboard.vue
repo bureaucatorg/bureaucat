@@ -247,8 +247,10 @@ const renderedDashboardMessage = computed(() => renderRichText(dashboardMessage.
 const tips: { id: string; show: () => boolean }[] = [
   {
     id: "avatar-sso",
-    show: () =>
-      !user.value?.avatar_url && (ssoProviders.value.google || ssoProviders.value.zitadel),
+    show: () => {
+      const provider = user.value?.auth_provider;
+      return !user.value?.avatar_url && !!provider && ssoProviders.value[provider];
+    },
   },
 ];
 
@@ -302,14 +304,14 @@ onMounted(async () => {
         >
           <Lightbulb class="size-4 shrink-0" />
           <span v-if="currentTip === 'avatar-sso'">
-            <span class="font-semibold">Tip:</span> You can set your profile picture on your SSO provider
-            (e.g. <a
-              v-if="ssoProviders.zitadel && ssoProviders.zitadel_url"
+            <span class="font-semibold">Tip:</span> You can set your profile picture on
+            <a
+              v-if="user?.auth_provider === 'zitadel' && ssoProviders.zitadel_url"
               :href="`${ssoProviders.zitadel_url}/ui/console/users/me?id=general`"
               target="_blank"
               rel="noopener noreferrer"
               class="underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-300"
-            >Zitadel</a><span v-else-if="ssoProviders.zitadel">Zitadel</span><span v-else>Google</span>)
+            >Zitadel</a><span v-else-if="user?.auth_provider === 'zitadel'">Zitadel</span><span v-else>Google</span>
             to make sure it shows up on your avatar across Bureaucat.
           </span>
         </div>

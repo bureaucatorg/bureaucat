@@ -415,21 +415,22 @@ func (q *Queries) GetUserByEmailOrUsername(ctx context.Context, email string) (G
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, email, first_name, last_name, user_type, avatar_url, created_at, updated_at
+SELECT id, username, email, first_name, last_name, user_type, avatar_url, auth_provider, created_at, updated_at
 FROM users
 WHERE id = $1
 `
 
 type GetUserByIDRow struct {
-	ID        uuid.UUID          `json:"id"`
-	Username  string             `json:"username"`
-	Email     string             `json:"email"`
-	FirstName string             `json:"first_name"`
-	LastName  string             `json:"last_name"`
-	UserType  string             `json:"user_type"`
-	AvatarUrl pgtype.Text        `json:"avatar_url"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID           uuid.UUID          `json:"id"`
+	Username     string             `json:"username"`
+	Email        string             `json:"email"`
+	FirstName    string             `json:"first_name"`
+	LastName     string             `json:"last_name"`
+	UserType     string             `json:"user_type"`
+	AvatarUrl    pgtype.Text        `json:"avatar_url"`
+	AuthProvider pgtype.Text        `json:"auth_provider"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error) {
@@ -443,6 +444,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 		&i.LastName,
 		&i.UserType,
 		&i.AvatarUrl,
+		&i.AuthProvider,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

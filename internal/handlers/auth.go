@@ -43,14 +43,16 @@ type AuthResponse struct {
 
 // UserResponse represents the user data in responses.
 type UserResponse struct {
-	ID        uuid.UUID `json:"id"`
-	Username  string    `json:"username"`
-	Email     string    `json:"email"`
-	FirstName string    `json:"first_name"`
-	LastName  string    `json:"last_name"`
-	UserType  string    `json:"user_type"`
-	AvatarURL *string   `json:"avatar_url,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	ID           uuid.UUID `json:"id"`
+	Username     string    `json:"username"`
+	Email        string    `json:"email"`
+	FirstName    string    `json:"first_name"`
+	LastName     string    `json:"last_name"`
+	UserType     string    `json:"user_type"`
+	AvatarURL    *string   `json:"avatar_url,omitempty"`
+	// AuthProvider is only set on the current user's own responses.
+	AuthProvider *string   `json:"auth_provider,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // AuthHandler handles authentication endpoints.
@@ -308,14 +310,15 @@ func (h *AuthHandler) Me(c *echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, UserResponse{
-		ID:        user.ID,
-		Username:  user.Username,
-		Email:     user.Email,
-		FirstName: user.FirstName,
-		LastName:  user.LastName,
-		UserType:  user.UserType,
-		AvatarURL: textToStringPtr(user.AvatarUrl),
-		CreatedAt: user.CreatedAt.Time,
+		ID:           user.ID,
+		Username:     user.Username,
+		Email:        user.Email,
+		FirstName:    user.FirstName,
+		LastName:     user.LastName,
+		UserType:     user.UserType,
+		AvatarURL:    textToStringPtr(user.AvatarUrl),
+		AuthProvider: textToStringPtr(user.AuthProvider),
+		CreatedAt:    user.CreatedAt.Time,
 	})
 }
 
@@ -497,14 +500,15 @@ func (h *AuthHandler) MyTasks(c *echo.Context) error {
 
 // userInfo holds common user fields for token generation.
 type userInfo struct {
-	ID        uuid.UUID
-	Username  string
-	Email     string
-	FirstName string
-	LastName  string
-	UserType  string
-	AvatarURL *string
-	CreatedAt time.Time
+	ID           uuid.UUID
+	Username     string
+	Email        string
+	FirstName    string
+	LastName     string
+	UserType     string
+	AvatarURL    *string
+	AuthProvider *string
+	CreatedAt    time.Time
 }
 
 func userFromCreateRow(u store.CreateUserRow) userInfo {
@@ -521,27 +525,29 @@ func userFromCreateRow(u store.CreateUserRow) userInfo {
 
 func userFromFullUser(u store.GetUserByEmailOrUsernameRow) userInfo {
 	return userInfo{
-		ID:        u.ID,
-		Username:  u.Username,
-		Email:     u.Email,
-		FirstName: u.FirstName,
-		LastName:  u.LastName,
-		UserType:  u.UserType,
-		AvatarURL: textToStringPtr(u.AvatarUrl),
-		CreatedAt: u.CreatedAt.Time,
+		ID:           u.ID,
+		Username:     u.Username,
+		Email:        u.Email,
+		FirstName:    u.FirstName,
+		LastName:     u.LastName,
+		UserType:     u.UserType,
+		AvatarURL:    textToStringPtr(u.AvatarUrl),
+		AuthProvider: textToStringPtr(u.AuthProvider),
+		CreatedAt:    u.CreatedAt.Time,
 	}
 }
 
 func userFromGetByIDRow(u store.GetUserByIDRow) userInfo {
 	return userInfo{
-		ID:        u.ID,
-		Username:  u.Username,
-		Email:     u.Email,
-		FirstName: u.FirstName,
-		LastName:  u.LastName,
-		UserType:  u.UserType,
-		AvatarURL: textToStringPtr(u.AvatarUrl),
-		CreatedAt: u.CreatedAt.Time,
+		ID:           u.ID,
+		Username:     u.Username,
+		Email:        u.Email,
+		FirstName:    u.FirstName,
+		LastName:     u.LastName,
+		UserType:     u.UserType,
+		AvatarURL:    textToStringPtr(u.AvatarUrl),
+		AuthProvider: textToStringPtr(u.AuthProvider),
+		CreatedAt:    u.CreatedAt.Time,
 	}
 }
 
@@ -590,14 +596,15 @@ func (h *AuthHandler) GenerateTokensAndSetCookies(c *echo.Context, ctx context.C
 
 	return &AuthResponse{
 		User: UserResponse{
-			ID:        user.ID,
-			Username:  user.Username,
-			Email:     user.Email,
-			FirstName: user.FirstName,
-			LastName:  user.LastName,
-			UserType:  user.UserType,
-			AvatarURL: user.AvatarURL,
-			CreatedAt: user.CreatedAt,
+			ID:           user.ID,
+			Username:     user.Username,
+			Email:        user.Email,
+			FirstName:    user.FirstName,
+			LastName:     user.LastName,
+			UserType:     user.UserType,
+			AvatarURL:    user.AvatarURL,
+			AuthProvider: user.AuthProvider,
+			CreatedAt:    user.CreatedAt,
 		},
 		AccessToken: accessToken,
 		ExpiresAt:   expiresAt.Unix(),
