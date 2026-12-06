@@ -247,7 +247,8 @@ const renderedDashboardMessage = computed(() => renderRichText(dashboardMessage.
 const tips: { id: string; show: () => boolean }[] = [
   {
     id: "avatar-sso",
-    show: () => !user.value?.avatar_url,
+    show: () =>
+      !user.value?.avatar_url && (ssoProviders.value.google || ssoProviders.value.zitadel),
   },
 ];
 
@@ -308,7 +309,7 @@ onMounted(async () => {
               target="_blank"
               rel="noopener noreferrer"
               class="underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-300"
-            >Zitadel</a><span v-else>Zitadel</span>)
+            >Zitadel</a><span v-else-if="ssoProviders.zitadel">Zitadel</span><span v-else>Google</span>)
             to make sure it shows up on your avatar across Bureaucat.
           </span>
         </div>
