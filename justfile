@@ -8,6 +8,14 @@ version:
 build-cli:
     go build -o ./bureaucat ./cmd/bureaucat
 
+# Run Go unit tests
+test *args:
+    go test ./... {{args}}
+
+# Run integration tests against throwaway Postgres, Mailpit and RustFS containers (needs a Docker-compatible runtime)
+test-integration *args:
+    go test -tags integration -count=1 -timeout 15m ./internal/integration/... {{args}}
+
 # Run the Bureaucat CLI without building a binary first
 cli *args:
     go run ./cmd/bureaucat {{args}}

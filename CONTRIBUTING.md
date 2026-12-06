@@ -28,6 +28,20 @@ request:
 See the [Quickstart](README.md#quickstart) for setting up a development
 environment.
 
+## Tests
+
+- `just test` runs the Go unit tests.
+- `just test-integration` starts throwaway Postgres, Mailpit and RustFS
+  containers with [Testcontainers](https://golang.testcontainers.org/) and
+  drives the real API over HTTP. It needs a Docker-compatible runtime; if
+  yours can't run the Testcontainers reaper, set
+  `TESTCONTAINERS_RYUK_DISABLED=true`.
+
+Both suites run on every pull request and before each release. Integration
+tests live in `internal/integration` behind the `integration` build tag.
+Each test creates its own users and project, so tests can run in parallel
+without cleanup.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the
