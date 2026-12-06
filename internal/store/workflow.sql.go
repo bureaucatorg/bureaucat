@@ -258,6 +258,45 @@ func (q *Queries) ListStateActions(ctx context.Context, stateID uuid.UUID) ([]Li
 	return items, nil
 }
 
+const listTasksInAutoTransitionStates = `-- name: ListTasksInAutoTransitionStates :many
+SELECT t.id, t.task_number, t.title, t.state_id
+FROM tasks t
+JOIN workflow_transitions wt ON wt.from_state_id = t.state_id AND wt.is_auto
+WHERE t.project_id = $1 AND t.deleted_at IS NULL
+`
+
+type ListTasksInAutoTransitionStatesRow struct {
+	ID         uuid.UUID `json:"id"`
+	TaskNumber int32     `json:"task_number"`
+	Title      string    `json:"title"`
+	StateID    uuid.UUID `json:"state_id"`
+}
+
+func (q *Queries) ListTasksInAutoTransitionStates(ctx context.Context, projectID uuid.UUID) ([]ListTasksInAutoTransitionStatesRow, error) {
+	rows, err := q.db.Query(ctx, listTasksInAutoTransitionStates, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTasksInAutoTransitionStatesRow{}
+	for rows.Next() {
+		var i ListTasksInAutoTransitionStatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskNumber,
+			&i.Title,
+			&i.StateID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTransitionMoverIDs = `-- name: ListTransitionMoverIDs :many
 SELECT user_id FROM workflow_transition_movers WHERE transition_id = $1
 `

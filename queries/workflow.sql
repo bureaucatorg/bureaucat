@@ -103,3 +103,9 @@ SELECT action, user_id FROM workflow_state_actions WHERE state_id = $1;
 INSERT INTO workflow_state_actions (state_id, action, user_id)
 VALUES (sqlc.arg('state_id'), sqlc.arg('action'), sqlc.arg('user_id'))
 ON CONFLICT DO NOTHING;
+
+-- name: ListTasksInAutoTransitionStates :many
+SELECT t.id, t.task_number, t.title, t.state_id
+FROM tasks t
+JOIN workflow_transitions wt ON wt.from_state_id = t.state_id AND wt.is_auto
+WHERE t.project_id = $1 AND t.deleted_at IS NULL;

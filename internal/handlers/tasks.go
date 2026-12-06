@@ -2517,7 +2517,7 @@ func (h *TaskHandler) getTaskLabels(ctx context.Context, taskID uuid.UUID) []Tas
 
 // notifyAssigned sends the task-assigned notification unless users assign themselves.
 func (h *TaskHandler) notifyAssigned(ctx context.Context, baseURL string, actorID, assigneeID uuid.UUID, projectKey string, taskNum int, title string) {
-	if h.notificationService == nil || assigneeID == actorID {
+	if h.notificationService == nil || assigneeID == actorID || activity.Silent(ctx) {
 		return
 	}
 	actorUser, _ := h.store.GetUserByID(ctx, actorID)

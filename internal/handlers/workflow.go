@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"slices"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
+	"bureaucat/internal/activity"
 	"bureaucat/internal/auth"
 	"bureaucat/internal/store"
 	"bureaucat/internal/workflow"
@@ -246,6 +248,7 @@ func (h *TaskHandler) SaveWorkflow(c *echo.Context) error {
 	if err := tx.Commit(ctx); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save workflow")
 	}
+	h.catchUpAutoTransitions(c, projectID)
 
 	resp, err := h.loadWorkflow(c, projectID)
 	if err != nil {
@@ -364,9 +367,31 @@ func (h *TaskHandler) SetWorkflowEnabled(c *echo.Context) error {
 	if rows == 0 && req.Enabled {
 		return echo.NewHTTPError(http.StatusBadRequest, "save a workflow before enabling it")
 	}
+	if req.Enabled {
+		h.catchUpAutoTransitions(c, projectID)
+	}
 	resp, err := h.loadWorkflow(c, projectID)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load workflow")
 	}
 	return c.JSON(http.StatusOK, resp)
+}
+
+// catchUpAutoTransitions advances tasks already parked in a state whose automatic
+// transition is now satisfied (e.g. the edge was added after they arrived), silently.
+func (h *TaskHandler) catchUpAutoTransitions(c *echo.Context, projectID uuid.UUID) {
+	actorID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderUserID))
+	if err != nil {
+		return
+	}
+	ctx := activity.WithoutNotifications(c.Request().Context())
+	tasks, err := h.store.ListTasksInAutoTransitionStates(ctx, projectID)
+	if err != nil {
+		log.Printf("workflow: failed to list tasks for auto transitions in project %s: %v", projectID, err)
+		return
+	}
+	projectKey := c.Request().Header.Get(auth.HeaderProjectKey)
+	for _, t := range tasks {
+		h.applyWorkflowAutoAdvance(ctx, requestBaseURL(c), projectID, projectKey, t.ID, int(t.TaskNumber), t.Title, t.StateID, actorID)
+	}
 }

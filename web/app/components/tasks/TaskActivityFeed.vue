@@ -96,7 +96,7 @@ function lastAt(item: ActivityFeedItem): number {
   return new Date(all[all.length - 1]!.created_at).getTime();
 }
 
-// Workflow assignee changes fold into the state change/creation that triggered them;
+// Workflow assignee and automatic state changes fold into the change that triggered them;
 // back-to-back assignee/label changes by the same actor merge into one row.
 function groupActivities(activities: ActivityLogEntry[]): ActivityFeedItem[] {
   const sorted = [...activities].sort(
@@ -104,6 +104,7 @@ function groupActivities(activities: ActivityLogEntry[]): ActivityFeedItem[] {
   );
   const out: ActivityFeedItem[] = [];
   const triggerByActor = new Map<string, ActivityFeedItem>();
+  let lastTrigger: ActivityFeedItem | undefined;
   let prev: ActivityFeedItem | undefined;
 
   for (const activity of sorted) {
@@ -111,9 +112,16 @@ function groupActivities(activities: ActivityLogEntry[]): ActivityFeedItem[] {
     if (type === "comment_created" || type === "comment_updated" || type === "comment_deleted") continue;
     const at = new Date(activity.created_at).getTime();
 
+    if (activity.via === "workflow" && type === "state_changed" && lastTrigger) {
+      lastTrigger.workflow.push(activity);
+      continue;
+    }
+
     if (activity.via === "workflow" && (type === "assignee_added" || type === "assignee_removed")) {
-      const trigger = triggerByActor.get(activity.actor_id);
-      if (trigger && at - lastAt(trigger) <= MERGE_WINDOW_MS) {
+      const trigger = [triggerByActor.get(activity.actor_id), lastTrigger].find(
+        (t) => t && at - lastAt(t) <= MERGE_WINDOW_MS
+      );
+      if (trigger) {
         trigger.workflow.push(activity);
         continue;
       }
@@ -142,6 +150,7 @@ function groupActivities(activities: ActivityLogEntry[]): ActivityFeedItem[] {
     prev = item;
     if (activity.via !== "workflow" && (type === "state_changed" || type === "task_created" || type === "task_moved")) {
       triggerByActor.set(activity.actor_id, item);
+      lastTrigger = item;
     }
   }
   return out;
@@ -161,12 +170,19 @@ function mergedSegments(entries: ActivityLogEntry[]): { type: ActivityType; labe
 }
 
 function workflowChanges(entries: ActivityLogEntry[]): string {
-  return [...new Set(entries.map((e) => e.activity_type))]
-    .map((type) => {
-      const names = entries
-        .filter((e) => e.activity_type === type)
-        .map((e) => getActivityDetail(e) ?? "someone")
-        .join(", ");
+  const runs: ActivityLogEntry[][] = [];
+  for (const e of entries) {
+    const last = runs[runs.length - 1];
+    if (last && last[0]!.activity_type === e.activity_type && e.activity_type !== "state_changed") last.push(e);
+    else runs.push([e]);
+  }
+  return runs
+    .map((run) => {
+      const type = run[0]!.activity_type;
+      if (type === "state_changed") {
+        return `moved to ${parseActivityValue(run[0]!.new_value)?.name ?? "the next state"}`;
+      }
+      const names = run.map((e) => getActivityDetail(e) ?? "someone").join(", ");
       return `${type === "assignee_added" ? "assigned" : "unassigned"} ${names}`;
     })
     .join(" · ");
@@ -520,7 +536,7 @@ function getStateChangeDetail(activity: ActivityLogEntry): { from: string; to: s
             <p
               v-if="item.workflow.length"
               class="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground"
-              title="Assignee changes made by workflow rules"
+              title="Changes made by workflow rules"
             >
               <Workflow class="mt-0.5 size-3 shrink-0" />
               <span>Workflow: {{ workflowChanges(item.workflow) }}</span>

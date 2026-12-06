@@ -74,6 +74,19 @@ type LogActivityParams struct {
 	Mentioned    []uuid.UUID
 }
 
+type silentKey struct{}
+
+// WithoutNotifications marks ctx so activity logged with it notifies nobody.
+func WithoutNotifications(ctx context.Context) context.Context {
+	return context.WithValue(ctx, silentKey{}, true)
+}
+
+// Silent reports whether ctx was marked by WithoutNotifications.
+func Silent(ctx context.Context) bool {
+	silent, _ := ctx.Value(silentKey{}).(bool)
+	return silent
+}
+
 // LogActivity creates a new activity log entry with checksum verification
 func (s *Service) LogActivity(ctx context.Context, params LogActivityParams) error {
 	// Get the last checksum for this task
@@ -140,7 +153,7 @@ func (s *Service) LogActivity(ctx context.Context, params LogActivityParams) err
 	// Fan out to per-user notifications (best-effort, off the request path).
 	// This single point covers every activity-logging call site.
 	// Blocker links are recorded in the feed only; they don't notify.
-	if s.notifier != nil && params.ActivityType != BlockerAdded && params.ActivityType != BlockerRemoved {
+	if s.notifier != nil && !Silent(ctx) && params.ActivityType != BlockerAdded && params.ActivityType != BlockerRemoved {
 		commentID := commentIDFromParams(params)
 		go s.notifier.EnqueueForActivity(auth.WithVia(context.Background(), via), params.TaskID, string(params.ActivityType), params.ActorID, commentID, params.Mentioned)
 	}

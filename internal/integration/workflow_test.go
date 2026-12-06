@@ -1,0 +1,56 @@
+//go:build integration
+
+package integration
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+func TestSavingAutoTransitionAdvancesParkedTasks(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	alice := newUser(t)
+	p.addMember(t, alice, "member")
+
+	var states []struct {
+		ID uuid.UUID `json:"id"`
+	}
+	env.admin.must(t, http.MethodGet, p.path("/states"), nil, http.StatusOK, &states)
+	if len(states) < 3 {
+		t.Fatalf("need 3 states, project has %d", len(states))
+	}
+	entry, review, done := states[0].ID, states[1].ID, states[2].ID
+
+	graph := func(auto bool) map[string]any {
+		transitions := []map[string]any{{"from_state_id": entry, "to_state_id": review}}
+		if auto {
+			transitions = append(transitions, map[string]any{
+				"from_state_id": review, "to_state_id": done, "is_auto": true, "required_state_ids": []uuid.UUID{entry, review},
+			})
+		}
+		return map[string]any{
+			"states": []map[string]any{
+				{"state_id": entry, "is_entry": true},
+				{"state_id": review},
+				{"state_id": done},
+			},
+			"transitions": transitions,
+		}
+	}
+	env.admin.must(t, http.MethodPut, p.path("/workflow"), graph(false), http.StatusOK, nil)
+	env.admin.must(t, http.MethodPut, p.path("/workflow/enabled"), map[string]bool{"enabled": true}, http.StatusOK, nil)
+
+	tk := alice.createTask(t, p, map[string]any{"state_id": entry.String()})
+	alice.must(t, http.MethodPatch, p.path("/tasks/%d", tk.TaskNumber), map[string]any{"state_id": review.String()}, http.StatusOK, nil)
+	if got := alice.getTask(t, p, tk.TaskNumber); got.StateID != review {
+		t.Fatalf("task in %s before the auto edge exists, want %s", got.StateID, review)
+	}
+
+	env.admin.must(t, http.MethodPut, p.path("/workflow"), graph(true), http.StatusOK, nil)
+	if got := alice.getTask(t, p, tk.TaskNumber); got.StateID != done {
+		t.Fatalf("parked task in %s after saving the auto edge, want %s", got.StateID, done)
+	}
+}
