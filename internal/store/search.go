@@ -23,7 +23,8 @@ const (
 	searchTSConfig       = "'english'::regconfig"
 	snippetStart         = "\ue000"
 	snippetStop          = "\ue001"
-	headlineOptions      = "StartSel=" + snippetStart + ", StopSel=" + snippetStop + ", MaxWords=24, MinWords=10, ShortWord=2, MaxFragments=2, FragmentDelimiter=\" … \""
+	headlineDelimiter    = " … "
+	headlineOptions      = "StartSel=" + snippetStart + ", StopSel=" + snippetStop + ", MaxWords=24, MinWords=10, ShortWord=2, MaxFragments=2, FragmentDelimiter=\"" + headlineDelimiter + "\""
 	titleHeadlineOptions = "StartSel=" + snippetStart + ", StopSel=" + snippetStop + ", HighlightAll=true"
 	maxSearchQueryRunes  = 500
 )
@@ -206,7 +207,8 @@ func withSearchTx(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) er
 	}
 	defer tx.Rollback(ctx)
 	threshold := LoadSearchSettings(ctx, New(tx)).TypoThreshold
-	if _, err := tx.Exec(ctx, "SELECT set_config('pg_trgm.word_similarity_threshold', $1, true)", strconv.FormatFloat(threshold, 'f', 2, 64)); err != nil {
+	// word_similarity loads pg_trgm first: a local value set on its not-yet-loaded placeholder GUC can be lost on load.
+	if _, err := tx.Exec(ctx, "SELECT word_similarity('', ''), set_config('pg_trgm.word_similarity_threshold', $1, true)", strconv.FormatFloat(threshold, 'f', 2, 64)); err != nil {
 		return err
 	}
 	if err := fn(tx); err != nil {
@@ -248,6 +250,22 @@ func splitHeadline(s string) []SnippetPart {
 	return parts
 }
 
+var headlineMarks = strings.NewReplacer(snippetStart, "", snippetStop, "")
+
+// splitSnippet is splitHeadline for body text: ts_headline starts fragments at a word,
+// so an "@" right before one in source (a mention) is put back.
+func splitSnippet(headline, source string) []SnippetPart {
+	src := strings.Join(strings.Fields(source), " ")
+	frags := strings.Split(strings.Join(strings.Fields(headline), " "), headlineDelimiter)
+	for i, f := range frags {
+		plain := strings.TrimSpace(headlineMarks.Replace(f))
+		if j := strings.Index(src, plain); plain != "" && j > 0 && src[j-1] == '@' {
+			frags[i] = "@" + f
+		}
+	}
+	return splitHeadline(strings.Join(frags, headlineDelimiter))
+}
+
 // TaskMatch says why a task matched: source is key, title, description, comment or attachment.
 // Fuzzy is set when the title matched only by spelling similarity or substring, not a word.
 type TaskMatch struct {
@@ -266,17 +284,22 @@ const taskMatchSQL = `SELECT t.id, t.task_number, p.project_key, t.title,
        ($5 <> '' AND (t.title %> $5 OR t.title ILIKE '%' || $3 || '%' ESCAPE '\')) AS title_fuzzy,
        CASE WHEN to_tsvector(` + searchTSConfig + `, left(coalesce(t.title, ''), 2000)) @@ q.tq
             THEN ts_headline(` + searchTSConfig + `, t.title, q.tq, $6) END AS title_headline,
-       CASE WHEN to_tsvector(` + searchTSConfig + `, bureaucat_search_text(t.description)) @@ q.tq
-            THEN ts_headline(` + searchTSConfig + `, bureaucat_search_text(t.description), q.tq, $4) END AS desc_headline,
-       bc.id, bc.headline, bc.username, bc.first_name, bc.last_name,
+       bd.headline, bd.body,
+       bc.id, bc.headline, bc.body, bc.username, bc.first_name, bc.last_name,
        ba.filename
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 CROSS JOIN (SELECT websearch_to_tsquery(` + searchTSConfig + `, $2) AS tq) q
 LEFT JOIN LATERAL (
-    SELECT c.id, ts_headline(` + searchTSConfig + `, bureaucat_search_text(c.content), q.tq, $4) AS headline,
+    SELECT ts_headline(` + searchTSConfig + `, b.body, q.tq, $4) AS headline, b.body
+    FROM (SELECT bureaucat_search_text(t.description) AS body) b
+    WHERE to_tsvector(` + searchTSConfig + `, b.body) @@ q.tq
+) bd ON TRUE
+LEFT JOIN LATERAL (
+    SELECT c.id, ts_headline(` + searchTSConfig + `, b.body, q.tq, $4) AS headline, b.body,
            u.username, u.first_name, u.last_name
     FROM comments c JOIN users u ON u.id = c.created_by
+    CROSS JOIN LATERAL (SELECT bureaucat_search_text(c.content) AS body) b
     WHERE c.task_id = t.id AND c.deleted_at IS NULL AND c.search_vector @@ q.tq
     ORDER BY ts_rank_cd(c.search_vector, q.tq) DESC, c.created_at DESC
     LIMIT 1
@@ -312,14 +335,14 @@ func taskMatches(ctx context.Context, db DBTX, ids []uuid.UUID, text string) (ma
 			projectKey, title           string
 			anyFTS, titleFTS, titleFuzz bool
 			titleHL                     pgtype.Text
-			descHL                      pgtype.Text
+			descHL, descBody            pgtype.Text
 			commentID                   pgtype.UUID
-			commentHL                   pgtype.Text
+			commentHL, commentBody      pgtype.Text
 			username, first, last       pgtype.Text
 			filename                    pgtype.Text
 		)
-		if err := rows.Scan(&id, &num, &projectKey, &title, &anyFTS, &titleFTS, &titleFuzz, &titleHL, &descHL,
-			&commentID, &commentHL, &username, &first, &last, &filename); err != nil {
+		if err := rows.Scan(&id, &num, &projectKey, &title, &anyFTS, &titleFTS, &titleFuzz, &titleHL, &descHL, &descBody,
+			&commentID, &commentHL, &commentBody, &username, &first, &last, &filename); err != nil {
 			return nil, err
 		}
 		m := TaskMatch{Source: "title"}
@@ -333,7 +356,7 @@ func taskMatches(ctx context.Context, db DBTX, ids []uuid.UUID, text string) (ma
 			m.Title = highlightSimilarWords(title, positive)
 		case descHL.Valid:
 			m.Source = "description"
-			m.Snippet = splitHeadline(descHL.String)
+			m.Snippet = splitSnippet(descHL.String, descBody.String)
 		case commentID.Valid:
 			cid := uuid.UUID(commentID.Bytes)
 			author := strings.TrimSpace(first.String + " " + last.String)
@@ -343,7 +366,7 @@ func taskMatches(ctx context.Context, db DBTX, ids []uuid.UUID, text string) (ma
 			m.Source = "comment"
 			m.CommentID = &cid
 			m.CommentAuthor = &author
-			m.Snippet = splitHeadline(commentHL.String)
+			m.Snippet = splitSnippet(commentHL.String, commentBody.String)
 		case filename.Valid:
 			m.Source = "attachment"
 			m.Filename = &filename.String
@@ -596,7 +619,7 @@ func (r *SearchRunner) SearchPages(ctx context.Context, p SearchParams) ([]PageS
 	}
 	where += ops
 	order := " ORDER BY pg.updated_at DESC, pg.id"
-	snippet := "NULL::text"
+	snippet, body := "NULL::text", "NULL::text"
 	titleSnippet := "NULL::text"
 	var x textArgs
 	if text != "" {
@@ -608,12 +631,13 @@ func (r *SearchRunner) SearchPages(ctx context.Context, p SearchParams) ([]PageS
 	if text != "" {
 		tq := x.tsquery()
 		order = " ORDER BY ts_rank_cd(pg.search_vector, " + tq + ") * 4 + " + x.similarity("pg.title") + " DESC, pg.updated_at DESC, pg.id"
+		body = "bureaucat_search_text(pg.content)"
 		snippet = "CASE WHEN to_tsvector(" + searchTSConfig + ", bureaucat_search_text(pg.content)) @@ " + tq +
 			" THEN ts_headline(" + searchTSConfig + ", bureaucat_search_text(pg.content), " + tq + ", " + a.push(headlineOptions) + ") END"
 		titleSnippet = "CASE WHEN to_tsvector(" + searchTSConfig + ", left(coalesce(pg.title, ''), 2000)) @@ " + tq +
 			" THEN ts_headline(" + searchTSConfig + ", pg.title, " + tq + ", " + a.push(titleHeadlineOptions) + ") END"
 	}
-	listSQL := "SELECT pg.id, pg.page_number, pg.title, p.id, p.project_key, p.name, pg.updated_at, " + snippet + ", " + titleSnippet +
+	listSQL := "SELECT pg.id, pg.page_number, pg.title, p.id, p.project_key, p.name, pg.updated_at, " + snippet + ", " + body + ", " + titleSnippet +
 		pageSearchFrom + where + order + " LIMIT " + a.push(p.Limit) + " OFFSET " + a.push(p.Offset)
 
 	var total int64
@@ -630,13 +654,13 @@ func (r *SearchRunner) SearchPages(ctx context.Context, p SearchParams) ([]PageS
 			var h PageSearchHit
 			var num int32
 			var updated pgtype.Timestamptz
-			var hl, titleHL pgtype.Text
-			if err := rows.Scan(&h.ID, &num, &h.Title, &h.ProjectID, &h.ProjectKey, &h.ProjectName, &updated, &hl, &titleHL); err != nil {
+			var hl, hlBody, titleHL pgtype.Text
+			if err := rows.Scan(&h.ID, &num, &h.Title, &h.ProjectID, &h.ProjectKey, &h.ProjectName, &updated, &hl, &hlBody, &titleHL); err != nil {
 				return err
 			}
 			h.PageNumber, h.UpdatedAt = int(num), updated.Time
 			if hl.Valid {
-				h.Snippet = splitHeadline(hl.String)
+				h.Snippet = splitSnippet(hl.String, hlBody.String)
 			}
 			switch {
 			case titleHL.Valid:

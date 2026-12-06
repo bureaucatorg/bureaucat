@@ -89,6 +89,21 @@ func TestSplitHeadline(t *testing.T) {
 	}
 }
 
+func TestSplitSnippetRestoresMentionAt(t *testing.T) {
+	source := "@Ada Lovelace can you give bucket\n accesses for the yak nodes … ping @Bob later"
+	headline := "Ada Lovelace can you give bucket accesses for the " + snippetStart + "yak" + snippetStop + headlineDelimiter + "Bob later"
+	got := splitSnippet(headline, source)
+	want := []SnippetPart{{Text: "@Ada Lovelace can you give bucket accesses for the "}, {Text: "yak", Match: true}, {Text: " … @Bob later"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	got = splitSnippet(snippetStart+"yak"+snippetStop+" nodes", "the yak nodes")
+	want = []SnippetPart{{Text: "yak", Match: true}, {Text: " nodes"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("no mention: got %+v, want %+v", got, want)
+	}
+}
+
 func TestSearchTextFromTree(t *testing.T) {
 	tree := FilterTree{Children: []FilterNode{
 		{Predicate: &Predicate{Field: "priority", Op: "gte", Value: mustRaw(t, 3)}},
