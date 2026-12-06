@@ -2084,6 +2084,7 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 			log.Printf("tasks: failed to log move of task %s to %s: %v", m.row.ID, dest.ProjectKey, err)
 		}
 		h.applyWorkflowOnEnter(ctx, baseURL, dest.ID, dest.ProjectKey, m.row.ID, int(m.row.TaskNumber), m.row.Title, m.row.StateID, actorID)
+		h.applyWorkflowAutoAdvance(ctx, baseURL, dest.ID, dest.ProjectKey, m.row.ID, int(m.row.TaskNumber), m.row.Title, m.row.StateID, actorID)
 	}
 
 	return newNumber, nil

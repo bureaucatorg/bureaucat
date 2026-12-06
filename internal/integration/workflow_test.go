@@ -54,3 +54,31 @@ func TestSavingAutoTransitionAdvancesParkedTasks(t *testing.T) {
 		t.Fatalf("parked task in %s after saving the auto edge, want %s", got.StateID, done)
 	}
 }
+
+func TestMoveInFiresSatisfiedAutoTransition(t *testing.T) {
+	t.Parallel()
+	src, dst := newProject(t), newProject(t)
+
+	var states []struct {
+		ID uuid.UUID `json:"id"`
+	}
+	env.admin.must(t, http.MethodGet, dst.path("/states"), nil, http.StatusOK, &states)
+	if len(states) < 2 {
+		t.Fatalf("need 2 states, project has %d", len(states))
+	}
+	entry, next := states[0].ID, states[1].ID
+	env.admin.must(t, http.MethodPut, dst.path("/workflow"), map[string]any{
+		"states": []map[string]any{{"state_id": entry, "is_entry": true}, {"state_id": next}},
+		"transitions": []map[string]any{{
+			"from_state_id": entry, "to_state_id": next, "is_auto": true, "required_state_ids": []uuid.UUID{entry},
+		}},
+	}, http.StatusOK, nil)
+	env.admin.must(t, http.MethodPut, dst.path("/workflow/enabled"), map[string]bool{"enabled": true}, http.StatusOK, nil)
+
+	tk := env.admin.createTask(t, src, map[string]any{})
+	var moved task
+	env.admin.must(t, http.MethodPost, src.path("/tasks/%d/move", tk.TaskNumber), map[string]string{"target_project_key": dst.Key}, http.StatusOK, &moved)
+	if got := env.admin.getTask(t, dst, moved.TaskNumber); got.StateID != next {
+		t.Fatalf("moved-in task in %s, want auto-advanced to %s", got.StateID, next)
+	}
+}

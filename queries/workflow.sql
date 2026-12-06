@@ -87,7 +87,7 @@ ON CONFLICT DO NOTHING;
 SELECT COUNT(DISTINCT new_value->>'state_id')
 FROM activity_log
 WHERE task_id = sqlc.arg('task_id')
-  AND activity_type IN ('task_created', 'state_changed')
+  AND activity_type IN ('task_created', 'state_changed', 'task_moved')
   AND new_value->>'state_id' = ANY(sqlc.arg('state_ids')::text[]);
 
 -- name: ListWorkflowStateActions :many
