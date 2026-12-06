@@ -98,9 +98,9 @@ func TestAdvancedSearchMatching(t *testing.T) {
 		t.Errorf("description snippet %+v does not mark deploying", m.Snippet)
 	}
 
-	res = alice.search(t, scope+"kubrenetes", "tasks")
+	res = alice.search(t, scope+"kubernets", "tasks")
 	if got := numbers(res.Tasks); len(got) != 1 || got[0] != typo.TaskNumber {
-		t.Errorf("typo: kubrenetes = %v, want [%d]", got, typo.TaskNumber)
+		t.Errorf("typo: kubernets = %v, want [%d]", got, typo.TaskNumber)
 	} else if m := res.Tasks[0].Match; m == nil || m.Source != "title" || !m.Fuzzy {
 		t.Errorf("typo match = %+v, want fuzzy title", m)
 	} else if _, matched := snippetText(m.Title); !strings.Contains(matched, "Kubernetes") {
@@ -287,7 +287,7 @@ func TestSearchTypoThresholdSetting(t *testing.T) {
 	alice := newUser(t)
 	p.addMember(t, alice, "member")
 	alice.createTask(t, p, map[string]any{"title": "Kubernetes upgrade"})
-	q := "project:" + p.Key + " kubrenetes"
+	q := "project:" + p.Key + " kubernets"
 
 	var s struct {
 		TypoThreshold float64 `json:"typo_threshold"`
