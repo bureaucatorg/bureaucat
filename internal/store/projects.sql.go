@@ -1936,6 +1936,42 @@ func (q *Queries) ListProjectMembersMissingFromWorkspace(ctx context.Context, ar
 	return items, nil
 }
 
+const listProjectMentionable = `-- name: ListProjectMentionable :many
+SELECT u.id FROM users u
+WHERE u.id = ANY($1::uuid[])
+  AND u.deactivated_at IS NULL
+  AND (u.user_type = 'admin' OR EXISTS (
+    SELECT 1 FROM project_members pm
+    WHERE pm.project_id = $2 AND pm.user_id = u.id
+  ))
+`
+
+type ListProjectMentionableParams struct {
+	UserIds   []uuid.UUID `json:"user_ids"`
+	ProjectID uuid.UUID   `json:"project_id"`
+}
+
+// The given users who can open the project (members or global admins) and aren't deactivated.
+func (q *Queries) ListProjectMentionable(ctx context.Context, arg ListProjectMentionableParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listProjectMentionable, arg.UserIds, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectStates = `-- name: ListProjectStates :many
 SELECT id, project_id, state_type, name, color, position, is_default, created_at
 FROM project_states

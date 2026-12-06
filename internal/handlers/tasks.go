@@ -560,6 +560,8 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create task")
 	}
 
+	mentioned := followMentions(ctx, h.store, projectID, task.ID, userID, notifier.ParseMentions(task.Description.String))
+
 	// Log activity
 	h.activityService.LogActivity(ctx, activity.LogActivityParams{
 		TaskID:       task.ID,
@@ -571,6 +573,7 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 			"state_id":    task.StateID.String(),
 			"priority":    task.Priority,
 		},
+		Mentioned: mentioned,
 	})
 
 	// Add assignees
@@ -658,26 +661,8 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 				BaseURL:     baseURL,
 			})
 		}
-
-		// Notify mentions in description
-		if req.Description != nil {
-			mentionedIDs := notifier.ParseMentions(*req.Description)
-			for _, mentionedID := range mentionedIDs {
-				if mentionedID == userID {
-					continue
-				}
-				h.notificationService.Notify(ctx, notifier.Notification{
-					Event:       notifier.EventMentioned,
-					RecipientID: mentionedID,
-					ActorName:   actorName,
-					ProjectKey:  projectKey,
-					TaskNumber:  taskNum,
-					TaskTitle:   req.Title,
-					BaseURL:     baseURL,
-				})
-			}
-		}
 	}
+	notifyMentions(ctx, h.notificationService, h.store, mentioned, userID, projectKey, int(task.TaskNumber), task.Title, requestBaseURL(c))
 
 	// Get full task with state info
 	fullTask, err := h.store.GetTaskByID(ctx, task.ID)
@@ -943,7 +928,9 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 		})
 	}
 	oldDesc := textToStringPtr(oldTask.Description)
+	var mentioned []uuid.UUID
 	if req.Description != nil && (oldDesc == nil || *req.Description != *oldDesc) {
+		mentioned = followMentions(ctx, h.store, projectID, task.ID, userID, notifier.DiffMentions(oldTask.Description.String, *req.Description))
 		h.activityService.LogActivity(ctx, activity.LogActivityParams{
 			TaskID:       task.ID,
 			ActivityType: activity.TaskUpdated,
@@ -951,6 +938,7 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 			FieldName:    activity.StringPtr("description"),
 			OldValue:     oldDesc,
 			NewValue:     *req.Description,
+			Mentioned:    mentioned,
 		})
 	}
 	if stateID.Valid && stateID.Bytes != oldTask.StateID {
@@ -1010,36 +998,7 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 		}
 	}
 
-	// Send mention notifications for newly added mentions in description
-	if h.notificationService != nil && req.Description != nil {
-		oldDescStr := ""
-		if oldDesc != nil {
-			oldDescStr = *oldDesc
-		}
-		newMentions := notifier.DiffMentions(oldDescStr, *req.Description)
-		if len(newMentions) > 0 {
-			actorUser, _ := h.store.GetUserByID(ctx, userID)
-			actorName := actorUser.FirstName + " " + actorUser.LastName
-			if actorName == " " {
-				actorName = actorUser.Username
-			}
-			baseURL := requestBaseURL(c)
-			for _, mentionedID := range newMentions {
-				if mentionedID == userID {
-					continue
-				}
-				h.notificationService.Notify(ctx, notifier.Notification{
-					Event:       notifier.EventMentioned,
-					RecipientID: mentionedID,
-					ActorName:   actorName,
-					ProjectKey:  projectKey,
-					TaskNumber:  taskNum,
-					TaskTitle:   oldTask.Title,
-					BaseURL:     baseURL,
-				})
-			}
-		}
-	}
+	notifyMentions(ctx, h.notificationService, h.store, mentioned, userID, projectKey, taskNum, task.Title, requestBaseURL(c))
 
 	// Get updated task with state info
 	fullTask, err := h.store.GetTaskByID(ctx, task.ID)

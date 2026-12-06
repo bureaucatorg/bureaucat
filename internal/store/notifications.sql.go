@@ -27,7 +27,7 @@ WHERE n.emailed_at IS NULL
   AND t.deleted_at IS NULL
   AND p.id = t.project_id
   AND s.id = t.state_id
-RETURNING n.id, n.task_id, n.recipient_id, n.activity_type, n.comment_id, n.event_count, n.created_at, n.updated_at, n.via,
+RETURNING n.id, n.task_id, n.recipient_id, n.activity_type, n.comment_id, n.event_count, n.created_at, n.updated_at, n.via, n.mentioned,
           r.email AS recipient_email,
           a.first_name AS actor_first_name, a.last_name AS actor_last_name,
           t.task_number, t.title AS task_title,
@@ -45,6 +45,7 @@ type ClaimEmailNotificationsRow struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 	Via            string             `json:"via"`
+	Mentioned      bool               `json:"mentioned"`
 	RecipientEmail string             `json:"recipient_email"`
 	ActorFirstName string             `json:"actor_first_name"`
 	ActorLastName  string             `json:"actor_last_name"`
@@ -78,6 +79,7 @@ func (q *Queries) ClaimEmailNotifications(ctx context.Context, cutoff pgtype.Tim
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Via,
+			&i.Mentioned,
 			&i.RecipientEmail,
 			&i.ActorFirstName,
 			&i.ActorLastName,
@@ -101,16 +103,18 @@ func (q *Queries) ClaimEmailNotifications(ctx context.Context, cutoff pgtype.Tim
 const coalesceNotification = `-- name: CoalesceNotification :exec
 UPDATE notifications
 SET event_count   = event_count + 1,
-    activity_type = $1,
-    actor_id      = $2,
-    comment_id    = $3,
-    via           = $4,
+    activity_type = CASE WHEN mentioned AND NOT $1::boolean THEN activity_type ELSE $2 END,
+    actor_id      = CASE WHEN mentioned AND NOT $1::boolean THEN actor_id ELSE $3 END,
+    comment_id    = CASE WHEN mentioned AND NOT $1::boolean THEN comment_id ELSE $4 END,
+    via           = CASE WHEN mentioned AND NOT $1::boolean THEN via ELSE $5 END,
+    mentioned     = mentioned OR $1::boolean,
     read_at       = NULL,
     updated_at    = NOW()
-WHERE id = $5
+WHERE id = $6
 `
 
 type CoalesceNotificationParams struct {
+	Mentioned    bool        `json:"mentioned"`
 	ActivityType string      `json:"activity_type"`
 	ActorID      uuid.UUID   `json:"actor_id"`
 	CommentID    pgtype.UUID `json:"comment_id"`
@@ -120,8 +124,10 @@ type CoalesceNotificationParams struct {
 
 // Merge a new activity into an existing open notification: bump the count,
 // update the latest actor/type/comment, and re-surface as unread.
+// A mention stays the headline: later non-mention activity keeps its actor/type/comment.
 func (q *Queries) CoalesceNotification(ctx context.Context, arg CoalesceNotificationParams) error {
 	_, err := q.db.Exec(ctx, coalesceNotification,
+		arg.Mentioned,
 		arg.ActivityType,
 		arg.ActorID,
 		arg.CommentID,
@@ -163,9 +169,9 @@ func (q *Queries) CountUnreadNotifications(ctx context.Context, recipientID uuid
 }
 
 const createNotification = `-- name: CreateNotification :one
-INSERT INTO notifications (recipient_id, task_id, activity_type, actor_id, comment_id, via)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, recipient_id, task_id, activity_type, actor_id, event_count, read_at, created_at, updated_at
+INSERT INTO notifications (recipient_id, task_id, activity_type, actor_id, comment_id, via, mentioned)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, recipient_id, task_id, activity_type, actor_id, event_count, read_at, created_at, updated_at, mentioned
 `
 
 type CreateNotificationParams struct {
@@ -175,6 +181,7 @@ type CreateNotificationParams struct {
 	ActorID      uuid.UUID   `json:"actor_id"`
 	CommentID    pgtype.UUID `json:"comment_id"`
 	Via          string      `json:"via"`
+	Mentioned    bool        `json:"mentioned"`
 }
 
 type CreateNotificationRow struct {
@@ -187,6 +194,7 @@ type CreateNotificationRow struct {
 	ReadAt       pgtype.Timestamptz `json:"read_at"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	Mentioned    bool               `json:"mentioned"`
 }
 
 func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) (CreateNotificationRow, error) {
@@ -197,6 +205,7 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 		arg.ActorID,
 		arg.CommentID,
 		arg.Via,
+		arg.Mentioned,
 	)
 	var i CreateNotificationRow
 	err := row.Scan(
@@ -209,12 +218,13 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 		&i.ReadAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Mentioned,
 	)
 	return i, err
 }
 
 const getOpenNotification = `-- name: GetOpenNotification :one
-SELECT id, recipient_id, task_id, activity_type, actor_id, event_count, read_at, created_at, updated_at
+SELECT id, recipient_id, task_id, activity_type, actor_id, event_count, read_at, created_at, updated_at, mentioned
 FROM notifications
 WHERE recipient_id = $1
   AND task_id = $2
@@ -239,6 +249,7 @@ type GetOpenNotificationRow struct {
 	ReadAt       pgtype.Timestamptz `json:"read_at"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	Mentioned    bool               `json:"mentioned"`
 }
 
 // Most recent notification for a (recipient, task) pair still within the
@@ -257,6 +268,7 @@ func (q *Queries) GetOpenNotification(ctx context.Context, arg GetOpenNotificati
 		&i.ReadAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Mentioned,
 	)
 	return i, err
 }
@@ -337,7 +349,7 @@ func (q *Queries) ListEmailActivity(ctx context.Context, arg ListEmailActivityPa
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT n.id, n.task_id, n.activity_type, n.actor_id, n.comment_id, n.event_count, n.read_at, n.created_at, n.updated_at, n.via,
+SELECT n.id, n.task_id, n.activity_type, n.actor_id, n.comment_id, n.event_count, n.read_at, n.created_at, n.updated_at, n.via, n.mentioned,
        u.username, u.first_name, u.last_name, u.avatar_url,
        t.task_number, t.title AS task_title, p.project_key
 FROM notifications n
@@ -367,6 +379,7 @@ type ListNotificationsRow struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	Via          string             `json:"via"`
+	Mentioned    bool               `json:"mentioned"`
 	Username     string             `json:"username"`
 	FirstName    string             `json:"first_name"`
 	LastName     string             `json:"last_name"`
@@ -397,6 +410,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Via,
+			&i.Mentioned,
 			&i.Username,
 			&i.FirstName,
 			&i.LastName,

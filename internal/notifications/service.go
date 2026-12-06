@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,7 +40,7 @@ func NewService(s store.Querier, pool *pgxpool.Pool) *Service {
 // participant of the task except the actor. It is best-effort: failures are
 // logged and never propagated, so notification delivery can never break the
 // underlying request.
-func (s *Service) EnqueueForActivity(ctx context.Context, taskID uuid.UUID, activityType string, actorID uuid.UUID, commentID *uuid.UUID) {
+func (s *Service) EnqueueForActivity(ctx context.Context, taskID uuid.UUID, activityType string, actorID uuid.UUID, commentID *uuid.UUID, mentioned []uuid.UUID) {
 	participants, err := s.store.ListTaskParticipants(ctx, taskID)
 	if err != nil {
 		log.Printf("notifications: failed to list participants for task %s: %v", taskID, err)
@@ -57,14 +58,14 @@ func (s *Service) EnqueueForActivity(ctx context.Context, taskID uuid.UUID, acti
 		if recipientID == actorID {
 			continue
 		}
-		if err := s.upsertNotification(ctx, recipientID, taskID, activityType, actorID, commentRef, cutoff); err != nil {
+		if err := s.upsertNotification(ctx, recipientID, taskID, activityType, actorID, commentRef, cutoff, slices.Contains(mentioned, recipientID)); err != nil {
 			log.Printf("notifications: failed to notify user %s on task %s: %v", recipientID, taskID, err)
 		}
 	}
 }
 
 // upsertNotification coalesces into the recipient's open notification for the task, or creates one.
-func (s *Service) upsertNotification(ctx context.Context, recipientID, taskID uuid.UUID, activityType string, actorID uuid.UUID, commentRef pgtype.UUID, cutoff pgtype.Timestamptz) error {
+func (s *Service) upsertNotification(ctx context.Context, recipientID, taskID uuid.UUID, activityType string, actorID uuid.UUID, commentRef pgtype.UUID, cutoff pgtype.Timestamptz, mentioned bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -89,6 +90,7 @@ func (s *Service) upsertNotification(ctx context.Context, recipientID, taskID uu
 			ActorID:      actorID,
 			CommentID:    commentRef,
 			Via:          auth.ViaFromContext(ctx),
+			Mentioned:    mentioned,
 		})
 	case errors.Is(err, pgx.ErrNoRows):
 		_, err = q.CreateNotification(ctx, store.CreateNotificationParams{
@@ -98,6 +100,7 @@ func (s *Service) upsertNotification(ctx context.Context, recipientID, taskID uu
 			ActorID:      actorID,
 			CommentID:    commentRef,
 			Via:          auth.ViaFromContext(ctx),
+			Mentioned:    mentioned,
 		})
 	}
 	if err != nil {

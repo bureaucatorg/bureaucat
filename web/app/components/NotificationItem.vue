@@ -15,6 +15,7 @@ import {
   Link2,
   Link2Off,
   FolderInput,
+  AtSign,
 } from "lucide-vue-next";
 import type { ActivityType, NotificationEntry } from "~/types";
 import { ACTIVITY_TYPE_LABELS, activityActorName } from "~/types";
@@ -80,7 +81,7 @@ const link = computed(() => {
   >
     <div class="flex size-6 shrink-0 items-center justify-center rounded-full border bg-background">
       <component
-        :is="iconMap[activity.activity_type] || Circle"
+        :is="activity.mentioned ? AtSign : iconMap[activity.activity_type] || Circle"
         class="size-3 text-muted-foreground"
       />
     </div>
@@ -88,8 +89,9 @@ const link = computed(() => {
       <p class="text-xs" :class="!activity.is_read && 'font-medium'">
         <span class="font-medium text-foreground">{{ activityActorName(activity) }}</span>
         <span :class="activity.is_read ? 'text-muted-foreground' : 'text-foreground'">
-          {{ ' ' }}{{ ACTIVITY_TYPE_LABELS[activity.activity_type] || activity.activity_type }}
-          <template v-if="activity.field_name">
+          <template v-if="activity.mentioned">{{ ' ' }}mentioned you</template>
+          <template v-else>{{ ' ' }}{{ ACTIVITY_TYPE_LABELS[activity.activity_type] || activity.activity_type }}</template>
+          <template v-if="!activity.mentioned && activity.field_name">
             <span class="font-medium text-foreground">{{ activity.field_name }}</span>
           </template>
         </span>

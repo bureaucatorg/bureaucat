@@ -6,11 +6,12 @@ import (
 	"github.com/google/uuid"
 )
 
-// mentionPattern matches [@Display Name](/profile/<uuid>) markdown links
-// produced by the MentionTextarea component.
-var mentionPattern = regexp.MustCompile(`\[@[^\]]+\]\(/profile/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)`)
+// mentionPattern matches markdown mentions, [@Name](/profile/<uuid>), and the
+// HTML links the Tiptap editor saves, <a ... href="/profile/<uuid>">.
+var mentionPattern = regexp.MustCompile(`(?i)\[@[^\]]+\]\(/profile/(` + uuidRe + `)\)|<a\s[^>]*\bhref=["']/profile/(` + uuidRe + `)["']`)
 
-// ParseMentions extracts unique user IDs from markdown mention links in the given text.
+const uuidRe = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
+
 func ParseMentions(text string) []uuid.UUID {
 	matches := mentionPattern.FindAllStringSubmatch(text, -1)
 	if len(matches) == 0 {
@@ -20,7 +21,7 @@ func ParseMentions(text string) []uuid.UUID {
 	seen := make(map[uuid.UUID]struct{})
 	var result []uuid.UUID
 	for _, m := range matches {
-		id, err := uuid.Parse(m[1])
+		id, err := uuid.Parse(m[1] + m[2])
 		if err != nil {
 			continue
 		}

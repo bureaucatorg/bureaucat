@@ -429,6 +429,7 @@ type Notification struct {
 	CommentID    pgtype.UUID        `json:"comment_id"`
 	EmailedAt    pgtype.Timestamptz `json:"emailed_at"`
 	Via          string             `json:"via"`
+	Mentioned    bool               `json:"mentioned"`
 }
 
 type Page struct {

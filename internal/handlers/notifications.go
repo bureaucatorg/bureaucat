@@ -42,6 +42,7 @@ type NotificationResponse struct {
 	ProjectKey   string    `json:"project_key"`
 	TaskTitle    string    `json:"task_title"`
 	Via          string    `json:"via"`
+	Mentioned    bool      `json:"mentioned"`
 }
 
 // ListNotifications returns the current user's notifications, paginated.
@@ -116,6 +117,7 @@ func (h *NotificationHandler) ListNotifications(c *echo.Context) error {
 			ProjectKey:   n.ProjectKey,
 			TaskTitle:    n.TaskTitle,
 			Via:          n.Via,
+			Mentioned:    n.Mentioned,
 		}
 	}
 

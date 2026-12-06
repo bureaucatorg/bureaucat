@@ -56,6 +56,7 @@ type Querier interface {
 	ClaimEmailNotifications(ctx context.Context, cutoff pgtype.Timestamptz) ([]ClaimEmailNotificationsRow, error)
 	// Merge a new activity into an existing open notification: bump the count,
 	// update the latest actor/type/comment, and re-surface as unread.
+	// A mention stays the headline: later non-mention activity keeps its actor/type/comment.
 	CoalesceNotification(ctx context.Context, arg CoalesceNotificationParams) error
 	CommentsCreatedPerDay(ctx context.Context, arg CommentsCreatedPerDayParams) ([]CommentsCreatedPerDayRow, error)
 	// Only links where neither task is deleted, completed or cancelled.
@@ -273,6 +274,8 @@ type Querier interface {
 	// Project members who are NOT members of the given workspace. Used to preview
 	// who would lose visibility of the project when it moves to that workspace.
 	ListProjectMembersMissingFromWorkspace(ctx context.Context, arg ListProjectMembersMissingFromWorkspaceParams) ([]ListProjectMembersMissingFromWorkspaceRow, error)
+	// The given users who can open the project (members or global admins) and aren't deactivated.
+	ListProjectMentionable(ctx context.Context, arg ListProjectMentionableParams) ([]uuid.UUID, error)
 	ListProjectModules(ctx context.Context, arg ListProjectModulesParams) ([]ListProjectModulesRow, error)
 	// Optional case-insensitive search over the title and the page's visible text
 	// (HTML tags stripped from content so markup/attributes don't produce matches).

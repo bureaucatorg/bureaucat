@@ -88,6 +88,7 @@ export interface NotificationEntry extends UserActivityEntry {
   is_read: boolean;
   updated_at: string;
   comment_id?: string;
+  mentioned?: boolean;
 }
 
 export interface NotificationListResponse {

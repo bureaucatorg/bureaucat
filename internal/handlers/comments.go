@@ -202,6 +202,8 @@ func (h *CommentHandler) CreateComment(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create comment")
 	}
 
+	mentioned := followMentions(ctx, h.store, projectID, task.ID, userID, notifier.ParseMentions(req.Content))
+
 	// Log activity
 	h.activityService.LogActivity(ctx, activity.LogActivityParams{
 		TaskID:       task.ID,
@@ -211,35 +213,10 @@ func (h *CommentHandler) CreateComment(c *echo.Context) error {
 			"comment_id": comment.ID.String(),
 			"content":    comment.Content,
 		},
+		Mentioned: mentioned,
 	})
 
-	// Send mention notifications
-	if h.notificationService != nil {
-		mentionedIDs := notifier.ParseMentions(req.Content)
-		if len(mentionedIDs) > 0 {
-			actorUser, _ := h.store.GetUserByID(ctx, userID)
-			actorName := actorUser.FirstName + " " + actorUser.LastName
-			if actorName == " " {
-				actorName = actorUser.Username
-			}
-			projectKey := c.Request().Header.Get(auth.HeaderProjectKey)
-			baseURL := requestBaseURL(c)
-			for _, mentionedID := range mentionedIDs {
-				if mentionedID == userID {
-					continue
-				}
-				h.notificationService.Notify(ctx, notifier.Notification{
-					Event:       notifier.EventMentioned,
-					RecipientID: mentionedID,
-					ActorName:   actorName,
-					ProjectKey:  projectKey,
-					TaskNumber:  taskNum,
-					TaskTitle:   task.Title,
-					BaseURL:     baseURL,
-				})
-			}
-		}
-	}
+	notifyMentions(ctx, h.notificationService, h.store, mentioned, userID, c.Request().Header.Get(auth.HeaderProjectKey), taskNum, task.Title, requestBaseURL(c))
 
 	// Get full comment with user info
 	fullComment, err := h.store.GetCommentByID(ctx, comment.ID)
@@ -345,6 +322,8 @@ func (h *CommentHandler) UpdateComment(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update comment")
 	}
 
+	mentioned := followMentions(ctx, h.store, projectID, task.ID, userID, notifier.DiffMentions(oldComment.Content, comment.Content))
+
 	// Log activity
 	h.activityService.LogActivity(ctx, activity.LogActivityParams{
 		TaskID:       task.ID,
@@ -361,7 +340,10 @@ func (h *CommentHandler) UpdateComment(c *echo.Context) error {
 			"content":    comment.Content,
 			"version":    comment.Version,
 		},
+		Mentioned: mentioned,
 	})
+
+	notifyMentions(ctx, h.notificationService, h.store, mentioned, userID, c.Request().Header.Get(auth.HeaderProjectKey), taskNum, task.Title, requestBaseURL(c))
 
 	// Get updated comment with user info
 	fullComment, err := h.store.GetCommentByID(ctx, comment.ID)

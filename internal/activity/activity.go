@@ -47,7 +47,7 @@ const (
 // the activity relates to (nil for non-comment activity), used to deep-link the
 // notification to the highlighted comment.
 type Notifier interface {
-	EnqueueForActivity(ctx context.Context, taskID uuid.UUID, activityType string, actorID uuid.UUID, commentID *uuid.UUID)
+	EnqueueForActivity(ctx context.Context, taskID uuid.UUID, activityType string, actorID uuid.UUID, commentID *uuid.UUID, mentioned []uuid.UUID)
 }
 
 // Service handles tamper-proof activity logging
@@ -70,6 +70,8 @@ type LogActivityParams struct {
 	FieldName    *string
 	OldValue     interface{}
 	NewValue     interface{}
+	// Mentioned users get a "mentioned you" notification; not part of the checksum.
+	Mentioned    []uuid.UUID
 }
 
 // LogActivity creates a new activity log entry with checksum verification
@@ -140,7 +142,7 @@ func (s *Service) LogActivity(ctx context.Context, params LogActivityParams) err
 	// Blocker links are recorded in the feed only; they don't notify.
 	if s.notifier != nil && params.ActivityType != BlockerAdded && params.ActivityType != BlockerRemoved {
 		commentID := commentIDFromParams(params)
-		go s.notifier.EnqueueForActivity(auth.WithVia(context.Background(), via), params.TaskID, string(params.ActivityType), params.ActorID, commentID)
+		go s.notifier.EnqueueForActivity(auth.WithVia(context.Background(), via), params.TaskID, string(params.ActivityType), params.ActorID, commentID, params.Mentioned)
 	}
 
 	return nil

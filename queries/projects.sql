@@ -604,6 +604,16 @@ INSERT INTO task_followers (task_id, user_id)
 VALUES ($1, $2)
 ON CONFLICT (task_id, user_id) DO NOTHING;
 
+-- name: ListProjectMentionable :many
+-- The given users who can open the project (members or global admins) and aren't deactivated.
+SELECT u.id FROM users u
+WHERE u.id = ANY(sqlc.arg('user_ids')::uuid[])
+  AND u.deactivated_at IS NULL
+  AND (u.user_type = 'admin' OR EXISTS (
+    SELECT 1 FROM project_members pm
+    WHERE pm.project_id = sqlc.arg('project_id') AND pm.user_id = u.id
+  ));
+
 -- name: UnfollowTask :exec
 DELETE FROM task_followers
 WHERE task_id = $1 AND user_id = $2;

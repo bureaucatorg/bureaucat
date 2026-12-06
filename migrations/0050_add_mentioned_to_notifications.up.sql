@@ -1,0 +1,1 @@
+ALTER TABLE notifications ADD COLUMN mentioned BOOLEAN NOT NULL DEFAULT false;

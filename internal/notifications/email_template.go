@@ -408,17 +408,21 @@ func notificationEmail(cfg mailer.Settings, brand branding.Brand, row store.Clai
 		count = fmt.Sprintf("%d updates", n)
 	}
 
+	heading, note := "Activity", "You are receiving this because you are involved in "+taskKey+"."
+	if row.Mentioned {
+		heading, note = "You were mentioned", "You are receiving this because you were mentioned in "+taskKey+"."
+	}
 	data := emailData{
 		ProjectName:  row.ProjectName,
 		TaskKey:      taskKey,
 		TaskTitle:    row.TaskTitle,
 		State:        &emailPill{Name: row.StateName, Color: safeColor(row.StateColor.String)},
-		Heading:      "Activity",
+		Heading:      heading,
 		Count:        count,
 		Events:       events,
 		Link:         link,
 		LinkLabel:    "View task",
-		Note:         "You are receiving this because you are involved in " + taskKey + ".",
+		Note:         note,
 		SettingsLink: base + "/settings",
 	}
 	return buildEmail(cfg, brand, row.RecipientEmail, fmt.Sprintf("[%s] %s", taskKey, row.TaskTitle), data)
