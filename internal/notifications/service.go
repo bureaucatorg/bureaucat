@@ -24,16 +24,26 @@ import (
 // duration is merged into the recipient's existing notification.
 const DefaultWindow = 15 * time.Minute
 
+// DefaultEmailInterval is how often the email digest checks for closed windows.
+const DefaultEmailInterval = time.Minute
+
 // Service fans out task activity to per-user notification rows.
 type Service struct {
-	store  store.Querier
-	pool   *pgxpool.Pool
-	window time.Duration
+	store         store.Querier
+	pool          *pgxpool.Pool
+	window        time.Duration
+	emailInterval time.Duration
 }
 
-// NewService creates a notifications service with the default 15-minute window.
-func NewService(s store.Querier, pool *pgxpool.Pool) *Service {
-	return &Service{store: s, pool: pool, window: DefaultWindow}
+// NewService creates a notifications service. A zero window or emailInterval uses the default.
+func NewService(s store.Querier, pool *pgxpool.Pool, window, emailInterval time.Duration) *Service {
+	if window <= 0 {
+		window = DefaultWindow
+	}
+	if emailInterval <= 0 {
+		emailInterval = DefaultEmailInterval
+	}
+	return &Service{store: s, pool: pool, window: window, emailInterval: emailInterval}
 }
 
 // EnqueueForActivity creates (or coalesces into) a notification for every

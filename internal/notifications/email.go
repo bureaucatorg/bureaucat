@@ -12,15 +12,13 @@ import (
 	"bureaucat/internal/store"
 )
 
-const emailTick = time.Minute
-
 // activitySlack widens the notification's lifetime when matching activity rows,
 // since activity is logged slightly before its notification row is written.
 const activitySlack = 5 * time.Second
 
 // RunEmailDigest emails each notification once its coalescing window closes, until ctx is cancelled.
 func (s *Service) RunEmailDigest(ctx context.Context) {
-	t := time.NewTicker(emailTick)
+	t := time.NewTicker(s.emailInterval)
 	defer t.Stop()
 	for {
 		select {

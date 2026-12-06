@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
@@ -140,7 +142,15 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 
 		// Initialize per-user in-app notifications service, then wire it into the
 		// activity service so every logged activity fans out to participants.
-		srv.notificationsService = notifications.NewService(srv.store, srv.pool)
+		window, err := envDuration("NOTIFICATION_WINDOW")
+		if err != nil {
+			return nil, err
+		}
+		emailInterval, err := envDuration("NOTIFICATION_EMAIL_INTERVAL")
+		if err != nil {
+			return nil, err
+		}
+		srv.notificationsService = notifications.NewService(srv.store, srv.pool, window, emailInterval)
 		srv.notificationsHandler = handlers.NewNotificationHandler(srv.store)
 
 		workerCtx, stopWorkers := context.WithCancel(context.Background())
@@ -192,6 +202,19 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 	}
 
 	return srv, nil
+}
+
+// envDuration parses an optional duration env var such as "15m"; unset returns 0.
+func envDuration(key string) (time.Duration, error) {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s must be a positive duration such as 15m, got %q", key, v)
+	}
+	return d, nil
 }
 
 // Close closes any open resources
