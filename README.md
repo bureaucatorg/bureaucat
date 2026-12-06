@@ -183,6 +183,7 @@ Serves everything on port `1341`.
 | `FILES_BUCKET_NAME` | Yes | - | Bucket name (must already exist) |
 | `FILES_BUCKET_ACCESS_KEY_ID` | Yes | - | Bucket access key |
 | `FILES_BUCKET_SECRET_ACCESS_KEY` | Yes | - | Bucket secret key |
+| `S3_REGION` | No | `garage` | Region used to sign S3 requests (e.g. `us-east-1` for RustFS) |
 | `MAX_UPLOAD_SIZE` | No | `10485760` | Max upload size in bytes (10MB) |
 | `NOTIFICATION_WINDOW` | No | `15m` | Activity on a task within this window is batched into one notification and email |
 | `NOTIFICATION_EMAIL_INTERVAL` | No | `1m` | How often the email digest checks for closed windows |

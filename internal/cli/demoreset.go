@@ -118,6 +118,7 @@ func wipeDatabase(ctx context.Context, dbURL string) error {
 		BucketName:  os.Getenv("FILES_BUCKET_NAME"),
 		AccessKeyID: os.Getenv("FILES_BUCKET_ACCESS_KEY_ID"),
 		SecretKey:   os.Getenv("FILES_BUCKET_SECRET_ACCESS_KEY"),
+		Region:      os.Getenv("S3_REGION"),
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create upload service: %w", err)

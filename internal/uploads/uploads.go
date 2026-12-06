@@ -19,6 +19,9 @@ var (
 	ErrFileTooLarge = errors.New("file exceeds maximum size")
 )
 
+// DefaultRegion matches Garage's default s3_region; RustFS and AWS expect e.g. us-east-1.
+const DefaultRegion = "garage"
+
 // DefaultMaxFileSize is 10MB
 const DefaultMaxFileSize = 10 * 1024 * 1024
 
@@ -28,6 +31,7 @@ type Config struct {
 	BucketName  string
 	AccessKeyID string
 	SecretKey   string
+	Region      string
 	UseSSL      bool
 	MaxFileSize int64
 }
@@ -44,11 +48,14 @@ func NewService(cfg Config) (*Service, error) {
 	if cfg.MaxFileSize == 0 {
 		cfg.MaxFileSize = DefaultMaxFileSize
 	}
+	if cfg.Region == "" {
+		cfg.Region = DefaultRegion
+	}
 
 	// Build S3 client with static credentials and custom endpoint.
 	client := s3.New(s3.Options{
 		BaseEndpoint: aws.String(cfg.S3Endpoint),
-		Region:       "garage",
+		Region:       cfg.Region,
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.SecretKey, ""),
 		UsePathStyle: true,
 	})

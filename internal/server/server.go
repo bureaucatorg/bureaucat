@@ -132,6 +132,7 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 			BucketName:  os.Getenv("FILES_BUCKET_NAME"),
 			AccessKeyID: os.Getenv("FILES_BUCKET_ACCESS_KEY_ID"),
 			SecretKey:   os.Getenv("FILES_BUCKET_SECRET_ACCESS_KEY"),
+			Region:      os.Getenv("S3_REGION"),
 			MaxFileSize: maxUploadSize,
 		})
 		if err != nil {

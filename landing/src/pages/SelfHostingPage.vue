@@ -82,6 +82,7 @@ docker compose up -d`;
       <li><code>DATABASE_URL</code> (required): PostgreSQL connection string</li>
       <li><code>JWT_SECRET</code> (required): signing key, 32+ characters</li>
       <li><code>S3_ENDPOINT</code>, <code>FILES_BUCKET_NAME</code>, <code>FILES_BUCKET_ACCESS_KEY_ID</code>, <code>FILES_BUCKET_SECRET_ACCESS_KEY</code> (required): attachment storage</li>
+      <li><code>S3_REGION</code>: signing region, default <code>garage</code>; set e.g. <code>us-east-1</code> for RustFS</li>
       <li><code>MAX_UPLOAD_SIZE</code>: max attachment size in bytes, default 10 MB</li>
       <li><code>API_PORT</code> / <code>API_HOST</code>: listen address, default <code>0.0.0.0:1341</code></li>
       <li><code>ACCESS_TOKEN_EXPIRY_MINS</code> / <code>REFRESH_TOKEN_EXPIRY_DAYS</code>: session lifetimes, default 5 minutes and 7 days</li>
