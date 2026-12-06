@@ -8,9 +8,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/buildinfo"
-	"bereaucat/internal/demo"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/buildinfo"
+	"bureaucat/internal/demo"
 )
 
 // feedbackCORS opens the feedback endpoints to any origin so users on

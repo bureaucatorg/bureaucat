@@ -11,7 +11,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/buildinfo"
+	"bureaucat/internal/buildinfo"
 )
 
 const (

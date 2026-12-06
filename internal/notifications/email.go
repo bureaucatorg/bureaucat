@@ -7,9 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"bereaucat/internal/branding"
-	"bereaucat/internal/mailer"
-	"bereaucat/internal/store"
+	"bureaucat/internal/branding"
+	"bureaucat/internal/mailer"
+	"bureaucat/internal/store"
 )
 
 const emailTick = time.Minute

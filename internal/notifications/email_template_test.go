@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"bereaucat/internal/branding"
-	"bereaucat/internal/mailer"
+	"bureaucat/internal/branding"
+	"bureaucat/internal/mailer"
 )
 
 // Set EMAIL_PREVIEW=/path/to/file.html to dump the rendered digest for a visual check.

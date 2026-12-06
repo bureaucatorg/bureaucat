@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/store"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/store"
 )
 
 // ErrorResponse represents an API error response.

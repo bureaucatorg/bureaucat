@@ -11,8 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/store"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/store"
 )
 
 // SeedChecksum is the initial checksum used for the first activity entry

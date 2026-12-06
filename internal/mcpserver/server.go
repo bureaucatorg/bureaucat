@@ -8,10 +8,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"bereaucat/internal/assistant"
-	"bereaucat/internal/auth"
-	"bereaucat/internal/buildinfo"
-	"bereaucat/internal/store"
+	"bureaucat/internal/assistant"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/buildinfo"
+	"bureaucat/internal/store"
 )
 
 type userKey struct{}

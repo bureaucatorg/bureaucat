@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
-	"bereaucat/internal/server"
+	"bureaucat/internal/server"
 
 	"github.com/urfave/cli/v3"
 )

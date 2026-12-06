@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"time"
 
-	"bereaucat/internal/activity"
-	"bereaucat/internal/auth"
-	"bereaucat/internal/server"
-	"bereaucat/internal/store"
+	"bureaucat/internal/activity"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/server"
+	"bureaucat/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

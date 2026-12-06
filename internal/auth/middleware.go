@@ -7,7 +7,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/store"
+	"bureaucat/internal/store"
 )
 
 const (

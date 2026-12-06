@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/store"
+	"bureaucat/internal/store"
 )
 
 const newUserDefaultsKey = "new_user_defaults"

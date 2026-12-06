@@ -13,12 +13,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/branding"
-	"bereaucat/internal/mailer"
-	"bereaucat/internal/notifications"
-	"bereaucat/internal/notifier"
-	"bereaucat/internal/store"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/branding"
+	"bureaucat/internal/mailer"
+	"bureaucat/internal/notifications"
+	"bureaucat/internal/notifier"
+	"bureaucat/internal/store"
 )
 
 // SettingsHandler handles application settings endpoints.

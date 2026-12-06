@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/store"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/store"
 )
 
 // SearchHandler handles global search endpoints.

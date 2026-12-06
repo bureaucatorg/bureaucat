@@ -8,9 +8,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/mailer"
-	"bereaucat/internal/store"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/mailer"
+	"bureaucat/internal/store"
 )
 
 // NotificationHandler serves per-user in-app notifications.

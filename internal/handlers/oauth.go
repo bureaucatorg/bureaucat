@@ -21,8 +21,8 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/store"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/store"
 )
 
 // OAuthHandler handles SSO authentication flows.

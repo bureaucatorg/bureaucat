@@ -15,10 +15,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"bereaucat/internal/mailer"
-	"bereaucat/internal/auth"
-	"bereaucat/internal/branding"
-	"bereaucat/internal/store"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/branding"
+	"bureaucat/internal/mailer"
+	"bureaucat/internal/store"
 )
 
 // Mirrors ACTIVITY_TYPE_LABELS in web/app/types/activity.ts.

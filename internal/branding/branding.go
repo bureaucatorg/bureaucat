@@ -12,7 +12,7 @@ import (
 	_ "image/png"
 	"net/http"
 
-	"bereaucat/internal/store"
+	"bureaucat/internal/store"
 )
 
 const DefaultName = "Bureaucat"

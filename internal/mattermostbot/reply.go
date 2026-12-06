@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"bereaucat/internal/assistant"
-	"bereaucat/internal/store"
+	"bureaucat/internal/assistant"
+	"bureaucat/internal/store"
 )
 
 const maxPostRunes = 16000

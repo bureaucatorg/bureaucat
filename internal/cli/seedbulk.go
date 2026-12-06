@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"bereaucat/internal/activity"
-	"bereaucat/internal/auth"
+	"bureaucat/internal/activity"
+	"bureaucat/internal/auth"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

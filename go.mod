@@ -1,4 +1,4 @@
-module bereaucat
+module bureaucat
 
 go 1.26.0
 

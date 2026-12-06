@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"bereaucat/internal/store"
+	"bureaucat/internal/store"
 )
 
 // Service dispatches notifications to all enabled providers.

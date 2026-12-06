@@ -11,7 +11,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"bereaucat/internal/assistant"
+	"bureaucat/internal/assistant"
 )
 
 // APICommand exposes every assistant catalog tool as `bureaucat api <tool>`, so the CLI

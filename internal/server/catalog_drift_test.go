@@ -8,9 +8,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/assistant"
-	"bereaucat/internal/handlers"
-	"bereaucat/internal/store"
+	"bureaucat/internal/assistant"
+	"bureaucat/internal/handlers"
+	"bureaucat/internal/store"
 )
 
 // nonCatalogRoutes are /api/v1 routes deliberately absent from the assistant catalog.

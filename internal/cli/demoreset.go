@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"bereaucat/internal/demo"
-	"bereaucat/internal/uploads"
+	"bureaucat/internal/demo"
+	"bureaucat/internal/uploads"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"

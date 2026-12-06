@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"bereaucat/internal/assistant"
+	"bureaucat/internal/assistant"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

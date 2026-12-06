@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"bereaucat/internal/auth"
+	"bureaucat/internal/auth"
 )
 
 // ImportResult holds the counts of imported entities.

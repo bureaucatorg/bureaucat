@@ -11,8 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"bereaucat/internal/demo"
-	"bereaucat/internal/store"
+	"bureaucat/internal/demo"
+	"bureaucat/internal/store"
 )
 
 type ConversationView struct {

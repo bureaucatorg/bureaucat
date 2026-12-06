@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"bereaucat/internal/database"
+	"bureaucat/internal/database"
 
 	"github.com/urfave/cli/v3"
 )

@@ -8,9 +8,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/store"
-	"bereaucat/internal/uploads"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/store"
+	"bureaucat/internal/uploads"
 )
 
 var inlineMediaTypes = map[string]bool{

@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/store"
+	"bureaucat/internal/store"
 )
 
 // Anonymous POSTs are abuse-prone, so the public endpoint enforces a simple

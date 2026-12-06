@@ -14,17 +14,17 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 	_ "github.com/lib/pq"
 
-	_ "bereaucat/docs"
-	"bereaucat/internal/activity"
-	"bereaucat/internal/assistant"
-	"bereaucat/internal/auth"
-	"bereaucat/internal/handlers"
-	"bereaucat/internal/mattermostbot"
-	"bereaucat/internal/mcpserver"
-	"bereaucat/internal/notifications"
-	"bereaucat/internal/notifier"
-	"bereaucat/internal/store"
-	"bereaucat/internal/uploads"
+	_ "bureaucat/docs"
+	"bureaucat/internal/activity"
+	"bureaucat/internal/assistant"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/handlers"
+	"bureaucat/internal/mattermostbot"
+	"bureaucat/internal/mcpserver"
+	"bureaucat/internal/notifications"
+	"bureaucat/internal/notifier"
+	"bureaucat/internal/store"
+	"bureaucat/internal/uploads"
 )
 
 // AuthConfig holds authentication configuration

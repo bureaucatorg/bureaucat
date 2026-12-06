@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"bereaucat/internal/store"
+	"bureaucat/internal/store"
 )
 
 func TestPickEntryState(t *testing.T) {

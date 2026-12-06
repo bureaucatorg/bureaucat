@@ -9,9 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/store"
-	"bereaucat/internal/workflow"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/store"
+	"bureaucat/internal/workflow"
 )
 
 // WorkflowStateConfig is a state's node in the workflow graph.

@@ -10,9 +10,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/activity"
-	"bereaucat/internal/auth"
-	"bereaucat/internal/store"
+	"bureaucat/internal/activity"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/store"
 )
 
 const (

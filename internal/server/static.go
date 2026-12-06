@@ -12,8 +12,8 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/branding"
-	"bereaucat/internal/store"
+	"bureaucat/internal/branding"
+	"bureaucat/internal/store"
 )
 
 // setupStatic configures static file serving from embedded filesystem

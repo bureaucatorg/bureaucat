@@ -9,10 +9,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/activity"
-	"bereaucat/internal/auth"
-	"bereaucat/internal/notifier"
-	"bereaucat/internal/store"
+	"bureaucat/internal/activity"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/notifier"
+	"bureaucat/internal/store"
 )
 
 // CommentHandler handles comment and activity log endpoints.

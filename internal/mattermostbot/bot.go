@@ -17,8 +17,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"bereaucat/internal/assistant"
-	"bereaucat/internal/store"
+	"bureaucat/internal/assistant"
+	"bureaucat/internal/store"
 )
 
 const (

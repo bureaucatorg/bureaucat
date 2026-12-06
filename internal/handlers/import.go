@@ -7,8 +7,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/planeimport"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/planeimport"
 )
 
 // ImportHandler handles data import endpoints.

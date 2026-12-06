@@ -12,9 +12,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/assistant"
-	"bereaucat/internal/demo"
-	"bereaucat/internal/store"
+	"bureaucat/internal/assistant"
+	"bureaucat/internal/demo"
+	"bureaucat/internal/store"
 )
 
 // AssistantHandler is the web adapter for the LLM assistant.

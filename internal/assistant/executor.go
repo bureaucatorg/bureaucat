@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"bereaucat/internal/auth"
-	"bereaucat/internal/store"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/store"
 )
 
 const maxToolOutput = 16 * 1024

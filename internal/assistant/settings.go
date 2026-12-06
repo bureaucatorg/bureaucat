@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"bereaucat/internal/store"
+	"bureaucat/internal/store"
 )
 
 // SettingKey is the settings table key holding the assistant configuration.

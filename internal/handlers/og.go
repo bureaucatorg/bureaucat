@@ -5,9 +5,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/branding"
-	"bereaucat/internal/ogimage"
-	"bereaucat/internal/store"
+	"bureaucat/internal/branding"
+	"bureaucat/internal/ogimage"
+	"bureaucat/internal/store"
 )
 
 // OGHandler handles Open Graph image generation.

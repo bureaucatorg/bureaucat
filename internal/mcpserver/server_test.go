@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"bereaucat/internal/assistant"
+	"bureaucat/internal/assistant"
 )
 
 func TestAllowedTools(t *testing.T) {

@@ -16,11 +16,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
-	"bereaucat/internal/activity"
-	"bereaucat/internal/auth"
-	"bereaucat/internal/notifier"
-	"bereaucat/internal/store"
-	"bereaucat/internal/workflow"
+	"bureaucat/internal/activity"
+	"bureaucat/internal/auth"
+	"bureaucat/internal/notifier"
+	"bureaucat/internal/store"
+	"bureaucat/internal/workflow"
 )
 
 // NullableTime distinguishes between an absent JSON field, an explicit null

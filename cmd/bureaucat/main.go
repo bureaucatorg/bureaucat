@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"bereaucat/internal/buildinfo"
-	"bereaucat/internal/cli"
+	"bureaucat/internal/buildinfo"
+	"bureaucat/internal/cli"
 
 	ucli "github.com/urfave/cli/v3"
 )
