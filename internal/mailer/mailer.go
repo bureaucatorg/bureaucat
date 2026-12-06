@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -119,7 +121,10 @@ func Send(ctx context.Context, cfg Settings, msg Message) error {
 	defer cancel()
 
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	tlsCfg := &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}
+	tlsCfg, err := tlsConfig(cfg.Host)
+	if err != nil {
+		return err
+	}
 	dialer := &net.Dialer{}
 
 	var conn net.Conn
@@ -174,6 +179,28 @@ func Send(ctx context.Context, cfg Settings, msg Message) error {
 		return fmt.Errorf("close body: %w", err)
 	}
 	return c.Quit()
+}
+
+// tlsConfig trusts the system roots plus the optional PEM bundle at SMTP_CA_FILE.
+func tlsConfig(host string) (*tls.Config, error) {
+	cfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	path := strings.TrimSpace(os.Getenv("SMTP_CA_FILE"))
+	if path == "" {
+		return cfg, nil
+	}
+	pem, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read SMTP_CA_FILE: %w", err)
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, errors.New("SMTP_CA_FILE contains no PEM certificates")
+	}
+	cfg.RootCAs = pool
+	return cfg, nil
 }
 
 func buildMessage(cfg Settings, msg Message) ([]byte, error) {
