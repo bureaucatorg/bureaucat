@@ -25,7 +25,7 @@ type Tool struct {
 }
 
 // Param is a tool argument. Type is a JSON Schema type, "string[]"/"integer[]" for arrays,
-// or "string|null" for a nullable string.
+// or "string|null"/"integer|null" for a nullable value.
 type Param struct {
 	Name        string
 	Type        string
@@ -53,7 +53,7 @@ func body(name, typ, desc string) Param {
 
 const filterHelp = `Optional FilterTree object; all children are ANDed: {"children":[{"predicate":{"field":F,"op":OP,"value":V}}]}.
 Fields/ops: search contains(str, also matches KEY-12); title contains|not_contains|is|is_not(str), is_empty|is_set; description contains|not_contains, is_empty|is_set;
-state in|not_in(state uuids); state_type in|not_in(backlog|unstarted|started|completed|cancelled); priority in|not_in(int[]), gte|lte(int);
+state in|not_in(state uuids); state_type in|not_in(backlog|unstarted|started|completed|cancelled); priority in|not_in(int[]), gte|lte(int); estimate in(int[]), eq|gte|lte(int), is_empty|is_set;
 created_by in|not_in(uuids or "@me"), is_me|is_not_me; assignees has_any|has_none|has_all(uuids or "@me"), is_empty|is_set; labels has_any|has_none|has_all(label uuids), is_empty|is_set;
 start_date|due_date before|after(anchor), between({"from":a,"to":a}), is_empty|is_set; due_date overdue; created_at|updated_at before|after|between; comment_count eq|ne|gt|gte|lt|lte(int);
 attachments|comment_attachments is_set|is_empty (files on the task itself / on its comments).
@@ -71,11 +71,13 @@ var (
 	pSearch    = query("search", "string", "Case-insensitive title search")
 	pTaskUUIDs = body("task_ids", "string[]", "Task UUIDs (the id field of a task, not task numbers)").req()
 	pPriority  = body("priority", "integer", "0 none, 1 low, 2 medium, 3 high, 4 urgent")
+	pEstimate  = body("estimate", "integer", "Story-point estimate, 0-999; omit when unknown (not estimated)")
 	pColor     = body("color", "string", "Hex colour, e.g. #3B82F6")
 	pUpload    = body("upload_id", "string", "upload_id of a file the user attached in this chat").req()
 
 	pTemplateFields    = body("fields", "object[]", `Structured fields users must fill when creating a task. Each {"key": "lowercase_snake", "label": string, "type": "text"|"textarea"|"number"|"select", "description": help text, "required": bool, "options": [string] (select), "multiple": bool (select), "min": number, "max": number (number)}`)
 	pTemplatePriority  = body("default_priority", "integer", "Default priority applied when a task omits it: 0 none, 1 low, 2 medium, 3 high, 4 urgent")
+	pTemplateEstimate  = body("default_estimate", "integer", "Default estimate (0-999) applied when a task omits it")
 	pTemplateLabels    = body("default_labels", "string[]", "Label UUIDs applied when a task omits labels")
 	pTemplateAssignees = body("default_assignees", "string[]", "Member user UUIDs assigned when a task omits assignees")
 )
@@ -175,13 +177,13 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 		Params: []Param{pProject, pathStr("label_id", "Label UUID")}},
 
 	// Templates
-	{Name: "list_templates", Title: "List templates", Description: "Task templates of a project, with their structured fields (key, label, type, required, options, min/max) and default labels/assignees/priority.", Method: http.MethodGet, Path: pp + "/templates", Params: []Param{pProject}},
+	{Name: "list_templates", Title: "List templates", Description: "Task templates of a project, with their structured fields (key, label, type, required, options, min/max) and default labels/assignees/priority/estimate.", Method: http.MethodGet, Path: pp + "/templates", Params: []Param{pProject}},
 	{Name: "create_template", Title: "Create template", Description: "Create a task template (project admin).", Method: http.MethodPost, Path: pp + "/templates",
 		Params: []Param{pProject, body("name", "string", "Template name").req(), body("title", "string", "Default task title"), body("description", "string", "Guidance shown above the fields, or the pre-filled description when there are no fields"),
-			pTemplateFields, pTemplatePriority, pTemplateLabels, pTemplateAssignees}},
+			pTemplateFields, pTemplatePriority, pTemplateEstimate, pTemplateLabels, pTemplateAssignees}},
 	{Name: "update_template", Title: "Update template", Description: "Update a task template (project admin). fields replaces the whole list.", Method: http.MethodPatch, Path: pp + "/templates/{template_id}", Confirm: true,
 		Params: []Param{pProject, pathStr("template_id", "Template UUID"), body("name", "string", "Name"), body("title", "string", "Title"), body("description", "string", "Description"),
-			pTemplateFields, pTemplatePriority, pTemplateLabels, pTemplateAssignees}},
+			pTemplateFields, pTemplatePriority, pTemplateEstimate, pTemplateLabels, pTemplateAssignees}},
 	{Name: "delete_template", Title: "Delete template", Description: "Delete a task template (project admin).", Method: http.MethodDelete, Path: pp + "/templates/{template_id}", Confirm: true,
 		Params: []Param{pProject, pathStr("template_id", "Template UUID")}},
 
@@ -205,14 +207,14 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 			body("visibility", "string", "Default private").oneOf("private", "shared"),
 			body("filter_tree", "object", filterHelp),
 			body("group_by", "string", "Grouping").oneOf("state", "state_type", "priority", "assignee", "label", "due_bucket", "start_bucket", "created_bucket", "updated_bucket"),
-			body("sort_by", "string", "Sort field").oneOf("created_at", "updated_at", "priority", "due_date", "start_date", "title"),
+			body("sort_by", "string", "Sort field").oneOf("created_at", "updated_at", "priority", "estimate", "due_date", "start_date", "title"),
 			body("sort_dir", "string", "Sort direction").oneOf("asc", "desc"),
 			body("default_tab", "string", "Default tab").oneOf("tasks", "board")}},
 	{Name: "update_view", Title: "Update view", Description: "Update a saved view (owner, or project admin for shared views).", Method: http.MethodPatch, Path: pp + "/views/{slug}",
 		Params: []Param{pProject, pathStr("slug", "View slug"), body("name", "string", "Name"), body("description", "string", "Description"),
 			body("visibility", "string", "Owner only").oneOf("private", "shared"), body("filter_tree", "object", filterHelp),
 			body("group_by", "string", "Grouping").oneOf("state", "state_type", "priority", "assignee", "label", "due_bucket", "start_bucket", "created_bucket", "updated_bucket"),
-			body("sort_by", "string", "Sort field").oneOf("created_at", "updated_at", "priority", "due_date", "start_date", "title"),
+			body("sort_by", "string", "Sort field").oneOf("created_at", "updated_at", "priority", "estimate", "due_date", "start_date", "title"),
 			body("sort_dir", "string", "Sort direction").oneOf("asc", "desc"), body("default_tab", "string", "Default tab").oneOf("tasks", "board"),
 			body("position", "integer", "Sort position")}},
 	{Name: "delete_view", Title: "Delete view", Description: "Delete a saved view.", Method: http.MethodDelete, Path: pp + "/views/{slug}", Confirm: true,
@@ -279,7 +281,7 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 	// Tasks
 	{Name: "list_tasks", Title: "List tasks", Description: "List top-level tasks of a project (subtasks excluded) with optional filters.", Method: http.MethodGet, Path: pp + "/tasks",
 		Params: []Param{pProject, pPage, pPerPage,
-			query("sort_by", "string", "Sort field").oneOf("created_at", "updated_at", "priority", "due_date", "start_date", "title"),
+			query("sort_by", "string", "Sort field").oneOf("created_at", "updated_at", "priority", "estimate", "due_date", "start_date", "title"),
 			query("sort_dir", "string", "Sort direction").oneOf("asc", "desc"),
 			{Name: "filter", Type: "object", In: InQuery, Description: filterHelp},
 			query("view", "string", "Saved view slug to apply when no filter is given")}},
@@ -287,7 +289,7 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 	{Name: "create_task", Title: "Create task", Description: "Create a task, or a subtask when parent_task_number is set.", Method: http.MethodPost, Path: pp + "/tasks",
 		Params: []Param{pProject, body("title", "string", "Title").req(),
 			body("description", "string", "Markdown. Mention users as [@Display Name](/profile/<user-uuid>)"),
-			body("state_id", "string", "State UUID; default state if omitted"), pPriority,
+			body("state_id", "string", "State UUID; default state if omitted"), pPriority, pEstimate,
 			body("start_date", "string", "RFC3339, e.g. 2026-10-16T00:00:00Z"), body("due_date", "string", "RFC3339, not before start_date"),
 			body("assignees", "string[]", "Assignee user UUIDs"), body("labels", "string[]", "Label UUIDs"),
 			body("parent_task_number", "integer", "Parent task number (must be top-level) to create a subtask"),
@@ -296,6 +298,7 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 	{Name: "update_task", Title: "Update task", Description: "Update task fields. Assignees, labels, parent, cycle and modules have their own tools.", Method: http.MethodPatch, Path: ppt,
 		Params: []Param{pProject, pTask, body("title", "string", "Title"), body("description", "string", "Markdown (replaces existing)"),
 			body("state_id", "string", "State UUID; the project workflow may reject the transition"), pPriority,
+			body("estimate", "integer|null", "Story-point estimate 0-999, null to clear"),
 			body("start_date", "string|null", "RFC3339 to set, null to clear"), body("due_date", "string|null", "RFC3339 to set, null to clear")}},
 	{Name: "delete_task", Title: "Delete task", Description: "Delete a task and its subtasks (creator or project admin).", Method: http.MethodDelete, Path: ppt, Confirm: true, Params: []Param{pProject, pTask}},
 	{Name: "delete_tasks", Title: "Delete tasks", Description: "Bulk delete tasks by number (project admin).", Method: http.MethodPost, Path: pp + "/tasks/delete", Confirm: true,

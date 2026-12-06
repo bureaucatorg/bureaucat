@@ -2,7 +2,7 @@
 import { Circle, CircleDot, CheckCircle2, XCircle, Clock, MessageSquare, Building2 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { Task, ProjectState } from "~/types";
-import { PRIORITY_LABELS } from "~/types";
+import { PRIORITY_LABELS, formatEstimate } from "~/types";
 
 const props = withDefaults(
   defineProps<{
@@ -167,6 +167,17 @@ const involvedPeople = computed(() => {
         <span class="text-xs text-muted-foreground whitespace-nowrap">{{ priorityInfo.label }}</span>
       </div>
 
+      <!-- Col: Estimate -->
+      <div class="flex items-center justify-end">
+        <span
+          v-if="task.estimate != null"
+          class="rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+          :title="`Estimate: ${formatEstimate(task.estimate)}`"
+        >
+          {{ task.estimate }}
+        </span>
+      </div>
+
       <!-- Col 5: Stacked avatars -->
       <div class="flex items-center justify-end">
         <div
@@ -220,16 +231,16 @@ const involvedPeople = computed(() => {
 
 <style scoped>
 .task-row {
-  grid-template-columns: 6rem 1fr 10rem 7rem 6rem 3rem;
+  grid-template-columns: 6rem 1fr 10rem 7rem 2.5rem 6rem 3rem;
   column-gap: 0.375rem;
 }
 .task-row.selectable {
-  grid-template-columns: 1.5rem 6rem 1fr 10rem 7rem 6rem 3rem;
+  grid-template-columns: 1.5rem 6rem 1fr 10rem 7rem 2.5rem 6rem 3rem;
 }
 .task-row.has-workspace {
-  grid-template-columns: 8rem 6rem 1fr 10rem 7rem 6rem 3rem;
+  grid-template-columns: 8rem 6rem 1fr 10rem 7rem 2.5rem 6rem 3rem;
 }
 .task-row.has-workspace.selectable {
-  grid-template-columns: 1.5rem 8rem 6rem 1fr 10rem 7rem 6rem 3rem;
+  grid-template-columns: 1.5rem 8rem 6rem 1fr 10rem 7rem 2.5rem 6rem 3rem;
 }
 </style>

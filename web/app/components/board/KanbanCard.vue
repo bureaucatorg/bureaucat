@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Maximize2 } from "lucide-vue-next";
 import type { Task, ProjectState, ProjectMember, ProjectLabel } from "~/types";
-import { PRIORITY_LABELS } from "~/types";
+import { PRIORITY_LABELS, formatEstimate } from "~/types";
 
 const props = withDefaults(
   defineProps<{
@@ -80,12 +80,21 @@ function toggleDetail(open: boolean) {
           <Maximize2 class="size-3 shrink-0 opacity-50" />
           <span class="font-mono text-xs">{{ task.task_id }}</span>
         </NuxtLink>
-        <div
-          v-if="task.priority > 0"
-          class="size-2 rounded-full"
-          :style="{ backgroundColor: priorityInfo.color }"
-          :title="priorityInfo.label"
-        />
+        <div class="flex items-center gap-1.5">
+          <span
+            v-if="task.estimate != null"
+            class="rounded border bg-muted/50 px-1 font-mono text-[10px] leading-4 text-muted-foreground"
+            :title="`Estimate: ${formatEstimate(task.estimate)}`"
+          >
+            {{ task.estimate }}
+          </span>
+          <div
+            v-if="task.priority > 0"
+            class="size-2 rounded-full"
+            :style="{ backgroundColor: priorityInfo.color }"
+            :title="priorityInfo.label"
+          />
+        </div>
       </div>
 
       <!-- Title -->

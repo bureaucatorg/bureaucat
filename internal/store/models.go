@@ -553,6 +553,7 @@ type Task struct {
 	StartDate    pgtype.Timestamptz `json:"start_date"`
 	DueDate      pgtype.Timestamptz `json:"due_date"`
 	ParentTaskID pgtype.UUID        `json:"parent_task_id"`
+	Estimate     pgtype.Int4        `json:"estimate"`
 }
 
 type TaskAssignee struct {
@@ -595,6 +596,7 @@ type TaskTemplate struct {
 	DefaultPriority  pgtype.Int4        `json:"default_priority"`
 	DefaultLabels    []uuid.UUID        `json:"default_labels"`
 	DefaultAssignees []uuid.UUID        `json:"default_assignees"`
+	DefaultEstimate  pgtype.Int4        `json:"default_estimate"`
 }
 
 type Upload struct {

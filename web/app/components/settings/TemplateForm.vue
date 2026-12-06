@@ -9,6 +9,7 @@ import type {
   TemplateField,
 } from "~/types";
 import { mdToHtml } from "~/utils/markdown";
+import { ESTIMATE_MAX, parseEstimateInput } from "~/types";
 
 const props = defineProps<{
   template?: TaskTemplate;
@@ -94,9 +95,12 @@ const form = ref({
   description: mdToHtml(t?.description ?? ""),
   fields: (t?.fields ?? []).map(toEditable),
   priority: t?.default_priority != null ? String(t.default_priority) : NO_PRIORITY,
+  estimate: t?.default_estimate != null ? String(t.default_estimate) : "",
   labels: [...(t?.default_labels ?? [])],
   assignees: [...(t?.default_assignees ?? [])],
 });
+
+const defaultEstimate = computed(() => parseEstimateInput(form.value.estimate));
 
 const fieldsInvalid = computed(() =>
   form.value.fields.some(
@@ -114,7 +118,7 @@ const availableMembers = computed(() =>
 );
 
 function handleSubmit() {
-  if (!form.value.name.trim() || fieldsInvalid.value) return;
+  if (!form.value.name.trim() || fieldsInvalid.value || defaultEstimate.value === undefined) return;
   const labelIds = new Set(props.labels.map((l) => l.id));
   const memberIds = new Set(props.members.map((m) => m.user_id));
   emit("submit", {
@@ -123,6 +127,7 @@ function handleSubmit() {
     description: form.value.description,
     fields: fromEditable(form.value.fields),
     default_priority: form.value.priority === NO_PRIORITY ? null : Number(form.value.priority),
+    default_estimate: defaultEstimate.value ?? null,
     default_labels: form.value.labels.filter((id) => labelIds.has(id)),
     default_assignees: form.value.assignees.filter((id) => memberIds.has(id)),
   });
@@ -160,7 +165,7 @@ function handleSubmit() {
 
     <div class="space-y-3">
       <Label>Defaults</Label>
-      <div class="grid grid-cols-1 items-start gap-4 sm:grid-cols-3">
+      <div class="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         <div class="min-w-0 space-y-2">
           <p class="text-xs text-muted-foreground">Priority</p>
           <Select v-model="form.priority" :disabled="loading">
@@ -174,6 +179,20 @@ function handleSubmit() {
               </SelectItem>
             </SelectContent>
           </Select>
+        </div>
+        <div class="min-w-0 space-y-2">
+          <p class="text-xs text-muted-foreground">Estimate</p>
+          <Input
+            v-model="form.estimate"
+            inputmode="numeric"
+            placeholder="No default estimate"
+            class="tabular-nums"
+            :aria-invalid="defaultEstimate === undefined"
+            :disabled="loading"
+          />
+          <p v-if="defaultEstimate === undefined" class="text-xs text-destructive">
+            Whole number between 0 and {{ ESTIMATE_MAX }}
+          </p>
         </div>
         <div class="min-w-0 space-y-2">
           <p class="text-xs text-muted-foreground">Labels</p>
@@ -239,7 +258,11 @@ function handleSubmit() {
       <Button type="button" variant="outline" size="sm" :disabled="loading" @click="emit('cancel')">
         Cancel
       </Button>
-      <Button type="submit" size="sm" :disabled="loading || !form.name.trim() || fieldsInvalid">
+      <Button
+        type="submit"
+        size="sm"
+        :disabled="loading || !form.name.trim() || fieldsInvalid || defaultEstimate === undefined"
+      >
         <Loader2 v-if="loading" class="mr-1.5 size-4 animate-spin" />
         {{ submitLabel }}
       </Button>

@@ -251,6 +251,19 @@ async function handlePriorityChange(priority: number) {
   }
 }
 
+async function handleEstimateChange(estimate: number | null) {
+  updating.value = true;
+  const result = await updateTask(projectKey.value, taskNum.value, { estimate });
+  updating.value = false;
+
+  if (result.success) {
+    toast.success(estimate == null ? "Estimate cleared" : "Estimate updated");
+    await listActivity(projectKey.value, taskNum.value);
+  } else {
+    toast.error(result.error || "Failed to update estimate");
+  }
+}
+
 const startDateOpen = ref(false);
 const dueDateOpen = ref(false);
 const startDateDraft = ref<DateValue | undefined>();
@@ -902,6 +915,16 @@ onDataChanged(() => loadData(true));
                     :model-value="currentTask.priority ?? 0"
                     :disabled="!isMember || updating"
                     @update:model-value="handlePriorityChange"
+                  />
+                </div>
+
+                <!-- Estimate -->
+                <div class="flex items-center justify-between py-3">
+                  <p class="text-xs text-muted-foreground">Estimate</p>
+                  <TaskEstimateSelector
+                    :model-value="currentTask.estimate"
+                    :disabled="!isMember || updating"
+                    @update:model-value="handleEstimateChange"
                   />
                 </div>
 

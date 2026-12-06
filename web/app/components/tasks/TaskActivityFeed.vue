@@ -356,6 +356,13 @@ function parseActivityValue(value: unknown): Record<string, unknown> | null {
 function getActivityDetail(activity: ActivityLogEntry): string | null {
   const type = activity.activity_type;
 
+  if (type === "task_updated" && activity.field_name === "estimate") {
+    const n = Number(activity.new_value);
+    return activity.new_value == null || activity.new_value === "null" || Number.isNaN(n)
+      ? "estimate (cleared)"
+      : `estimate to ${n}`;
+  }
+
   if (type === "assignee_added") {
     const data = parseActivityValue(activity.new_value);
     if (data?.first_name && data?.last_name) {

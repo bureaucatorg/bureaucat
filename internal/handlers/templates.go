@@ -56,6 +56,7 @@ type TemplateResponse struct {
 	Description      string          `json:"description"`
 	Fields           []TemplateField `json:"fields"`
 	DefaultPriority  *int            `json:"default_priority"`
+	DefaultEstimate  *int            `json:"default_estimate"`
 	DefaultLabels    []uuid.UUID     `json:"default_labels"`
 	DefaultAssignees []uuid.UUID     `json:"default_assignees"`
 	CreatedBy        uuid.UUID       `json:"created_by"`
@@ -70,18 +71,20 @@ type CreateTemplateRequest struct {
 	Description      string          `json:"description"`
 	Fields           []TemplateField `json:"fields"`
 	DefaultPriority  *int            `json:"default_priority"`
+	DefaultEstimate  *int            `json:"default_estimate"`
 	DefaultLabels    []uuid.UUID     `json:"default_labels"`
 	DefaultAssignees []uuid.UUID     `json:"default_assignees"`
 }
 
 // UpdateTemplateRequest represents the request to update a template.
-// default_priority is only changed when the key is present; null clears it.
+// default_priority and default_estimate only change when the key is present; null clears them.
 type UpdateTemplateRequest struct {
 	Name             *string          `json:"name"`
 	Title            *string          `json:"title"`
 	Description      *string          `json:"description"`
 	Fields           *[]TemplateField `json:"fields"`
 	DefaultPriority  NullableInt      `json:"default_priority"`
+	DefaultEstimate  NullableInt      `json:"default_estimate"`
 	DefaultLabels    *[]uuid.UUID     `json:"default_labels"`
 	DefaultAssignees *[]uuid.UUID     `json:"default_assignees"`
 }
@@ -131,6 +134,7 @@ func toTemplateResponse(t store.TaskTemplate) TemplateResponse {
 		Description:      t.Description,
 		Fields:           fields,
 		DefaultPriority:  prio,
+		DefaultEstimate:  pgInt4ToIntPtr(t.DefaultEstimate),
 		DefaultLabels:    labels,
 		DefaultAssignees: assignees,
 		CreatedBy:        t.CreatedBy,
@@ -448,6 +452,9 @@ func applyTemplate(ctx context.Context, q store.Querier, projectID uuid.UUID, re
 	if req.Priority == nil && t.DefaultPriority != nil {
 		req.Priority = t.DefaultPriority
 	}
+	if req.Estimate == nil && t.DefaultEstimate != nil {
+		req.Estimate = t.DefaultEstimate
+	}
 	if req.Labels == nil {
 		for _, id := range t.DefaultLabels {
 			if l, err := q.GetProjectLabelByID(ctx, id); err == nil && l.ProjectID == projectID {
@@ -566,6 +573,9 @@ func (h *ProjectHandler) CreateTemplate(c *echo.Context) error {
 	if err := checkTemplateDefaults(ctx, h.store, projectID, req.DefaultPriority, req.DefaultLabels, req.DefaultAssignees); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
+	if err := validateEstimate(req.DefaultEstimate); err != nil {
+		return err
+	}
 	fieldsJSON, _ := json.Marshal(fields)
 
 	t, err := h.store.CreateTaskTemplate(ctx, store.CreateTaskTemplateParams{
@@ -576,6 +586,7 @@ func (h *ProjectHandler) CreateTemplate(c *echo.Context) error {
 		CreatedBy:        userID,
 		Fields:           fieldsJSON,
 		DefaultPriority:  priorityToInt4(req.DefaultPriority),
+		DefaultEstimate:  intToPgtypeInt4(req.DefaultEstimate),
 		DefaultLabels:    req.DefaultLabels,
 		DefaultAssignees: req.DefaultAssignees,
 	})
@@ -638,6 +649,9 @@ func (h *ProjectHandler) UpdateTemplate(c *echo.Context) error {
 	if err := checkTemplateDefaults(ctx, h.store, projectID, req.DefaultPriority.Value, labels, assignees); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
+	if err := validateEstimate(req.DefaultEstimate.Value); err != nil {
+		return err
+	}
 
 	t, err := h.store.UpdateTaskTemplate(ctx, store.UpdateTaskTemplateParams{
 		ID:                 existing.ID,
@@ -647,6 +661,8 @@ func (h *ProjectHandler) UpdateTemplate(c *echo.Context) error {
 		Fields:             fieldsJSON,
 		SetDefaultPriority: req.DefaultPriority.Set,
 		DefaultPriority:    priorityToInt4(req.DefaultPriority.Value),
+		SetDefaultEstimate: req.DefaultEstimate.Set,
+		DefaultEstimate:    intToPgtypeInt4(req.DefaultEstimate.Value),
 		DefaultLabels:      labels,
 		DefaultAssignees:   assignees,
 	})

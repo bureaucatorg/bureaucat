@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Loader2, Check, ChevronsUpDown, Search } from "lucide-vue-next";
 import { toast } from "vue-sonner";
+import { ESTIMATE_MAX, parseEstimateInput } from "~/types";
 import type {
   Project,
   ProjectState,
@@ -126,6 +127,7 @@ const form = ref({
   description: "",
   state_id: "",
   priority: 0,
+  estimate: "" as string | number,
   start_date: undefined as string | undefined,
   due_date: undefined as string | undefined,
   assignees: [] as string[],
@@ -192,6 +194,7 @@ function resetForm() {
     description: "",
     state_id: defaultState.value?.id || "",
     priority: 0,
+    estimate: "",
     start_date: undefined,
     due_date: undefined,
     assignees: [],
@@ -366,6 +369,11 @@ async function handleSubmit() {
     error.value = "This project requires a template";
     return;
   }
+  const estimate = parseEstimateInput(form.value.estimate);
+  if (estimate === undefined) {
+    error.value = `Estimate must be a whole number between 0 and ${ESTIMATE_MAX}`;
+    return;
+  }
   if (!validateTemplateFields()) {
     error.value = "Fill in the required template fields";
     return;
@@ -379,6 +387,7 @@ async function handleSubmit() {
     description: form.value.description || undefined,
     state_id: form.value.state_id || undefined,
     priority: form.value.priority,
+    estimate: estimate ?? undefined,
     start_date,
     due_date,
     assignees: form.value.assignees.length > 0 ? form.value.assignees : undefined,
@@ -803,7 +812,7 @@ function removeLabel(labelId: string) {
             />
           </div>
 
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-2 gap-4 sm:grid-cols-3">
             <div class="space-y-2">
               <Label for="state">State</Label>
               <Select v-model="form.state_id" :disabled="loading">
@@ -830,6 +839,18 @@ function removeLabel(labelId: string) {
                   </SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+
+            <div class="space-y-2">
+              <Label for="estimate">Estimate</Label>
+              <Input
+                id="estimate"
+                v-model="form.estimate"
+                inputmode="numeric"
+                placeholder="Not estimated"
+                class="tabular-nums"
+                :disabled="loading"
+              />
             </div>
           </div>
 

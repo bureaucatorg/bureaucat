@@ -178,6 +178,11 @@ async function handlePriorityChange(p: number) {
   await patchTask({ priority: p }, "Priority updated");
 }
 
+async function handleEstimateChange(estimate: number | null) {
+  if (estimate === (task.value?.estimate ?? null)) return;
+  await patchTask({ estimate }, estimate == null ? "Estimate cleared" : "Estimate updated");
+}
+
 // --- Dates ---
 const startDateOpen = ref(false);
 const dueDateOpen = ref(false);
@@ -599,6 +604,17 @@ onDataChanged(() => {
               :disabled="!isMember || updating"
               dense
               @update:model-value="handlePriorityChange"
+            />
+          </div>
+
+          <!-- Estimate -->
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs text-muted-foreground">Estimate</p>
+            <TaskEstimateSelector
+              :model-value="task.estimate"
+              :disabled="!isMember || updating"
+              dense
+              @update:model-value="handleEstimateChange"
             />
           </div>
 

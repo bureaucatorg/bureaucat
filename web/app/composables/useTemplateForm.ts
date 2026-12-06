@@ -12,6 +12,7 @@ interface TemplateTargetForm {
   title: string;
   description: string;
   priority: number;
+  estimate: string | number;
   labels: string[];
   assignees: string[];
 }
@@ -69,6 +70,7 @@ export function useTemplateForm(opts: {
     // Structured templates show their description as guidance, so the editor only holds extra details.
     form.description = tmpl.fields.length ? "" : mdToHtml(tmpl.description);
     if (tmpl.default_priority != null) form.priority = tmpl.default_priority;
+    if (tmpl.default_estimate != null) form.estimate = tmpl.default_estimate;
     const labelIds = new Set(opts.labels.value.map((l) => l.id));
     const memberIds = new Set(opts.members.value.map((m) => m.user_id));
     form.labels = tmpl.default_labels.filter((id) => labelIds.has(id));

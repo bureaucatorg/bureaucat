@@ -19,6 +19,7 @@ import {
   Clock,
   Paperclip,
   MessagesSquare,
+  Hash,
 } from "lucide-vue-next";
 import type { FilterField, FilterOp } from "~/types";
 
@@ -103,6 +104,18 @@ export const FILTER_CATALOG: FieldDef[] = [
       { op: "not_in", label: "is none of", valueKind: "int-array" },
       { op: "gte", label: "is at least", valueKind: "number" },
       { op: "lte", label: "is at most", valueKind: "number" },
+    ],
+  },
+  {
+    field: "estimate",
+    label: "Estimate",
+    icon: Hash,
+    ops: [
+      { op: "eq", label: "is", valueKind: "number" },
+      { op: "gte", label: "is at least", valueKind: "number" },
+      { op: "lte", label: "is at most", valueKind: "number" },
+      { op: "is_empty", label: "is not estimated", valueKind: "none" },
+      { op: "is_set", label: "is estimated", valueKind: "none" },
     ],
   },
   {

@@ -137,6 +137,7 @@ export interface TaskTemplate {
   description: string;
   fields: TemplateField[];
   default_priority: number | null;
+  default_estimate: number | null;
   default_labels: string[];
   default_assignees: string[];
   created_by: string;
@@ -150,6 +151,7 @@ export interface CreateTemplateRequest {
   description: string;
   fields: TemplateField[];
   default_priority: number | null;
+  default_estimate: number | null;
   default_labels: string[];
   default_assignees: string[];
 }

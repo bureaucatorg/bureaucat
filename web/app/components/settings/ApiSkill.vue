@@ -49,8 +49,8 @@ ${fence}
 | List projects | \`GET /projects\` |
 | List tasks | \`GET /projects/{KEY}/tasks?page=1&per_page=20\` |
 | Get a task | \`GET /projects/{KEY}/tasks/{N}\` |
-| Create a task | \`POST /projects/{KEY}/tasks\` \`{"title", "description", "state_id", "priority", "assignees": [uuid], "labels": [uuid]}\` |
-| Update a task | \`PATCH /projects/{KEY}/tasks/{N}\` \`{"title", "description", "state_id", "priority", "due_date"}\` |
+| Create a task | \`POST /projects/{KEY}/tasks\` \`{"title", "description", "state_id", "priority", "estimate", "assignees": [uuid], "labels": [uuid]}\` |
+| Update a task | \`PATCH /projects/{KEY}/tasks/{N}\` \`{"title", "description", "state_id", "priority", "estimate", "due_date"}\` |
 | States / labels / members | \`GET /projects/{KEY}/states\`, \`/labels\`, \`/members\` |
 | Assign a user | \`POST /projects/{KEY}/tasks/{N}/assignees\` \`{"user_id"}\` |
 | Comments | \`GET\` / \`POST /projects/{KEY}/tasks/{N}/comments\` \`{"content"}\` |

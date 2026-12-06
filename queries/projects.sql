@@ -278,9 +278,9 @@ ORDER BY name ASC;
 -- ==================== TASKS ====================
 
 -- name: CreateTask :one
-INSERT INTO tasks (project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.narg('parent_task_id'))
-RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at;
+INSERT INTO tasks (project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, estimate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.narg('parent_task_id'), sqlc.narg('estimate'))
+RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at, estimate;
 
 -- name: GetNextTaskNumber :one
 SELECT COALESCE(MAX(task_number), 0) + 1 AS next_number
@@ -288,7 +288,7 @@ FROM tasks
 WHERE project_id = $1;
 
 -- name: GetTaskByID :one
-SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.parent_task_id, t.created_at, t.updated_at, t.deleted_at,
+SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.parent_task_id, t.created_at, t.updated_at, t.deleted_at, t.estimate,
        p.project_key,
        ps.name as state_name, ps.state_type, ps.color as state_color,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
@@ -303,7 +303,7 @@ LEFT JOIN tasks pt ON t.parent_task_id = pt.id AND pt.deleted_at IS NULL
 WHERE t.id = $1 AND t.deleted_at IS NULL;
 
 -- name: GetTaskByProjectAndNumber :one
-SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.parent_task_id, t.created_at, t.updated_at, t.deleted_at,
+SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.parent_task_id, t.created_at, t.updated_at, t.deleted_at, t.estimate,
        p.project_key,
        ps.name as state_name, ps.state_type, ps.color as state_color,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
@@ -325,9 +325,10 @@ SET title = COALESCE(sqlc.narg('title'), title),
     priority = COALESCE(sqlc.narg('priority'), priority),
     start_date = CASE WHEN sqlc.arg('update_start_date')::bool THEN sqlc.narg('start_date') ELSE start_date END,
     due_date = CASE WHEN sqlc.arg('update_due_date')::bool THEN sqlc.narg('due_date') ELSE due_date END,
+    estimate = CASE WHEN sqlc.arg('update_estimate')::bool THEN sqlc.narg('estimate')::int ELSE estimate END,
     updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at;
+RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at, estimate;
 
 -- name: MoveTask :one
 -- Move a task to a different project, assigning a new project-local task number
@@ -338,7 +339,7 @@ SET project_id = sqlc.arg('project_id'),
     state_id = sqlc.arg('state_id'),
     updated_at = NOW()
 WHERE id = sqlc.arg('id') AND deleted_at IS NULL
-RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at;
+RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at, estimate;
 
 -- name: DeleteTaskCycleLinks :exec
 DELETE FROM cycle_tasks WHERE task_id = $1;
@@ -799,8 +800,8 @@ ORDER BY created_at ASC;
 -- ==================== TASK TEMPLATES ====================
 
 -- name: CreateTaskTemplate :one
-INSERT INTO task_templates (project_id, name, title, description, created_by, fields, default_priority, default_labels, default_assignees)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO task_templates (project_id, name, title, description, created_by, fields, default_priority, default_labels, default_assignees, default_estimate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.narg('default_estimate'))
 RETURNING *;
 
 -- name: GetTaskTemplateByID :one
@@ -816,6 +817,7 @@ SET name = COALESCE(sqlc.narg('name'), name),
     description = COALESCE(sqlc.narg('description'), description),
     fields = COALESCE(sqlc.narg('fields'), fields),
     default_priority = CASE WHEN sqlc.arg('set_default_priority')::boolean THEN sqlc.narg('default_priority')::int ELSE default_priority END,
+    default_estimate = CASE WHEN sqlc.arg('set_default_estimate')::boolean THEN sqlc.narg('default_estimate')::int ELSE default_estimate END,
     default_labels = COALESCE(sqlc.narg('default_labels')::uuid[], default_labels),
     default_assignees = COALESCE(sqlc.narg('default_assignees')::uuid[], default_assignees),
     updated_at = NOW()

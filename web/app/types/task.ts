@@ -10,6 +10,7 @@ export interface Task {
   state_type: string;
   state_color: string;
   priority: number;
+  estimate?: number | null;
   start_date?: string;
   due_date?: string;
   created_by: string;
@@ -145,6 +146,7 @@ export interface CreateTaskRequest {
   description?: string;
   state_id?: string;
   priority?: number;
+  estimate?: number | null;
   start_date?: string;
   due_date?: string;
   assignees?: string[];
@@ -162,6 +164,7 @@ export interface UpdateTaskRequest {
   state_id?: string;
   priority?: number;
   // Use `null` to clear; omit to leave unchanged.
+  estimate?: number | null;
   start_date?: string | null;
   due_date?: string | null;
 }
@@ -190,6 +193,7 @@ export type FilterField =
   | "state"
   | "state_type"
   | "priority"
+  | "estimate"
   | "assignees"
   | "created_by"
   | "labels"
@@ -275,6 +279,7 @@ export type SortKey =
   | "created_at"
   | "updated_at"
   | "priority"
+  | "estimate"
   | "due_date"
   | "start_date"
   | "title";
@@ -306,6 +311,22 @@ export const PRIORITY_LABELS: Record<number, { label: string; color: string }> =
   3: { label: "High", color: "#F97316" },
   4: { label: "Urgent", color: "#EF4444" },
 };
+
+export const ESTIMATE_MAX = 999;
+export const ESTIMATE_PRESETS = [0, 1, 2, 3, 5, 8, 13, 21] as const;
+
+export function formatEstimate(n: number): string {
+  return n === 1 ? "1 point" : `${n} points`;
+}
+
+// Parses an estimate input: null when blank, undefined when invalid.
+export function parseEstimateInput(v: string | number | null | undefined): number | null | undefined {
+  const raw = String(v ?? "").trim();
+  if (raw === "") return null;
+  if (!/^\d+$/.test(raw)) return undefined;
+  const n = Number(raw);
+  return n <= ESTIMATE_MAX ? n : undefined;
+}
 
 export const STATE_TYPE_COLORS: Record<string, string> = {
   backlog: "#6B7280",

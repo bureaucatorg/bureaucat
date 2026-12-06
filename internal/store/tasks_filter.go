@@ -67,6 +67,7 @@ var validSortKeys = map[string]string{
 	"created_at": "t.created_at",
 	"updated_at": "t.updated_at",
 	"priority":   "t.priority",
+	"estimate":   "t.estimate",
 	"due_date":   "t.due_date",
 	"start_date": "t.start_date",
 	"title":      "t.title",
@@ -175,6 +176,14 @@ var predicateHandlers = map[predicateKey]predicateHandler{
 	{"priority", "not_in"}: intIn("t.priority", true),
 	{"priority", "gte"}:    intCompare("t.priority", ">="),
 	{"priority", "lte"}:    intCompare("t.priority", "<="),
+
+	// ---- estimate (nullable, 0-999) ----
+	{"estimate", "in"}:       intIn("t.estimate", false),
+	{"estimate", "eq"}:       intCompare("t.estimate", "="),
+	{"estimate", "gte"}:      intCompare("t.estimate", ">="),
+	{"estimate", "lte"}:      intCompare("t.estimate", "<="),
+	{"estimate", "is_empty"}: nullCheck("t.estimate", true),
+	{"estimate", "is_set"}:   nullCheck("t.estimate", false),
 
 	// ---- created_by ----
 	{"created_by", "in"}:        uuidIn("t.created_by", false),
@@ -729,6 +738,7 @@ type FilteredTaskRow struct {
 	CreatedAt        pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
 	DeletedAt        pgtype.Timestamptz
+	Estimate         pgtype.Int4
 	ProjectKey       string
 	StateName        string
 	StateType        string
@@ -762,7 +772,7 @@ func NewFilterRunner(pool *pgxpool.Pool) *FilterRunner {
 	return &FilterRunner{pool: pool}
 }
 
-const filterSelectBase = `SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.created_at, t.updated_at, t.deleted_at,
+const filterSelectBase = `SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.created_at, t.updated_at, t.deleted_at, t.estimate,
        p.project_key,
        ps.name as state_name, ps.state_type, ps.color as state_color,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
@@ -805,7 +815,7 @@ func (r *FilterRunner) ListTasks(ctx context.Context, p FilterListParams) ([]Fil
 		sortDir = "DESC"
 	}
 	nullsClause := ""
-	if sortCol == "t.due_date" || sortCol == "t.start_date" {
+	if sortCol == "t.due_date" || sortCol == "t.start_date" || sortCol == "t.estimate" {
 		nullsClause = " NULLS LAST"
 	}
 
@@ -835,7 +845,7 @@ func (r *FilterRunner) ListTasks(ctx context.Context, p FilterListParams) ([]Fil
 		if err := rows.Scan(
 			&i.ID, &i.ProjectID, &i.TaskNumber, &i.Title, &i.Description,
 			&i.StateID, &i.Priority, &i.CreatedBy, &i.StartDate, &i.DueDate,
-			&i.CreatedAt, &i.UpdatedAt, &i.DeletedAt, &i.ProjectKey,
+			&i.CreatedAt, &i.UpdatedAt, &i.DeletedAt, &i.Estimate, &i.ProjectKey,
 			&i.StateName, &i.StateType, &i.StateColor,
 			&i.CreatorUsername, &i.CreatorFirstName, &i.CreatorLastName, &i.CreatorAvatarUrl,
 			&i.CommentCount,

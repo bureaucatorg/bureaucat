@@ -384,6 +384,11 @@ func describeFieldChange(field string, value any) (verb, target, quote string) {
 		if n, ok := value.(float64); ok {
 			return "set priority to", priorityLabels[int(n)], ""
 		}
+	case "estimate":
+		if n, ok := value.(float64); ok {
+			return "set the estimate to", fmt.Sprint(int(n)), ""
+		}
+		return "removed the estimate", "", ""
 	case "start_date", "due_date":
 		label := strings.ReplaceAll(field, "_", " ")
 		t, err := time.Parse(time.RFC3339, str(value))

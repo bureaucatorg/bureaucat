@@ -64,7 +64,7 @@ const countVisitedStates = `-- name: CountVisitedStates :one
 SELECT COUNT(DISTINCT new_value->>'state_id')
 FROM activity_log
 WHERE task_id = $1
-  AND activity_type IN ('task_created', 'state_changed')
+  AND activity_type IN ('task_created', 'state_changed', 'task_moved')
   AND new_value->>'state_id' = ANY($2::text[])
 `
 

@@ -209,6 +209,30 @@ func TestCompileOverdue(t *testing.T) {
 	}
 }
 
+func TestCompileEstimate(t *testing.T) {
+	cases := []struct {
+		op    string
+		value any
+		want  string
+	}{
+		{"eq", 5, "t.estimate = $2"},
+		{"gte", 3, "t.estimate >= $2"},
+		{"lte", 8, "t.estimate <= $2"},
+		{"is_empty", nil, "t.estimate IS NULL"},
+		{"is_set", nil, "t.estimate IS NOT NULL"},
+	}
+	for _, tc := range cases {
+		p := &Predicate{Field: "estimate", Op: tc.op}
+		if tc.value != nil {
+			p.Value = mustRaw(t, tc.value)
+		}
+		c := compileOrFail(t, FilterTree{Children: []FilterNode{{Predicate: p}}}, uuid.Nil)
+		if !strings.Contains(c.WhereSQL, tc.want) {
+			t.Errorf("%s: got %q, want it to contain %q", tc.op, c.WhereSQL, tc.want)
+		}
+	}
+}
+
 func TestCompileEmptyInSetReturnsFalse(t *testing.T) {
 	// Empty IN list → FALSE (match nothing). Users sending empty arrays get no rows.
 	tree := FilterTree{Children: []FilterNode{

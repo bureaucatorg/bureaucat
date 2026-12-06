@@ -76,6 +76,22 @@ func pgUUIDToUUIDPtr(u pgtype.UUID) *uuid.UUID {
 	return &id
 }
 
+const maxEstimate = 999
+
+func validateEstimate(v *int) error {
+	if v != nil && (*v < 0 || *v > maxEstimate) {
+		return echo.NewHTTPError(http.StatusBadRequest, "estimate must be between 0 and 999")
+	}
+	return nil
+}
+
+func intPtrEqual(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 func pgInt4ToIntPtr(i pgtype.Int4) *int {
 	if !i.Valid {
 		return nil
@@ -117,6 +133,7 @@ type TaskResponse struct {
 	StateType       string             `json:"state_type"`
 	StateColor      string             `json:"state_color"`
 	Priority        int                `json:"priority"`
+	Estimate        *int               `json:"estimate"`
 	StartDate        *time.Time         `json:"start_date,omitempty"`
 	DueDate          *time.Time         `json:"due_date,omitempty"`
 	CreatedBy        uuid.UUID          `json:"created_by"`
@@ -178,6 +195,7 @@ type CreateTaskRequest struct {
 	Description *string    `json:"description"`
 	StateID     *string    `json:"state_id"`
 	Priority    *int       `json:"priority"`
+	Estimate    *int       `json:"estimate"`
 	StartDate   *time.Time `json:"start_date"`
 	DueDate     *time.Time `json:"due_date"`
 	Assignees   []string   `json:"assignees"`
@@ -198,6 +216,7 @@ type UpdateTaskRequest struct {
 	Description *string      `json:"description"`
 	StateID     *string      `json:"state_id"`
 	Priority    *int         `json:"priority"`
+	Estimate    NullableInt  `json:"estimate"`
 	StartDate   NullableTime `json:"start_date"`
 	DueDate     NullableTime `json:"due_date"`
 }
@@ -222,7 +241,7 @@ type PaginatedTasksResponse struct {
 //	@Param			per_page	query		int		false	"Items per page"	default(20)
 //	@Param			f			query		string	false	"FilterTree as base64url(JSON)"
 //	@Param			view		query		string	false	"Saved view slug; used when f is omitted"
-//	@Param			sort_by		query		string	false	"One of: created_at, updated_at, priority, due_date, start_date, title"
+//	@Param			sort_by		query		string	false	"One of: created_at, updated_at, priority, estimate, due_date, start_date, title"
 //	@Param			sort_dir	query		string	false	"asc or desc"
 //	@Success		200			{object}	PaginatedTasksResponse
 //	@Failure		400			{object}	ErrorResponse
@@ -303,6 +322,7 @@ func (h *TaskHandler) ListTasks(c *echo.Context) error {
 			StateType:        t.StateType,
 			StateColor:       textToString(t.StateColor, "#6B7280"),
 			Priority:         int(t.Priority),
+			Estimate:         pgInt4ToIntPtr(t.Estimate),
 			StartDate:        timestamptzToTimePtr(t.StartDate),
 			DueDate:          timestamptzToTimePtr(t.DueDate),
 			CreatedBy:        t.CreatedBy,
@@ -504,6 +524,10 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 		priority = int32(*req.Priority)
 	}
 
+	if err := validateEstimate(req.Estimate); err != nil {
+		return err
+	}
+
 	if req.StartDate != nil && req.DueDate != nil && req.DueDate.Before(*req.StartDate) {
 		return echo.NewHTTPError(http.StatusBadRequest, "due date cannot be before start date")
 	}
@@ -555,6 +579,7 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 		StartDate:    timePtrToTimestamptz(req.StartDate),
 		DueDate:      timePtrToTimestamptz(req.DueDate),
 		ParentTaskID: parentTaskID,
+		Estimate:     intToPgtypeInt4(req.Estimate),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create task")
@@ -562,18 +587,21 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 
 	mentioned := followMentions(ctx, h.store, projectID, task.ID, userID, notifier.ParseMentions(task.Description.String))
 
-	// Log activity
+	createdValue := map[string]interface{}{
+		"title":       task.Title,
+		"description": textToStringPtr(task.Description),
+		"state_id":    task.StateID.String(),
+		"priority":    task.Priority,
+	}
+	if task.Estimate.Valid {
+		createdValue["estimate"] = task.Estimate.Int32
+	}
 	h.activityService.LogActivity(ctx, activity.LogActivityParams{
 		TaskID:       task.ID,
 		ActivityType: activity.TaskCreated,
 		ActorID:      userID,
-		NewValue: map[string]interface{}{
-			"title":       task.Title,
-			"description": textToStringPtr(task.Description),
-			"state_id":    task.StateID.String(),
-			"priority":    task.Priority,
-		},
-		Mentioned: mentioned,
+		NewValue:     createdValue,
+		Mentioned:    mentioned,
 	})
 
 	// Add assignees
@@ -686,6 +714,7 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 		StateType:       fullTask.StateType,
 		StateColor:      textToString(fullTask.StateColor, "#6B7280"),
 		Priority:        int(fullTask.Priority),
+		Estimate:        pgInt4ToIntPtr(fullTask.Estimate),
 		StartDate:       timestamptzToTimePtr(fullTask.StartDate),
 		DueDate:         timestamptzToTimePtr(fullTask.DueDate),
 		CreatedBy:        fullTask.CreatedBy,
@@ -759,6 +788,7 @@ func (h *TaskHandler) GetTask(c *echo.Context) error {
 		StateType:       task.StateType,
 		StateColor:      textToString(task.StateColor, "#6B7280"),
 		Priority:        int(task.Priority),
+		Estimate:        pgInt4ToIntPtr(task.Estimate),
 		StartDate:       timestamptzToTimePtr(task.StartDate),
 		DueDate:         timestamptzToTimePtr(task.DueDate),
 		CreatedBy:        task.CreatedBy,
@@ -900,6 +930,10 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "due date cannot be before start date")
 	}
 
+	if err := validateEstimate(req.Estimate.Value); err != nil {
+		return err
+	}
+
 	// Update task
 	task, err := h.store.UpdateTask(ctx, store.UpdateTaskParams{
 		ID:              oldTask.ID,
@@ -911,6 +945,8 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 		StartDate:       startDateArg,
 		UpdateDueDate:   req.DueDate.Set,
 		DueDate:         dueDateArg,
+		UpdateEstimate:  req.Estimate.Set,
+		Estimate:        intToPgtypeInt4(req.Estimate.Value),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update task")
@@ -971,6 +1007,19 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 			NewValue:     *req.Priority,
 		})
 	}
+	if req.Estimate.Set {
+		oldEstimate := pgInt4ToIntPtr(oldTask.Estimate)
+		if !intPtrEqual(oldEstimate, req.Estimate.Value) {
+			h.activityService.LogActivity(ctx, activity.LogActivityParams{
+				TaskID:       task.ID,
+				ActivityType: activity.TaskUpdated,
+				ActorID:      userID,
+				FieldName:    activity.StringPtr("estimate"),
+				OldValue:     oldEstimate,
+				NewValue:     req.Estimate.Value,
+			})
+		}
+	}
 	if req.StartDate.Set {
 		oldStart := timestamptzToTimePtr(oldTask.StartDate)
 		if !timePtrEqual(oldStart, req.StartDate.Value) {
@@ -1022,6 +1071,7 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 		StateType:       fullTask.StateType,
 		StateColor:      textToString(fullTask.StateColor, "#6B7280"),
 		Priority:        int(fullTask.Priority),
+		Estimate:        pgInt4ToIntPtr(fullTask.Estimate),
 		StartDate:       timestamptzToTimePtr(fullTask.StartDate),
 		DueDate:         timestamptzToTimePtr(fullTask.DueDate),
 		CreatedBy:        fullTask.CreatedBy,
@@ -2250,6 +2300,7 @@ func (h *TaskHandler) MoveTask(c *echo.Context) error {
 		StateType:        fullTask.StateType,
 		StateColor:       textToString(fullTask.StateColor, "#6B7280"),
 		Priority:         int(fullTask.Priority),
+		Estimate:         pgInt4ToIntPtr(fullTask.Estimate),
 		StartDate:        timestamptzToTimePtr(fullTask.StartDate),
 		DueDate:          timestamptzToTimePtr(fullTask.DueDate),
 		CreatedBy:        fullTask.CreatedBy,

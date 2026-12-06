@@ -16,6 +16,7 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "created_at", label: "Created date" },
   { key: "updated_at", label: "Last updated" },
   { key: "priority", label: "Priority" },
+  { key: "estimate", label: "Estimate" },
   { key: "due_date", label: "Due date" },
   { key: "start_date", label: "Start date" },
   { key: "title", label: "Title" },

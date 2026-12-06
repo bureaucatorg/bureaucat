@@ -122,6 +122,17 @@ func toolArgs(cmd *cli.Command, params []assistant.Param) (map[string]any, error
 			} else {
 				args[p.Name] = nil
 			}
+		case "integer|null":
+			v := strings.TrimSpace(cmd.String(name))
+			if v == "null" {
+				args[p.Name] = nil
+				break
+			}
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("--%s: %q is not an integer or null", name, v)
+			}
+			args[p.Name] = n
 		default:
 			args[p.Name] = cmd.String(name)
 		}

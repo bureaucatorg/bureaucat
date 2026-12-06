@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft, Loader2, Plus, X, Search } from "lucide-vue-next";
 import { toast } from "vue-sonner";
+import { ESTIMATE_MAX, parseEstimateInput } from "~/types";
 import type { ProjectState, ProjectLabel, ProjectMember, TaskTemplate } from "~/types";
 
 definePageMeta({
@@ -49,6 +50,7 @@ const form = ref({
   description: "",
   state_id: "",
   priority: 0,
+  estimate: "" as string | number,
   assignees: [] as string[],
   labels: [] as string[],
 });
@@ -143,6 +145,11 @@ async function handleSubmit() {
     error.value = "This project requires a template";
     return;
   }
+  const estimate = parseEstimateInput(form.value.estimate);
+  if (estimate === undefined) {
+    error.value = `Estimate must be a whole number between 0 and ${ESTIMATE_MAX}`;
+    return;
+  }
   if (!validateTemplateFields()) {
     error.value = "Fill in the required template fields";
     return;
@@ -155,6 +162,7 @@ async function handleSubmit() {
     description: form.value.description || undefined,
     state_id: form.value.state_id || undefined,
     priority: form.value.priority,
+    estimate: estimate ?? undefined,
     assignees: form.value.assignees.length > 0 ? form.value.assignees : undefined,
     labels: form.value.labels.length > 0 ? form.value.labels : undefined,
     ...templatePayload(),
@@ -374,8 +382,8 @@ onMounted(() => {
               />
             </div>
 
-            <!-- State & Priority -->
-            <div class="grid grid-cols-2 gap-4">
+            <!-- State, Priority & Estimate -->
+            <div class="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <div class="space-y-2">
                 <Label for="state">State</Label>
                 <Select v-model="form.state_id" :disabled="loading">
@@ -402,6 +410,18 @@ onMounted(() => {
                     </SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div class="space-y-2">
+                <Label for="estimate">Estimate</Label>
+                <Input
+                  id="estimate"
+                  v-model="form.estimate"
+                  inputmode="numeric"
+                  placeholder="Not estimated"
+                  class="tabular-nums"
+                  :disabled="loading"
+                />
               </div>
             </div>
 

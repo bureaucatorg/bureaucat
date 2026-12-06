@@ -575,9 +575,9 @@ func (q *Queries) CreateProjectState(ctx context.Context, arg CreateProjectState
 
 const createTask = `-- name: CreateTask :one
 
-INSERT INTO tasks (project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at
+INSERT INTO tasks (project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, estimate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at, estimate
 `
 
 type CreateTaskParams struct {
@@ -591,6 +591,7 @@ type CreateTaskParams struct {
 	StartDate    pgtype.Timestamptz `json:"start_date"`
 	DueDate      pgtype.Timestamptz `json:"due_date"`
 	ParentTaskID pgtype.UUID        `json:"parent_task_id"`
+	Estimate     pgtype.Int4        `json:"estimate"`
 }
 
 type CreateTaskRow struct {
@@ -608,6 +609,7 @@ type CreateTaskRow struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	Estimate     pgtype.Int4        `json:"estimate"`
 }
 
 // ==================== TASKS ====================
@@ -623,6 +625,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (CreateT
 		arg.StartDate,
 		arg.DueDate,
 		arg.ParentTaskID,
+		arg.Estimate,
 	)
 	var i CreateTaskRow
 	err := row.Scan(
@@ -640,15 +643,16 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (CreateT
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Estimate,
 	)
 	return i, err
 }
 
 const createTaskTemplate = `-- name: CreateTaskTemplate :one
 
-INSERT INTO task_templates (project_id, name, title, description, created_by, fields, default_priority, default_labels, default_assignees)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, project_id, name, title, description, created_by, created_at, updated_at, fields, default_priority, default_labels, default_assignees
+INSERT INTO task_templates (project_id, name, title, description, created_by, fields, default_priority, default_labels, default_assignees, default_estimate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, project_id, name, title, description, created_by, created_at, updated_at, fields, default_priority, default_labels, default_assignees, default_estimate
 `
 
 type CreateTaskTemplateParams struct {
@@ -661,6 +665,7 @@ type CreateTaskTemplateParams struct {
 	DefaultPriority  pgtype.Int4 `json:"default_priority"`
 	DefaultLabels    []uuid.UUID `json:"default_labels"`
 	DefaultAssignees []uuid.UUID `json:"default_assignees"`
+	DefaultEstimate  pgtype.Int4 `json:"default_estimate"`
 }
 
 // ==================== TASK TEMPLATES ====================
@@ -675,6 +680,7 @@ func (q *Queries) CreateTaskTemplate(ctx context.Context, arg CreateTaskTemplate
 		arg.DefaultPriority,
 		arg.DefaultLabels,
 		arg.DefaultAssignees,
+		arg.DefaultEstimate,
 	)
 	var i TaskTemplate
 	err := row.Scan(
@@ -690,6 +696,7 @@ func (q *Queries) CreateTaskTemplate(ctx context.Context, arg CreateTaskTemplate
 		&i.DefaultPriority,
 		&i.DefaultLabels,
 		&i.DefaultAssignees,
+		&i.DefaultEstimate,
 	)
 	return i, err
 }
@@ -1155,7 +1162,7 @@ func (q *Queries) GetTaskAttachEligibility(ctx context.Context, id uuid.UUID) (G
 }
 
 const getTaskByID = `-- name: GetTaskByID :one
-SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.parent_task_id, t.created_at, t.updated_at, t.deleted_at,
+SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.parent_task_id, t.created_at, t.updated_at, t.deleted_at, t.estimate,
        p.project_key,
        ps.name as state_name, ps.state_type, ps.color as state_color,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
@@ -1185,6 +1192,7 @@ type GetTaskByIDRow struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
+	Estimate         pgtype.Int4        `json:"estimate"`
 	ProjectKey       string             `json:"project_key"`
 	StateName        string             `json:"state_name"`
 	StateType        string             `json:"state_type"`
@@ -1217,6 +1225,7 @@ func (q *Queries) GetTaskByID(ctx context.Context, id uuid.UUID) (GetTaskByIDRow
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Estimate,
 		&i.ProjectKey,
 		&i.StateName,
 		&i.StateType,
@@ -1234,7 +1243,7 @@ func (q *Queries) GetTaskByID(ctx context.Context, id uuid.UUID) (GetTaskByIDRow
 }
 
 const getTaskByProjectAndNumber = `-- name: GetTaskByProjectAndNumber :one
-SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.parent_task_id, t.created_at, t.updated_at, t.deleted_at,
+SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.parent_task_id, t.created_at, t.updated_at, t.deleted_at, t.estimate,
        p.project_key,
        ps.name as state_name, ps.state_type, ps.color as state_color,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
@@ -1269,6 +1278,7 @@ type GetTaskByProjectAndNumberRow struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
+	Estimate         pgtype.Int4        `json:"estimate"`
 	ProjectKey       string             `json:"project_key"`
 	StateName        string             `json:"state_name"`
 	StateType        string             `json:"state_type"`
@@ -1301,6 +1311,7 @@ func (q *Queries) GetTaskByProjectAndNumber(ctx context.Context, arg GetTaskByPr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Estimate,
 		&i.ProjectKey,
 		&i.StateName,
 		&i.StateType,
@@ -1318,7 +1329,7 @@ func (q *Queries) GetTaskByProjectAndNumber(ctx context.Context, arg GetTaskByPr
 }
 
 const getTaskTemplateByID = `-- name: GetTaskTemplateByID :one
-SELECT id, project_id, name, title, description, created_by, created_at, updated_at, fields, default_priority, default_labels, default_assignees FROM task_templates WHERE id = $1
+SELECT id, project_id, name, title, description, created_by, created_at, updated_at, fields, default_priority, default_labels, default_assignees, default_estimate FROM task_templates WHERE id = $1
 `
 
 func (q *Queries) GetTaskTemplateByID(ctx context.Context, id uuid.UUID) (TaskTemplate, error) {
@@ -1337,6 +1348,7 @@ func (q *Queries) GetTaskTemplateByID(ctx context.Context, id uuid.UUID) (TaskTe
 		&i.DefaultPriority,
 		&i.DefaultLabels,
 		&i.DefaultAssignees,
+		&i.DefaultEstimate,
 	)
 	return i, err
 }
@@ -2730,7 +2742,7 @@ func (q *Queries) ListTaskParticipants(ctx context.Context, taskID uuid.UUID) ([
 }
 
 const listTaskTemplates = `-- name: ListTaskTemplates :many
-SELECT id, project_id, name, title, description, created_by, created_at, updated_at, fields, default_priority, default_labels, default_assignees FROM task_templates WHERE project_id = $1 ORDER BY name ASC
+SELECT id, project_id, name, title, description, created_by, created_at, updated_at, fields, default_priority, default_labels, default_assignees, default_estimate FROM task_templates WHERE project_id = $1 ORDER BY name ASC
 `
 
 func (q *Queries) ListTaskTemplates(ctx context.Context, projectID uuid.UUID) ([]TaskTemplate, error) {
@@ -2755,6 +2767,7 @@ func (q *Queries) ListTaskTemplates(ctx context.Context, projectID uuid.UUID) ([
 			&i.DefaultPriority,
 			&i.DefaultLabels,
 			&i.DefaultAssignees,
+			&i.DefaultEstimate,
 		); err != nil {
 			return nil, err
 		}
@@ -3174,7 +3187,7 @@ SET project_id = $1,
     state_id = $3,
     updated_at = NOW()
 WHERE id = $4 AND deleted_at IS NULL
-RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at
+RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at, estimate
 `
 
 type MoveTaskParams struct {
@@ -3199,6 +3212,7 @@ type MoveTaskRow struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	Estimate     pgtype.Int4        `json:"estimate"`
 }
 
 // Move a task to a different project, assigning a new project-local task number
@@ -3226,6 +3240,7 @@ func (q *Queries) MoveTask(ctx context.Context, arg MoveTaskParams) (MoveTaskRow
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Estimate,
 	)
 	return i, err
 }
@@ -3933,9 +3948,10 @@ SET title = COALESCE($2, title),
     priority = COALESCE($5, priority),
     start_date = CASE WHEN $6::bool THEN $7 ELSE start_date END,
     due_date = CASE WHEN $8::bool THEN $9 ELSE due_date END,
+    estimate = CASE WHEN $10::bool THEN $11::int ELSE estimate END,
     updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at
+RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at, estimate
 `
 
 type UpdateTaskParams struct {
@@ -3948,6 +3964,8 @@ type UpdateTaskParams struct {
 	StartDate       pgtype.Timestamptz `json:"start_date"`
 	UpdateDueDate   bool               `json:"update_due_date"`
 	DueDate         pgtype.Timestamptz `json:"due_date"`
+	UpdateEstimate  bool               `json:"update_estimate"`
+	Estimate        pgtype.Int4        `json:"estimate"`
 }
 
 type UpdateTaskRow struct {
@@ -3965,6 +3983,7 @@ type UpdateTaskRow struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	Estimate     pgtype.Int4        `json:"estimate"`
 }
 
 func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (UpdateTaskRow, error) {
@@ -3978,6 +3997,8 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (UpdateT
 		arg.StartDate,
 		arg.UpdateDueDate,
 		arg.DueDate,
+		arg.UpdateEstimate,
+		arg.Estimate,
 	)
 	var i UpdateTaskRow
 	err := row.Scan(
@@ -3995,6 +4016,7 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (UpdateT
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Estimate,
 	)
 	return i, err
 }
@@ -4006,11 +4028,12 @@ SET name = COALESCE($2, name),
     description = COALESCE($4, description),
     fields = COALESCE($5, fields),
     default_priority = CASE WHEN $6::boolean THEN $7::int ELSE default_priority END,
-    default_labels = COALESCE($8::uuid[], default_labels),
-    default_assignees = COALESCE($9::uuid[], default_assignees),
+    default_estimate = CASE WHEN $8::boolean THEN $9::int ELSE default_estimate END,
+    default_labels = COALESCE($10::uuid[], default_labels),
+    default_assignees = COALESCE($11::uuid[], default_assignees),
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, project_id, name, title, description, created_by, created_at, updated_at, fields, default_priority, default_labels, default_assignees
+RETURNING id, project_id, name, title, description, created_by, created_at, updated_at, fields, default_priority, default_labels, default_assignees, default_estimate
 `
 
 type UpdateTaskTemplateParams struct {
@@ -4021,6 +4044,8 @@ type UpdateTaskTemplateParams struct {
 	Fields             []byte      `json:"fields"`
 	SetDefaultPriority bool        `json:"set_default_priority"`
 	DefaultPriority    pgtype.Int4 `json:"default_priority"`
+	SetDefaultEstimate bool        `json:"set_default_estimate"`
+	DefaultEstimate    pgtype.Int4 `json:"default_estimate"`
 	DefaultLabels      []uuid.UUID `json:"default_labels"`
 	DefaultAssignees   []uuid.UUID `json:"default_assignees"`
 }
@@ -4034,6 +4059,8 @@ func (q *Queries) UpdateTaskTemplate(ctx context.Context, arg UpdateTaskTemplate
 		arg.Fields,
 		arg.SetDefaultPriority,
 		arg.DefaultPriority,
+		arg.SetDefaultEstimate,
+		arg.DefaultEstimate,
 		arg.DefaultLabels,
 		arg.DefaultAssignees,
 	)
@@ -4051,6 +4078,7 @@ func (q *Queries) UpdateTaskTemplate(ctx context.Context, arg UpdateTaskTemplate
 		&i.DefaultPriority,
 		&i.DefaultLabels,
 		&i.DefaultAssignees,
+		&i.DefaultEstimate,
 	)
 	return i, err
 }
