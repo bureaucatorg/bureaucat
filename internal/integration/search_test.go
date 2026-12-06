@@ -112,6 +112,9 @@ func TestAdvancedSearchMatching(t *testing.T) {
 	if got := alice.search(t, scope+"zqmarkupclass", "tasks").Tasks; len(got) != 0 {
 		t.Errorf("HTML attributes must not match, got %v", numbers(got))
 	}
+	if got := numbers(alice.search(t, scope+"plain words", "tasks").Tasks); len(got) != 1 || got[0] != markup.TaskNumber {
+		t.Errorf("text inside markup: plain words = %v, want [%d]", got, markup.TaskNumber)
+	}
 	if got := numbers(alice.search(t, scope+`"blue green" -canary`, "tasks").Tasks); len(got) != 1 || got[0] != phrase.TaskNumber {
 		t.Errorf(`"blue green" -canary = %v, want [%d] (not %d)`, got, phrase.TaskNumber, canary.TaskNumber)
 	}
