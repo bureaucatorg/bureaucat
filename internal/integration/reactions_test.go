@@ -73,9 +73,10 @@ func TestReactions(t *testing.T) {
 
 	alice.must(t, http.MethodDelete, p.path("/tasks/%d/comments/%s", tk.TaskNumber, commentID), nil, http.StatusOK, nil)
 	guest.expect(t, http.MethodPost, commentPath, map[string]string{"emoji": "👍"}, http.StatusNotFound)
-	alice.must(t, http.MethodGet, taskPath, nil, http.StatusOK, &all)
-	if _, ok := all.Comments[commentID.String()]; ok {
-		t.Fatalf("deleted comment still has reactions listed: %+v", all.Comments)
+	var afterDelete taskReactions
+	alice.must(t, http.MethodGet, taskPath, nil, http.StatusOK, &afterDelete)
+	if _, ok := afterDelete.Comments[commentID.String()]; ok {
+		t.Fatalf("deleted comment still has reactions listed: %+v", afterDelete.Comments)
 	}
 
 	outsider := newUser(t)
