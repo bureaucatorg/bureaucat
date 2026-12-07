@@ -44,6 +44,40 @@ function cleanValue(field: TemplateField, value: TemplateFieldValue) {
   return s ? s : undefined;
 }
 
+type AppliedValues = Pick<
+  TemplateTargetForm,
+  "title" | "description" | "priority" | "estimate" | "labels" | "assignees"
+>;
+
+function isBlankHtml(html: string): boolean {
+  return html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() === "";
+}
+
+function swapDefaults(current: string[], prev: string[], next: string[]): string[] {
+  const prevSet = new Set(prev);
+  const kept = current.filter((id) => !prevSet.has(id));
+  return [...new Set([...kept, ...next])];
+}
+
+function carryFieldValues(
+  values: Record<string, TemplateFieldValue>,
+  fields: TemplateField[]
+): Record<string, TemplateFieldValue> {
+  const out: Record<string, TemplateFieldValue> = {};
+  for (const f of fields) {
+    const v = values[f.key];
+    if (v === undefined) continue;
+    if (f.type !== "select") {
+      if (!Array.isArray(v)) out[f.key] = v;
+      continue;
+    }
+    const picked = (Array.isArray(v) ? v : [String(v)]).filter((o) => f.options?.includes(o));
+    if (!picked.length) continue;
+    out[f.key] = f.multiple ? picked : picked[0];
+  }
+  return out;
+}
+
 export function useTemplateForm(opts: {
   selectedTemplateId: Ref<string>;
   templates: Ref<TaskTemplate[]>;
@@ -60,21 +94,48 @@ export function useTemplateForm(opts: {
   const templateFields = computed(() => selectedTemplate.value?.fields ?? []);
   const hasFields = computed(() => templateFields.value.length > 0);
 
-  watch(opts.selectedTemplateId, (id) => {
-    fieldValues.value = {};
-    fieldErrors.value = {};
-    const tmpl = opts.templates.value.find((t) => t.id === id);
-    if (!tmpl) return;
-    const form = opts.form.value;
-    form.title = tmpl.title;
-    // Structured templates show their description as guidance, so the editor only holds extra details.
-    form.description = tmpl.fields.length ? "" : mdToHtml(tmpl.description);
-    if (tmpl.default_priority != null) form.priority = tmpl.default_priority;
-    if (tmpl.default_estimate != null) form.estimate = tmpl.default_estimate;
+  const baseline: AppliedValues = {
+    title: "",
+    description: "",
+    priority: opts.form.value.priority,
+    estimate: opts.form.value.estimate,
+    labels: [],
+    assignees: [],
+  };
+  let applied: AppliedValues = { ...baseline };
+
+  function templateValues(tmpl: TaskTemplate | undefined): AppliedValues {
+    if (!tmpl) return { ...baseline };
     const labelIds = new Set(opts.labels.value.map((l) => l.id));
     const memberIds = new Set(opts.members.value.map((m) => m.user_id));
-    form.labels = tmpl.default_labels.filter((id) => labelIds.has(id));
-    form.assignees = tmpl.default_assignees.filter((id) => memberIds.has(id));
+    return {
+      title: tmpl.title,
+      // Structured templates show their description as guidance, so the editor only holds extra details.
+      description: tmpl.fields.length ? "" : mdToHtml(tmpl.description),
+      priority: tmpl.default_priority ?? baseline.priority,
+      estimate: tmpl.default_estimate ?? baseline.estimate,
+      labels: tmpl.default_labels.filter((id) => labelIds.has(id)),
+      assignees: tmpl.default_assignees.filter((id) => memberIds.has(id)),
+    };
+  }
+
+  // Only values still matching what the previous template filled in are replaced; user edits stay.
+  watch(opts.selectedTemplateId, (id) => {
+    const tmpl = opts.templates.value.find((t) => t.id === id);
+    const next = templateValues(tmpl);
+    const form = opts.form.value;
+    if (!form.title.trim() || form.title === applied.title) form.title = next.title;
+    if (isBlankHtml(form.description) || form.description === applied.description) {
+      form.description = next.description;
+    }
+    if (form.priority === applied.priority) form.priority = next.priority;
+    if (form.estimate === applied.estimate) form.estimate = next.estimate;
+    form.labels = swapDefaults(form.labels, applied.labels, next.labels);
+    form.assignees = swapDefaults(form.assignees, applied.assignees, next.assignees);
+    applied = next;
+
+    fieldValues.value = carryFieldValues(fieldValues.value, tmpl?.fields ?? []);
+    fieldErrors.value = {};
   });
 
   watch(
