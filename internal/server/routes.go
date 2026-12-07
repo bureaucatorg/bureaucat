@@ -408,6 +408,11 @@ func (s *Server) registerRoutes() {
 			admin.PUT("/settings/search", s.settingsHandler.UpdateSearchSettings)
 		}
 
+		if s.releasesHandler != nil {
+			admin.GET("/settings/update_check", s.releasesHandler.GetUpdateCheckSettings)
+			admin.PUT("/settings/update_check", s.releasesHandler.UpdateUpdateCheckSettings)
+		}
+
 		if s.assistantHandler != nil {
 			admin.GET("/settings/assistant", s.assistantHandler.GetAssistantSettings)
 			admin.PUT("/settings/assistant", s.assistantHandler.UpdateAssistantSettings)

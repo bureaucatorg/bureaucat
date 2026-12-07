@@ -747,6 +747,18 @@ const adminModels = [
           <SearchSettingsCard />
         </div>
 
+        <!-- Updates -->
+        <div class="mt-12">
+          <div class="mb-4">
+            <h2 class="text-xl font-semibold">Updates</h2>
+            <p class="text-sm text-muted-foreground">
+              New version checks and release notes
+            </p>
+          </div>
+
+          <UpdateCheckSettingsCard />
+        </div>
+
         <!-- Authentication / SSO Settings -->
         <div class="mt-12">
           <div class="mb-4">

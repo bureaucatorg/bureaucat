@@ -19,7 +19,7 @@ const showFeedback = ref(false);
 const showReleases = ref(false);
 
 const SEEN_VERSION_KEY = "bureaucat:last-seen-version";
-const { currentVersion: appVersion, updatePending, load: loadReleases } = useReleases();
+const { enabled: releasesEnabled, currentVersion: appVersion, updatePending, load: loadReleases } = useReleases();
 const seenVersion = ref<string | null>(null);
 const hasUnseenRelease = computed(
   () => updatePending.value || (!!appVersion.value && seenVersion.value !== null && seenVersion.value !== appVersion.value)
@@ -163,6 +163,7 @@ onMounted(() => {
       </button>
 
       <button
+        v-if="releasesEnabled"
         type="button"
         title="What's new"
         aria-label="What's new"
@@ -207,6 +208,6 @@ onMounted(() => {
     </div>
 
     <FeedbackDialog v-model:open="showFeedback" />
-    <ReleasesDialog v-model:open="showReleases" />
+    <ReleasesDialog v-if="releasesEnabled" v-model:open="showReleases" />
   </aside>
 </template>

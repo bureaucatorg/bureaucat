@@ -17,6 +17,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"bureaucat/internal/buildinfo"
+	"bureaucat/internal/store"
 )
 
 const (
@@ -24,7 +25,13 @@ const (
 	updatesAppKey   = "bureaucat"
 	updatesInterval = time.Hour
 	updatesTimeout  = 5 * time.Second
+
+	updateCheckSettingsKey = "update_check"
 )
+
+type UpdateCheckSettings struct {
+	Enabled bool `json:"enabled"`
+}
 
 type Release struct {
 	Version   string `json:"version"`
@@ -34,6 +41,7 @@ type Release struct {
 }
 
 type ReleasesResponse struct {
+	Enabled        bool      `json:"enabled"`
 	CurrentVersion string    `json:"current_version"`
 	Update         *Release  `json:"update"`
 	Releases       []Release `json:"releases"`
@@ -50,13 +58,57 @@ type updatesPayload struct {
 }
 
 type ReleasesHandler struct {
-	client *http.Client
-	mu     sync.RWMutex
-	cached *updatesPayload
+	store     store.Querier
+	client    *http.Client
+	mu        sync.RWMutex
+	cached    *updatesPayload
+	fetchedAt time.Time
 }
 
-func NewReleasesHandler() *ReleasesHandler {
-	return &ReleasesHandler{client: &http.Client{Timeout: updatesTimeout}}
+func NewReleasesHandler(q store.Querier) *ReleasesHandler {
+	return &ReleasesHandler{store: q, client: &http.Client{Timeout: updatesTimeout}}
+}
+
+func (h *ReleasesHandler) loadSettings(ctx context.Context) UpdateCheckSettings {
+	s := UpdateCheckSettings{Enabled: true}
+	row, err := h.store.GetSetting(ctx, updateCheckSettingsKey)
+	if err != nil {
+		return s
+	}
+	if json.Unmarshal(row.Value, &s) != nil {
+		return UpdateCheckSettings{Enabled: true}
+	}
+	return s
+}
+
+// GetUpdateCheckSettings returns whether update checks are enabled (admin only).
+func (h *ReleasesHandler) GetUpdateCheckSettings(c *echo.Context) error {
+	return c.JSON(http.StatusOK, h.loadSettings(c.Request().Context()))
+}
+
+// UpdateUpdateCheckSettings toggles update checks; enabling with a stale cache checks right away.
+func (h *ReleasesHandler) UpdateUpdateCheckSettings(c *echo.Context) error {
+	var req UpdateCheckSettings
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	value, err := json.Marshal(req)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to marshal settings")
+	}
+	ctx := c.Request().Context()
+	if _, err := h.store.UpsertSetting(ctx, store.UpsertSettingParams{Key: updateCheckSettingsKey, Value: value}); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update settings")
+	}
+	if req.Enabled {
+		h.mu.RLock()
+		stale := h.cached == nil || time.Since(h.fetchedAt) >= updatesInterval
+		h.mu.RUnlock()
+		if stale {
+			go h.refresh(context.WithoutCancel(ctx))
+		}
+	}
+	return c.JSON(http.StatusOK, req)
 }
 
 // Run checks for updates now and then every hour; a failed check keeps the last good answer.
@@ -74,6 +126,9 @@ func (h *ReleasesHandler) Run(ctx context.Context) {
 }
 
 func (h *ReleasesHandler) refresh(ctx context.Context) {
+	if !h.loadSettings(ctx).Enabled {
+		return
+	}
 	payload, err := h.fetch(ctx)
 	if err != nil {
 		var se statusError
@@ -84,6 +139,7 @@ func (h *ReleasesHandler) refresh(ctx context.Context) {
 	}
 	h.mu.Lock()
 	h.cached = payload
+	h.fetchedAt = time.Now()
 	h.mu.Unlock()
 }
 
@@ -121,6 +177,9 @@ func (h *ReleasesHandler) fetch(ctx context.Context) (*updatesPayload, error) {
 
 // ListReleases serves the cached update check; any failure reads as "no update".
 func (h *ReleasesHandler) ListReleases(c *echo.Context) error {
+	if !h.loadSettings(c.Request().Context()).Enabled {
+		return c.JSON(http.StatusOK, ReleasesResponse{Releases: []Release{}})
+	}
 	h.mu.RLock()
 	cached := h.cached
 	h.mu.RUnlock()
@@ -128,7 +187,7 @@ func (h *ReleasesHandler) ListReleases(c *echo.Context) error {
 }
 
 func buildReleasesResponse(current string, p *updatesPayload) ReleasesResponse {
-	res := ReleasesResponse{CurrentVersion: current, Releases: []Release{}}
+	res := ReleasesResponse{Enabled: true, CurrentVersion: current, Releases: []Release{}}
 	if p == nil || len(p.Releases) == 0 {
 		return res
 	}

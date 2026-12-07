@@ -6,6 +6,7 @@ export interface Release {
 }
 
 interface ReleasesResponse {
+  enabled: boolean;
   current_version: string;
   update: Release | null;
   releases: Release[];
@@ -16,6 +17,7 @@ const DISMISSED_UPDATE_KEY = "bureaucat:dismissed-update";
 export function useReleases() {
   const { getAuthHeader } = useAuth();
 
+  const enabled = useState("releases:enabled", () => true);
   const currentVersion = useState("releases:current", () => "");
   const update = useState<Release | null>("releases:update", () => null);
   const releases = useState<Release[]>("releases:list", () => []);
@@ -40,6 +42,7 @@ export function useReleases() {
       });
       if (!res.ok) throw new Error();
       const data: ReleasesResponse = await res.json();
+      enabled.value = data.enabled !== false;
       currentVersion.value = data.current_version || "";
       update.value = data.update ?? null;
       releases.value = data.releases || [];
@@ -59,5 +62,5 @@ export function useReleases() {
     } catch {}
   }
 
-  return { currentVersion, update, releases, loaded, loading, error, updatePending, load, dismissUpdate };
+  return { enabled, currentVersion, update, releases, loaded, loading, error, updatePending, load, dismissUpdate };
 }

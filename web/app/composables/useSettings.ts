@@ -52,6 +52,10 @@ export interface DashboardMessage {
   content: string;
 }
 
+export interface UpdateCheckSettings {
+  enabled: boolean;
+}
+
 export interface SearchSettings {
   typo_threshold: number;
 }
@@ -328,6 +332,47 @@ export function useSettings() {
       const data = await response.json();
       if (!response.ok) {
         return { success: false, error: data.message || "Failed to update search settings" };
+      }
+      return { success: true, data };
+    } catch {
+      return { success: false, error: "Network error" };
+    }
+  }
+
+  // --- Update Check Settings ---
+
+  async function fetchUpdateCheckSettings(): Promise<{ success: boolean; data?: UpdateCheckSettings; error?: string }> {
+    try {
+      const response = await fetch("/api/v1/admin/settings/update_check", {
+        headers: { ...getAuthHeader() },
+        credentials: "include",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        return { success: false, error: data.message || "Failed to fetch update settings" };
+      }
+      return { success: true, data };
+    } catch {
+      return { success: false, error: "Network error" };
+    }
+  }
+
+  async function updateUpdateCheckSettings(
+    settings: UpdateCheckSettings
+  ): Promise<{ success: boolean; data?: UpdateCheckSettings; error?: string }> {
+    try {
+      const response = await fetch("/api/v1/admin/settings/update_check", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeader(),
+        },
+        credentials: "include",
+        body: JSON.stringify(settings),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        return { success: false, error: data.message || "Failed to update update settings" };
       }
       return { success: true, data };
     } catch {
@@ -703,6 +748,8 @@ export function useSettings() {
     updateNewUserDefaults,
     fetchSearchSettings,
     updateSearchSettings,
+    fetchUpdateCheckSettings,
+    updateUpdateCheckSettings,
     fetchMattermostSettings,
     updateMattermostSettings,
     testMattermostConnection,

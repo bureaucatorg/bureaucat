@@ -146,6 +146,7 @@ DELETE /api/v1/admin/tokens/expired  # Clean expired tokens
 GET    /api/v1/admin/settings/assistant      # LLM provider/model/key (masked)
 PUT    /api/v1/admin/settings/assistant      # Update assistant settings
 POST   /api/v1/admin/settings/assistant/test # Ping the configured model
+GET|PUT /api/v1/admin/settings/update_check  # Toggle hourly releases.bureaucat.org check + What's new (default on)
 ```
 
 ## Authentication
