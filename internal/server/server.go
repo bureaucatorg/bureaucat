@@ -182,6 +182,7 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		srv.feedbackHandler = handlers.NewFeedbackHandler(srv.pool, srv.store)
 		srv.searchHandler = handlers.NewSearchHandler(srv.store, store.NewSearchRunner(srv.pool))
 		srv.releasesHandler = handlers.NewReleasesHandler()
+		go srv.releasesHandler.Run(workerCtx)
 
 		// Assistant tools call back into this router as the requesting user.
 		assistantService := assistant.NewService(srv.store, e, srv.authManager)

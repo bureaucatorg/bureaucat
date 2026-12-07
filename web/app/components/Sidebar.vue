@@ -19,22 +19,16 @@ const showFeedback = ref(false);
 const showReleases = ref(false);
 
 const SEEN_VERSION_KEY = "bureaucat:last-seen-version";
-const appVersion = ref("");
-const hasUnseenRelease = ref(false);
-
-async function checkUnseenRelease() {
-  try {
-    const res = await fetch("/api/v1/health");
-    if (!res.ok) return;
-    appVersion.value = (await res.json()).version || "";
-    hasUnseenRelease.value = !!appVersion.value && localStorage.getItem(SEEN_VERSION_KEY) !== appVersion.value;
-  } catch {}
-}
+const { currentVersion: appVersion, updatePending, load: loadReleases } = useReleases();
+const seenVersion = ref<string | null>(null);
+const hasUnseenRelease = computed(
+  () => updatePending.value || (!!appVersion.value && seenVersion.value !== null && seenVersion.value !== appVersion.value)
+);
 
 function openReleases() {
   showReleases.value = true;
-  hasUnseenRelease.value = false;
   if (appVersion.value) {
+    seenVersion.value = appVersion.value;
     try {
       localStorage.setItem(SEEN_VERSION_KEY, appVersion.value);
     } catch {}
@@ -43,7 +37,10 @@ function openReleases() {
 
 onMounted(() => {
   fetchFeedbackPublicSettings();
-  checkUnseenRelease();
+  try {
+    seenVersion.value = localStorage.getItem(SEEN_VERSION_KEY) ?? "";
+  } catch {}
+  loadReleases();
   fetchAssistantStatus();
 });
 </script>
