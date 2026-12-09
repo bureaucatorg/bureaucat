@@ -76,6 +76,7 @@ LEFT JOIN LATERAL (
 ) stats ON TRUE
 WHERE c.deleted_at IS NULL
   AND CURRENT_DATE BETWEEN c.start_date AND c.end_date
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
 ORDER BY c.end_date ASC, p.name ASC;
 
 -- name: CheckCycleOverlap :one
@@ -177,6 +178,7 @@ JOIN projects p ON c.project_id = p.id
 WHERE EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = @user_id)
   AND c.deleted_at IS NULL AND p.deleted_at IS NULL
   AND c.title ILIKE '%' || @query::text || '%'
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
 ORDER BY
   CASE WHEN c.title ILIKE @query::text || '%' THEN 0 ELSE 1 END,
   c.start_date DESC
@@ -190,6 +192,7 @@ FROM cycles c
 JOIN projects p ON c.project_id = p.id
 WHERE c.deleted_at IS NULL AND p.deleted_at IS NULL
   AND c.title ILIKE '%' || @query::text || '%'
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
 ORDER BY
   CASE WHEN c.title ILIKE @query::text || '%' THEN 0 ELSE 1 END,
   c.start_date DESC

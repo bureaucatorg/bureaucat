@@ -5,7 +5,16 @@ import (
 	"testing"
 
 	"bureaucat/internal/assistant"
+	"bureaucat/internal/auth"
 )
+
+func grantAll(level auth.PATLevel) *auth.PATGrant {
+	perms := auth.PATPermissions{}
+	for _, cat := range auth.PATCategories {
+		perms[cat] = level
+	}
+	return &auth.PATGrant{Permissions: perms, AllProjects: true}
+}
 
 func TestAllowedTools(t *testing.T) {
 	names := func(tools []assistant.Tool) map[string]assistant.Tool {
@@ -15,8 +24,21 @@ func TestAllowedTools(t *testing.T) {
 		}
 		return m
 	}
-	rw := names(allowedTools(false))
-	ro := names(allowedTools(true))
+	rw := names(allowedTools(grantAll(auth.PATWrite)))
+	ro := names(allowedTools(grantAll(auth.PATRead)))
+	pagesOnly := names(allowedTools(&auth.PATGrant{Permissions: auth.PATPermissions{auth.PATPages: auth.PATWrite}, AllProjects: true}))
+
+	if len(allowedTools(nil)) != 0 {
+		t.Error("a request without a grant must see no tools")
+	}
+	if _, ok := pagesOnly["create_page"]; !ok {
+		t.Error("pages:write is missing create_page")
+	}
+	for _, denied := range []string{"list_tasks", "create_task", "list_projects"} {
+		if _, ok := pagesOnly[denied]; ok {
+			t.Errorf("pages-only grant exposes %s", denied)
+		}
+	}
 
 	for _, upload := range []string{"attach_file_to_task", "attach_file_to_comment"} {
 		if _, ok := rw[upload]; ok {
@@ -42,7 +64,7 @@ func TestAllowedTools(t *testing.T) {
 }
 
 func TestToMCPToolAnnotations(t *testing.T) {
-	for _, tool := range allowedTools(false) {
+	for _, tool := range allowedTools(grantAll(auth.PATWrite)) {
 		a := toMCPTool(tool).Annotations
 		if a.ReadOnlyHint != (tool.Method == http.MethodGet) {
 			t.Errorf("%s: readOnlyHint = %v", tool.Name, a.ReadOnlyHint)

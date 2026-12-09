@@ -93,11 +93,11 @@ func (s *Server) registerRoutes() {
 
 		if s.uploadHandler != nil {
 			api.GET("/uploads/:id", s.uploadHandler.Serve,
-				auth.AccessTokenCookieFallback(), auth.Middleware(s.authManager, s.store), auth.EnforcePATScope())
+				auth.AccessTokenCookieFallback(), auth.Middleware(s.authManager, s.store), auth.EnforcePATPermissions())
 		}
 
 		// Protected routes
-		protected := api.Group("", auth.Middleware(s.authManager, s.store), auth.EnforcePATScope())
+		protected := api.Group("", auth.Middleware(s.authManager, s.store), auth.EnforcePATPermissions())
 		protected.GET("/me", s.authHandler.Me)
 		protected.GET("/me/tasks", s.authHandler.MyTasks)
 
@@ -131,7 +131,7 @@ func (s *Server) registerRoutes() {
 			patGroup := protected.Group("", auth.RejectPAT())
 			patGroup.GET("/me/tokens", s.patHandler.ListTokens)
 			patGroup.POST("/me/tokens", s.patHandler.CreateToken)
-			patGroup.PATCH("/me/tokens/:tokenId", s.patHandler.UpdateTokenScope)
+			patGroup.PATCH("/me/tokens/:tokenId", s.patHandler.UpdateToken)
 			patGroup.DELETE("/me/tokens/:tokenId", s.patHandler.DeleteToken)
 		}
 
@@ -369,7 +369,7 @@ func (s *Server) registerRoutes() {
 		}
 
 		// Admin routes (requires auth + admin)
-		admin := api.Group("/admin", auth.Middleware(s.authManager, s.store), auth.RejectPAT(), auth.AdminMiddleware())
+		admin := api.Group("/admin", auth.Middleware(s.authManager, s.store), auth.RejectPAT(), auth.EnforcePATPermissions(), auth.AdminMiddleware())
 		admin.GET("/users", s.adminHandler.ListUsers)
 		admin.POST("/users", s.adminHandler.CreateUser)
 		admin.DELETE("/users/:id", s.adminHandler.DeleteUser)
@@ -406,6 +406,11 @@ func (s *Server) registerRoutes() {
 			admin.POST("/settings/smtp/test", s.settingsHandler.TestSMTPSettings)
 			admin.GET("/settings/search", s.settingsHandler.GetSearchSettings)
 			admin.PUT("/settings/search", s.settingsHandler.UpdateSearchSettings)
+		}
+
+		if s.patHandler != nil {
+			admin.GET("/settings/pat", s.patHandler.GetPATSettings)
+			admin.PUT("/settings/pat", s.patHandler.UpdatePATSettings)
 		}
 
 		if s.releasesHandler != nil {

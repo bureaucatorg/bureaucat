@@ -451,6 +451,8 @@ type SearchParams struct {
 	Limit    int32
 	Offset   int32
 	Now      time.Time
+	// ProjectIDs limits results to these projects when non-nil (project-limited PATs).
+	ProjectIDs []uuid.UUID
 }
 
 func (p SearchParams) now() time.Time {
@@ -508,10 +510,14 @@ LEFT JOIN tasks pt ON pt.id = t.parent_task_id
 WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL`
 
 func accessClause(a *argBuffer, p SearchParams) string {
-	if p.IsAdmin {
-		return ""
+	clause := ""
+	if p.ProjectIDs != nil {
+		clause = " AND p.id = ANY(" + a.push(p.ProjectIDs) + "::uuid[])"
 	}
-	return " AND EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = " + a.push(p.CallerID) + ")"
+	if p.IsAdmin {
+		return clause
+	}
+	return clause + " AND EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = " + a.push(p.CallerID) + ")"
 }
 
 // SearchTasks returns one page of matching tasks, best first, and the total match count.

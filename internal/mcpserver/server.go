@@ -17,16 +17,16 @@ import (
 type userKey struct{}
 
 // Handler serves stateless Streamable HTTP. It must run behind auth.Middleware and only
-// accepts PATs; a read_only PAT gets only GET tools.
+// accepts PATs; a PAT sees only the tools its permissions cover.
 func Handler(s store.Querier, svc *assistant.Service) http.Handler {
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		user, _ := r.Context().Value(userKey{}).(store.GetUserByIDRow)
-		readOnly := r.Header.Get(auth.HeaderPATScope) == auth.PATScopeReadOnly
-		return newServer(svc, user, readOnly)
+		grant, _ := auth.PATGrantFromContext(r.Context())
+		return newServer(svc, user, grant)
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(auth.HeaderAuthMethod) != auth.AuthMethodPAT {
+		if _, ok := auth.PATGrantFromContext(r.Context()); !ok || r.Header.Get(auth.HeaderAuthMethod) != auth.AuthMethodPAT {
 			http.Error(w, "a personal access token is required", http.StatusUnauthorized)
 			return
 		}
@@ -44,24 +44,24 @@ func Handler(s store.Querier, svc *assistant.Service) http.Handler {
 	})
 }
 
-func newServer(svc *assistant.Service, user store.GetUserByIDRow, readOnly bool) *mcp.Server {
+func newServer(svc *assistant.Service, user store.GetUserByIDRow, grant *auth.PATGrant) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "bureaucat", Title: "Bureaucat", Version: buildinfo.Version}, nil)
-	for _, t := range allowedTools(readOnly) {
+	for _, t := range allowedTools(grant) {
 		name := t.Name
 		server.AddTool(toMCPTool(t), func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			out, isErr := svc.RunTool(ctx, user, name, req.Params.Arguments, auth.ViaMCP)
+			out, isErr := svc.RunTool(auth.WithPATGrant(ctx, grant), user, name, req.Params.Arguments, auth.ViaMCP)
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out}}, IsError: isErr}, nil
 		})
 	}
 	return server
 }
 
-// allowedTools drops tools that need a chat upload, and writes for read-only tokens.
-// Filtering here matters: tool calls run with a full-scope token minted for the user.
-func allowedTools(readOnly bool) []assistant.Tool {
+// allowedTools drops tools that need a chat upload or a permission the grant lacks.
+// Calls also carry the grant in their context, so the in-process router enforces it again.
+func allowedTools(grant *auth.PATGrant) []assistant.Tool {
 	var out []assistant.Tool
 	for _, t := range assistant.Catalog() {
-		if t.UsesUpload() || (readOnly && t.Method != http.MethodGet) {
+		if t.UsesUpload() || grant == nil || !grant.AllowsRoute(t.Method, "/api/v1"+t.Path) {
 			continue
 		}
 		out = append(out, t)

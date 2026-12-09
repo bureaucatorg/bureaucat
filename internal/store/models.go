@@ -454,14 +454,20 @@ type Page struct {
 }
 
 type PersonalAccessToken struct {
-	ID         uuid.UUID          `json:"id"`
-	UserID     uuid.UUID          `json:"user_id"`
-	Name       string             `json:"name"`
-	TokenHash  string             `json:"token_hash"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	Scope      string             `json:"scope"`
+	ID            uuid.UUID          `json:"id"`
+	UserID        uuid.UUID          `json:"user_id"`
+	Name          string             `json:"name"`
+	TokenHash     string             `json:"token_hash"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	LastUsedAt    pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	Permissions   []byte             `json:"permissions"`
+	ProjectAccess string             `json:"project_access"`
+}
+
+type PersonalAccessTokenProject struct {
+	TokenID   uuid.UUID `json:"token_id"`
+	ProjectID uuid.UUID `json:"project_id"`
 }
 
 type Project struct {

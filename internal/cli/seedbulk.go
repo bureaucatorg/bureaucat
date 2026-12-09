@@ -908,7 +908,7 @@ func (g *bulkGen) genPages(tx pgx.Tx) error {
 
 func (g *bulkGen) genTokens(tx pgx.Tx) error {
 	tokens := newBulkTable("personal_access_tokens", "user_id:uuid", "name:text", "token_hash:text",
-		"expires_at:timestamptz", "last_used_at:timestamptz", "created_at:timestamptz", "scope:text")
+		"expires_at:timestamptz", "last_used_at:timestamptz", "created_at:timestamptz", "permissions:jsonb", "project_access:text")
 	for _, u := range g.plain {
 		for _, name := range seedTokenNames[:g.rng.IntN(len(seedTokenNames)+1)] {
 			sum := sha256.Sum256([]byte(uuid.NewString()))
@@ -922,8 +922,12 @@ func (g *bulkGen) genTokens(tx pgx.Tx) error {
 				l := g.between(created, g.now)
 				used = &l
 			}
-			scope := []string{"read_only", "read_write"}[g.rng.IntN(2)]
-			tokens.add(u, name, hex.EncodeToString(sum[:]), expires, used, created, scope)
+			level := []auth.PATLevel{auth.PATRead, auth.PATWrite}[g.rng.IntN(2)]
+			perms := auth.PATPermissions{}
+			for _, cat := range auth.PATCategories {
+				perms[cat] = level
+			}
+			tokens.add(u, name, hex.EncodeToString(sum[:]), expires, used, created, mustJSON(perms.Strings()), auth.PATProjectAccessAll)
 		}
 	}
 	return tokens.flush(g.ctx, tx)

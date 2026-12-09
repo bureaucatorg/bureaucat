@@ -271,8 +271,14 @@ LEFT JOIN LATERAL (
 ) stats ON TRUE
 WHERE c.deleted_at IS NULL
   AND CURRENT_DATE BETWEEN c.start_date AND c.end_date
+  AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))
 ORDER BY c.end_date ASC, p.name ASC
 `
+
+type ListActiveCyclesForUserParams struct {
+	UserID            uuid.UUID   `json:"user_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+}
 
 type ListActiveCyclesForUserRow struct {
 	ID             uuid.UUID          `json:"id"`
@@ -290,8 +296,8 @@ type ListActiveCyclesForUserRow struct {
 	CompletedTasks int32              `json:"completed_tasks"`
 }
 
-func (q *Queries) ListActiveCyclesForUser(ctx context.Context, userID uuid.UUID) ([]ListActiveCyclesForUserRow, error) {
-	rows, err := q.db.Query(ctx, listActiveCyclesForUser, userID)
+func (q *Queries) ListActiveCyclesForUser(ctx context.Context, arg ListActiveCyclesForUserParams) ([]ListActiveCyclesForUserRow, error) {
+	rows, err := q.db.Query(ctx, listActiveCyclesForUser, arg.UserID, arg.AllowedProjectIds)
 	if err != nil {
 		return nil, err
 	}
@@ -656,15 +662,17 @@ FROM cycles c
 JOIN projects p ON c.project_id = p.id
 WHERE c.deleted_at IS NULL AND p.deleted_at IS NULL
   AND c.title ILIKE '%' || $1::text || '%'
+  AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))
 ORDER BY
   CASE WHEN c.title ILIKE $1::text || '%' THEN 0 ELSE 1 END,
   c.start_date DESC
-LIMIT $2
+LIMIT $3
 `
 
 type SearchAllCyclesParams struct {
-	Query      string `json:"query"`
-	LimitCount int32  `json:"limit_count"`
+	Query             string      `json:"query"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	LimitCount        int32       `json:"limit_count"`
 }
 
 type SearchAllCyclesRow struct {
@@ -679,7 +687,7 @@ type SearchAllCyclesRow struct {
 
 // Admin variant: matches across all projects.
 func (q *Queries) SearchAllCycles(ctx context.Context, arg SearchAllCyclesParams) ([]SearchAllCyclesRow, error) {
-	rows, err := q.db.Query(ctx, searchAllCycles, arg.Query, arg.LimitCount)
+	rows, err := q.db.Query(ctx, searchAllCycles, arg.Query, arg.AllowedProjectIds, arg.LimitCount)
 	if err != nil {
 		return nil, err
 	}
@@ -715,16 +723,18 @@ JOIN projects p ON c.project_id = p.id
 WHERE EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $1)
   AND c.deleted_at IS NULL AND p.deleted_at IS NULL
   AND c.title ILIKE '%' || $2::text || '%'
+  AND ($3::uuid[] IS NULL OR p.id = ANY($3::uuid[]))
 ORDER BY
   CASE WHEN c.title ILIKE $2::text || '%' THEN 0 ELSE 1 END,
   c.start_date DESC
-LIMIT $3
+LIMIT $4
 `
 
 type SearchUserCyclesParams struct {
-	UserID     uuid.UUID `json:"user_id"`
-	Query      string    `json:"query"`
-	LimitCount int32     `json:"limit_count"`
+	UserID            uuid.UUID   `json:"user_id"`
+	Query             string      `json:"query"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	LimitCount        int32       `json:"limit_count"`
 }
 
 type SearchUserCyclesRow struct {
@@ -740,7 +750,12 @@ type SearchUserCyclesRow struct {
 // ==================== GLOBAL SEARCH ====================
 // Matches cycles by title across projects the user is a member of.
 func (q *Queries) SearchUserCycles(ctx context.Context, arg SearchUserCyclesParams) ([]SearchUserCyclesRow, error) {
-	rows, err := q.db.Query(ctx, searchUserCycles, arg.UserID, arg.Query, arg.LimitCount)
+	rows, err := q.db.Query(ctx, searchUserCycles,
+		arg.UserID,
+		arg.Query,
+		arg.AllowedProjectIds,
+		arg.LimitCount,
+	)
 	if err != nil {
 		return nil, err
 	}

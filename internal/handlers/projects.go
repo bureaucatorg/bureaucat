@@ -146,17 +146,19 @@ func (h *ProjectHandler) ListProjects(c *echo.Context) error {
 
 	if userType == "admin" {
 		total, err = h.store.CountAllProjectsFiltered(ctx, store.CountAllProjectsFilteredParams{
-			WorkspaceID: workspaceParam,
-			Search:      searchParam,
+			WorkspaceID:       workspaceParam,
+			Search:            searchParam,
+			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to count projects")
 		}
 		projects, err := h.store.ListAllProjectsFiltered(ctx, store.ListAllProjectsFilteredParams{
-			Limit:       int32(perPage),
-			Offset:      int32(offset),
-			WorkspaceID: workspaceParam,
-			Search:      searchParam,
+			Limit:             int32(perPage),
+			Offset:            int32(offset),
+			WorkspaceID:       workspaceParam,
+			Search:            searchParam,
+			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to list projects")
@@ -180,19 +182,21 @@ func (h *ProjectHandler) ListProjects(c *echo.Context) error {
 		}
 	} else {
 		total, err = h.store.CountUserProjectsFiltered(ctx, store.CountUserProjectsFilteredParams{
-			UserID:      userID,
-			WorkspaceID: workspaceParam,
-			Search:      searchParam,
+			UserID:            userID,
+			WorkspaceID:       workspaceParam,
+			Search:            searchParam,
+			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to count projects")
 		}
 		projects, err := h.store.ListUserProjectsFiltered(ctx, store.ListUserProjectsFilteredParams{
-			UserID:      userID,
-			Limit:       int32(perPage),
-			Offset:      int32(offset),
-			WorkspaceID: workspaceParam,
-			Search:      searchParam,
+			UserID:            userID,
+			Limit:             int32(perPage),
+			Offset:            int32(offset),
+			WorkspaceID:       workspaceParam,
+			Search:            searchParam,
+			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to list projects")

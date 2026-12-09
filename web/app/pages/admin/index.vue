@@ -747,6 +747,18 @@ const adminModels = [
           <SearchSettingsCard />
         </div>
 
+        <!-- Personal Access Tokens -->
+        <div class="mt-12">
+          <div class="mb-4">
+            <h2 class="text-xl font-semibold">Personal Access Tokens</h2>
+            <p class="text-sm text-muted-foreground">
+              Lifetime policy for tokens used by the API, CLI and MCP
+            </p>
+          </div>
+
+          <PATSettingsCard />
+        </div>
+
         <!-- Updates -->
         <div class="mt-12">
           <div class="mb-4">

@@ -85,7 +85,8 @@ func routeKey(method, path string) string {
 	return method + " " + routeParam.ReplaceAllString(path, "{}")
 }
 
-func TestAPIRoutesMatchAssistantCatalog(t *testing.T) {
+// newRouteTestServer registers every route against nil-backed handlers, for route-table tests.
+func newRouteTestServer() *Server {
 	s := &Server{
 		echo:                 echo.New(),
 		store:                store.New(nil),
@@ -113,6 +114,11 @@ func TestAPIRoutesMatchAssistantCatalog(t *testing.T) {
 		notificationsHandler: &handlers.NotificationHandler{},
 	}
 	s.registerRoutes()
+	return s
+}
+
+func TestAPIRoutesMatchAssistantCatalog(t *testing.T) {
+	s := newRouteTestServer()
 
 	catalog := map[string]bool{}
 	for _, tool := range assistant.Catalog() {

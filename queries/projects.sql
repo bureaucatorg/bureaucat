@@ -115,6 +115,7 @@ SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.crea
 FROM projects p
 JOIN project_members pm ON p.id = pm.project_id
 WHERE pm.user_id = $1 AND p.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
   AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
   AND (sqlc.narg('search')::text IS NULL OR p.name ILIKE '%' || sqlc.narg('search') || '%' OR p.project_key ILIKE '%' || sqlc.narg('search') || '%' OR p.description ILIKE '%' || sqlc.narg('search') || '%')
 ORDER BY p.name ASC
@@ -125,6 +126,7 @@ SELECT COUNT(*)
 FROM projects p
 JOIN project_members pm ON p.id = pm.project_id
 WHERE pm.user_id = $1 AND p.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
   AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
   AND (sqlc.narg('search')::text IS NULL OR p.name ILIKE '%' || sqlc.narg('search') || '%' OR p.project_key ILIKE '%' || sqlc.narg('search') || '%' OR p.description ILIKE '%' || sqlc.narg('search') || '%');
 
@@ -132,6 +134,7 @@ WHERE pm.user_id = $1 AND p.deleted_at IS NULL
 SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, 'admin' AS role
 FROM projects p
 WHERE p.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
   AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
   AND (sqlc.narg('search')::text IS NULL OR p.name ILIKE '%' || sqlc.narg('search') || '%' OR p.project_key ILIKE '%' || sqlc.narg('search') || '%' OR p.description ILIKE '%' || sqlc.narg('search') || '%')
 ORDER BY p.name ASC
@@ -141,6 +144,7 @@ LIMIT $1 OFFSET $2;
 SELECT COUNT(*)
 FROM projects p
 WHERE p.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
   AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
   AND (sqlc.narg('search')::text IS NULL OR p.name ILIKE '%' || sqlc.narg('search') || '%' OR p.project_key ILIKE '%' || sqlc.narg('search') || '%' OR p.description ILIKE '%' || sqlc.narg('search') || '%');
 
@@ -477,6 +481,7 @@ JOIN task_assignees ta ON t.id = ta.task_id
 WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
   AND ps.state_type NOT IN ('completed', 'cancelled')
   AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
 ORDER BY t.updated_at DESC
 LIMIT $2 OFFSET $3;
 
@@ -488,7 +493,8 @@ JOIN project_states ps ON t.state_id = ps.id
 JOIN task_assignees ta ON t.id = ta.task_id
 WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
   AND ps.state_type NOT IN ('completed', 'cancelled')
-  AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'));
+  AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]));
 
 -- ==================== GLOBAL SEARCH ====================
 
@@ -498,6 +504,7 @@ SELECT p.id, p.project_key, p.name, p.description, p.icon_id
 FROM projects p
 JOIN project_members pm ON pm.project_id = p.id
 WHERE pm.user_id = @user_id AND p.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
   AND (
     p.project_key ILIKE '%' || @query::text || '%'
     OR p.name ILIKE '%' || @query::text || '%'
@@ -515,6 +522,7 @@ LIMIT @limit_count;
 SELECT p.id, p.project_key, p.name, p.description, p.icon_id
 FROM projects p
 WHERE p.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
   AND (
     p.project_key ILIKE '%' || @query::text || '%'
     OR p.name ILIKE '%' || @query::text || '%'
@@ -797,6 +805,7 @@ FROM (
   JOIN tasks t ON al.task_id = t.id
   JOIN projects p ON t.project_id = p.id
   WHERE al.actor_id = sqlc.arg('actor_id')::uuid
+    AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
     AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
       SELECT 1 FROM project_members pm
       WHERE pm.project_id = t.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
@@ -814,6 +823,7 @@ FROM (
   JOIN projects p ON t.project_id = p.id
   WHERE t.created_by = sqlc.arg('actor_id')::uuid
     AND t.deleted_at IS NULL
+    AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
     AND NOT EXISTS (
       SELECT 1 FROM activity_log al
       WHERE al.task_id = t.id AND al.actor_id = sqlc.arg('actor_id')::uuid AND al.activity_type = 'task_created'
@@ -831,6 +841,7 @@ SELECT (
   (SELECT COUNT(*) FROM activity_log al1
    JOIN tasks t1 ON al1.task_id = t1.id
    WHERE al1.actor_id = sqlc.arg('actor_id')::uuid
+   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t1.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
    AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
      SELECT 1 FROM project_members pm
      WHERE pm.project_id = t1.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
@@ -838,6 +849,7 @@ SELECT (
   +
   (SELECT COUNT(*) FROM tasks t
    WHERE t.created_by = sqlc.arg('actor_id')::uuid AND t.deleted_at IS NULL
+   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
    AND NOT EXISTS (
      SELECT 1 FROM activity_log al2
      WHERE al2.task_id = t.id AND al2.actor_id = sqlc.arg('actor_id')::uuid AND al2.activity_type = 'task_created'
@@ -855,6 +867,7 @@ FROM (
   FROM activity_log al
   JOIN tasks t1 ON al.task_id = t1.id
   WHERE al.actor_id = sqlc.arg('actor_id')::uuid AND al.created_at >= sqlc.arg('since')::timestamptz
+    AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t1.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
     AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
       SELECT 1 FROM project_members pm
       WHERE pm.project_id = t1.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
@@ -866,6 +879,7 @@ FROM (
   SELECT DATE(t.created_at AT TIME ZONE 'UTC') as activity_date, COUNT(*) as cnt
   FROM tasks t
   WHERE t.created_by = sqlc.arg('actor_id')::uuid AND t.deleted_at IS NULL AND t.created_at >= sqlc.arg('since')::timestamptz
+    AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
     AND NOT EXISTS (
       SELECT 1 FROM activity_log al
       WHERE al.task_id = t.id AND al.actor_id = sqlc.arg('actor_id')::uuid AND al.activity_type = 'task_created'

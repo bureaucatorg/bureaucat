@@ -22,6 +22,7 @@ type Querier interface {
 	AddModuleMembersBulk(ctx context.Context, arg AddModuleMembersBulkParams) error
 	// ==================== MODULE TASKS ====================
 	AddModuleTasksBulk(ctx context.Context, arg AddModuleTasksBulkParams) error
+	AddPersonalAccessTokenProjects(ctx context.Context, arg AddPersonalAccessTokenProjectsParams) error
 	// ==================== PROJECT MEMBERS ====================
 	AddProjectMember(ctx context.Context, arg AddProjectMemberParams) (ProjectMember, error)
 	// Adds every member of the project as a member of the workspace, skipping any
@@ -52,6 +53,7 @@ type Querier interface {
 	// True if blocked_id already (transitively) blocks blocker_id, so adding
 	// "blocker_id blocks blocked_id" would close a cycle.
 	BlockerLinkWouldCycle(ctx context.Context, arg BlockerLinkWouldCycleParams) (bool, error)
+	CapPersonalAccessTokenExpiry(ctx context.Context, maxDays int32) (int64, error)
 	// Soft-delete all children of a task (cascade-together on parent delete).
 	CascadeSoftDeleteSubtasks(ctx context.Context, parentID uuid.UUID) error
 	CheckCycleOverlap(ctx context.Context, arg CheckCycleOverlapParams) (int32, error)
@@ -76,7 +78,9 @@ type Querier interface {
 	CountAttachments(ctx context.Context) (int64, error)
 	CountDeletedProjects(ctx context.Context) (int64, error)
 	CountEmailNotificationUsers(ctx context.Context) (int64, error)
-	CountNotifications(ctx context.Context, recipientID uuid.UUID) (int64, error)
+	// Projects a token may be limited to: live ones the user belongs to (any live one for admins).
+	CountGrantableProjects(ctx context.Context, arg CountGrantableProjectsParams) (int64, error)
+	CountNotifications(ctx context.Context, arg CountNotificationsParams) (int64, error)
 	CountPages(ctx context.Context) (int64, error)
 	CountProjectCycles(ctx context.Context, projectID uuid.UUID) (int64, error)
 	CountProjectMembers(ctx context.Context, projectID uuid.UUID) (int64, error)
@@ -89,7 +93,7 @@ type Querier interface {
 	CountTasksByAssignee(ctx context.Context, arg CountTasksByAssigneeParams) (int64, error)
 	CountTasksInState(ctx context.Context, stateID uuid.UUID) (int64, error)
 	CountTopLevelTasks(ctx context.Context) (int64, error)
-	CountUnreadNotifications(ctx context.Context, recipientID uuid.UUID) (int64, error)
+	CountUnreadNotifications(ctx context.Context, arg CountUnreadNotificationsParams) (int64, error)
 	CountUserActivity(ctx context.Context, arg CountUserActivityParams) (int64, error)
 	CountUserProjects(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountUserProjectsFiltered(ctx context.Context, arg CountUserProjectsFilteredParams) (int64, error)
@@ -144,6 +148,7 @@ type Querier interface {
 	DeleteAttachmentsByEntity(ctx context.Context, arg DeleteAttachmentsByEntityParams) error
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 	DeletePersonalAccessToken(ctx context.Context, arg DeletePersonalAccessTokenParams) error
+	DeletePersonalAccessTokenProjects(ctx context.Context, tokenID uuid.UUID) error
 	DeleteProjectLabel(ctx context.Context, arg DeleteProjectLabelParams) (int64, error)
 	DeleteProjectState(ctx context.Context, arg DeleteProjectStateParams) (int64, error)
 	DeleteTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) error
@@ -231,11 +236,11 @@ type Querier interface {
 	IsUserDeactivated(ctx context.Context, id uuid.UUID) (bool, error)
 	IsWorkspaceMember(ctx context.Context, arg IsWorkspaceMemberParams) (bool, error)
 	LinkProviderToUser(ctx context.Context, arg LinkProviderToUserParams) error
-	ListActiveCyclesForUser(ctx context.Context, userID uuid.UUID) ([]ListActiveCyclesForUserRow, error)
+	ListActiveCyclesForUser(ctx context.Context, arg ListActiveCyclesForUserParams) ([]ListActiveCyclesForUserRow, error)
 	// "Active" modules across all projects the user is a member of. Uses the
 	// explicit status enum (modules don't derive status from dates the way cycles
 	// do). in_progress is the natural "currently being worked on" state.
-	ListActiveModulesForUser(ctx context.Context, userID uuid.UUID) ([]ListActiveModulesForUserRow, error)
+	ListActiveModulesForUser(ctx context.Context, arg ListActiveModulesForUserParams) ([]ListActiveModulesForUserRow, error)
 	ListActiveRefreshTokens(ctx context.Context, arg ListActiveRefreshTokensParams) ([]ListActiveRefreshTokensRow, error)
 	ListAllProjects(ctx context.Context, arg ListAllProjectsParams) ([]ListAllProjectsRow, error)
 	ListAllProjectsFiltered(ctx context.Context, arg ListAllProjectsFilteredParams) ([]ListAllProjectsFilteredRow, error)
@@ -260,9 +265,9 @@ type Querier interface {
 	// The activity batched into one notification: other users' changes to the task
 	// within the notification's lifetime, oldest first.
 	ListEmailActivity(ctx context.Context, arg ListEmailActivityParams) ([]ListEmailActivityRow, error)
-	ListGraphProjectOptions(ctx context.Context, viewerID pgtype.UUID) ([]ListGraphProjectOptionsRow, error)
-	ListGraphUserOptions(ctx context.Context, viewerID pgtype.UUID) ([]ListGraphUserOptionsRow, error)
-	ListGraphWorkspaceOptions(ctx context.Context, viewerID pgtype.UUID) ([]ListGraphWorkspaceOptionsRow, error)
+	ListGraphProjectOptions(ctx context.Context, arg ListGraphProjectOptionsParams) ([]ListGraphProjectOptionsRow, error)
+	ListGraphUserOptions(ctx context.Context, arg ListGraphUserOptionsParams) ([]ListGraphUserOptionsRow, error)
+	ListGraphWorkspaceOptions(ctx context.Context, arg ListGraphWorkspaceOptionsParams) ([]ListGraphWorkspaceOptionsRow, error)
 	ListLabelsForTasks(ctx context.Context, taskIds []uuid.UUID) ([]ListLabelsForTasksRow, error)
 	ListModuleMembers(ctx context.Context, moduleID uuid.UUID) ([]ListModuleMembersRow, error)
 	// Used for hydrating the list view with member avatars. Returns up to 4 members
@@ -274,6 +279,7 @@ type Querier interface {
 	// A recipient's notifications, newest first, with task/project/actor display fields.
 	ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error)
 	ListPendingAssistantActions(ctx context.Context, conversationID uuid.UUID) ([]AssistantAction, error)
+	ListPersonalAccessTokenProjectsByUser(ctx context.Context, userID uuid.UUID) ([]ListPersonalAccessTokenProjectsByUserRow, error)
 	ListPersonalAccessTokensByUser(ctx context.Context, userID uuid.UUID) ([]ListPersonalAccessTokensByUserRow, error)
 	ListProjectCycles(ctx context.Context, arg ListProjectCyclesParams) ([]ListProjectCyclesRow, error)
 	ListProjectCyclesAll(ctx context.Context, projectID uuid.UUID) ([]ListProjectCyclesAllRow, error)
@@ -357,7 +363,7 @@ type Querier interface {
 	LockNotificationSlot(ctx context.Context, arg LockNotificationSlotParams) error
 	// Serializes blocker writes per project so concurrent adds can't form a cycle.
 	LockProjectBlockers(ctx context.Context, projectID uuid.UUID) error
-	MarkAllNotificationsRead(ctx context.Context, recipientID uuid.UUID) error
+	MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
 	MergeCopyModuleMembers(ctx context.Context, arg MergeCopyModuleMembersParams) (int64, error)
 	MergeCopyPrivateViews(ctx context.Context, arg MergeCopyPrivateViewsParams) (int64, error)
@@ -449,8 +455,8 @@ type Querier interface {
 	// around the enum type under the string override.
 	UpdateModule(ctx context.Context, arg UpdateModuleParams) (Module, error)
 	UpdatePage(ctx context.Context, arg UpdatePageParams) (UpdatePageRow, error)
+	UpdatePersonalAccessTokenGrant(ctx context.Context, arg UpdatePersonalAccessTokenGrantParams) (UpdatePersonalAccessTokenGrantRow, error)
 	UpdatePersonalAccessTokenLastUsed(ctx context.Context, id uuid.UUID) error
-	UpdatePersonalAccessTokenScope(ctx context.Context, arg UpdatePersonalAccessTokenScopeParams) (UpdatePersonalAccessTokenScopeRow, error)
 	UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error)
 	UpdateProjectLabel(ctx context.Context, arg UpdateProjectLabelParams) (ProjectLabel, error)
 	UpdateProjectMemberRole(ctx context.Context, arg UpdateProjectMemberRoleParams) error
@@ -464,6 +470,8 @@ type Querier interface {
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
 	UpdateUserType(ctx context.Context, arg UpdateUserTypeParams) error
 	UpdateWorkspace(ctx context.Context, arg UpdateWorkspaceParams) (Workspace, error)
+	// Whether a project-limited token may read an upload: its own, or attached, embedded or used as an icon/cover in one of the projects.
+	UploadVisibleInProjects(ctx context.Context, arg UploadVisibleInProjectsParams) (pgtype.Bool, error)
 	UpsertProjectWorkflow(ctx context.Context, projectID uuid.UUID) error
 	UpsertSetting(ctx context.Context, arg UpsertSettingParams) (Setting, error)
 	UserExistsByEmailOrUsername(ctx context.Context, arg UserExistsByEmailOrUsernameParams) (bool, error)

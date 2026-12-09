@@ -210,17 +210,19 @@ const countAllProjectsFiltered = `-- name: CountAllProjectsFiltered :one
 SELECT COUNT(*)
 FROM projects p
 WHERE p.deleted_at IS NULL
-  AND ($1::uuid IS NULL OR p.workspace_id = $1)
-  AND ($2::text IS NULL OR p.name ILIKE '%' || $2 || '%' OR p.project_key ILIKE '%' || $2 || '%' OR p.description ILIKE '%' || $2 || '%')
+  AND ($1::uuid[] IS NULL OR p.id = ANY($1::uuid[]))
+  AND ($2::uuid IS NULL OR p.workspace_id = $2)
+  AND ($3::text IS NULL OR p.name ILIKE '%' || $3 || '%' OR p.project_key ILIKE '%' || $3 || '%' OR p.description ILIKE '%' || $3 || '%')
 `
 
 type CountAllProjectsFilteredParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Search      pgtype.Text `json:"search"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	Search            pgtype.Text `json:"search"`
 }
 
 func (q *Queries) CountAllProjectsFiltered(ctx context.Context, arg CountAllProjectsFilteredParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countAllProjectsFiltered, arg.WorkspaceID, arg.Search)
+	row := q.db.QueryRow(ctx, countAllProjectsFiltered, arg.AllowedProjectIds, arg.WorkspaceID, arg.Search)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -281,15 +283,17 @@ JOIN task_assignees ta ON t.id = ta.task_id
 WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
   AND ps.state_type NOT IN ('completed', 'cancelled')
   AND ($2::uuid IS NULL OR p.workspace_id = $2)
+  AND ($3::uuid[] IS NULL OR p.id = ANY($3::uuid[]))
 `
 
 type CountTasksByAssigneeParams struct {
-	UserID      uuid.UUID   `json:"user_id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	UserID            uuid.UUID   `json:"user_id"`
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
 }
 
 func (q *Queries) CountTasksByAssignee(ctx context.Context, arg CountTasksByAssigneeParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countTasksByAssignee, arg.UserID, arg.WorkspaceID)
+	row := q.db.QueryRow(ctx, countTasksByAssignee, arg.UserID, arg.WorkspaceID, arg.AllowedProjectIds)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -311,32 +315,40 @@ SELECT (
   (SELECT COUNT(*) FROM activity_log al1
    JOIN tasks t1 ON al1.task_id = t1.id
    WHERE al1.actor_id = $1::uuid
-   AND ($2::boolean OR EXISTS (
+   AND ($2::uuid[] IS NULL OR t1.project_id = ANY($2::uuid[]))
+   AND ($3::boolean OR EXISTS (
      SELECT 1 FROM project_members pm
-     WHERE pm.project_id = t1.project_id AND pm.user_id = $3::uuid
+     WHERE pm.project_id = t1.project_id AND pm.user_id = $4::uuid
    )))
   +
   (SELECT COUNT(*) FROM tasks t
    WHERE t.created_by = $1::uuid AND t.deleted_at IS NULL
+   AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
    AND NOT EXISTS (
      SELECT 1 FROM activity_log al2
      WHERE al2.task_id = t.id AND al2.actor_id = $1::uuid AND al2.activity_type = 'task_created'
    )
-   AND ($2::boolean OR EXISTS (
+   AND ($3::boolean OR EXISTS (
      SELECT 1 FROM project_members pm
-     WHERE pm.project_id = t.project_id AND pm.user_id = $3::uuid
+     WHERE pm.project_id = t.project_id AND pm.user_id = $4::uuid
    )))
 )::bigint
 `
 
 type CountUserActivityParams struct {
-	ActorID       uuid.UUID `json:"actor_id"`
-	ViewerIsAdmin bool      `json:"viewer_is_admin"`
-	ViewerID      uuid.UUID `json:"viewer_id"`
+	ActorID           uuid.UUID   `json:"actor_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool        `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID   `json:"viewer_id"`
 }
 
 func (q *Queries) CountUserActivity(ctx context.Context, arg CountUserActivityParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countUserActivity, arg.ActorID, arg.ViewerIsAdmin, arg.ViewerID)
+	row := q.db.QueryRow(ctx, countUserActivity,
+		arg.ActorID,
+		arg.AllowedProjectIds,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
+	)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -361,18 +373,25 @@ SELECT COUNT(*)
 FROM projects p
 JOIN project_members pm ON p.id = pm.project_id
 WHERE pm.user_id = $1 AND p.deleted_at IS NULL
-  AND ($2::uuid IS NULL OR p.workspace_id = $2)
-  AND ($3::text IS NULL OR p.name ILIKE '%' || $3 || '%' OR p.project_key ILIKE '%' || $3 || '%' OR p.description ILIKE '%' || $3 || '%')
+  AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR p.workspace_id = $3)
+  AND ($4::text IS NULL OR p.name ILIKE '%' || $4 || '%' OR p.project_key ILIKE '%' || $4 || '%' OR p.description ILIKE '%' || $4 || '%')
 `
 
 type CountUserProjectsFilteredParams struct {
-	UserID      uuid.UUID   `json:"user_id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Search      pgtype.Text `json:"search"`
+	UserID            uuid.UUID   `json:"user_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	Search            pgtype.Text `json:"search"`
 }
 
 func (q *Queries) CountUserProjectsFiltered(ctx context.Context, arg CountUserProjectsFilteredParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countUserProjectsFiltered, arg.UserID, arg.WorkspaceID, arg.Search)
+	row := q.db.QueryRow(ctx, countUserProjectsFiltered,
+		arg.UserID,
+		arg.AllowedProjectIds,
+		arg.WorkspaceID,
+		arg.Search,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -1506,17 +1525,19 @@ const listAllProjectsFiltered = `-- name: ListAllProjectsFiltered :many
 SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, 'admin' AS role
 FROM projects p
 WHERE p.deleted_at IS NULL
-  AND ($3::uuid IS NULL OR p.workspace_id = $3)
-  AND ($4::text IS NULL OR p.name ILIKE '%' || $4 || '%' OR p.project_key ILIKE '%' || $4 || '%' OR p.description ILIKE '%' || $4 || '%')
+  AND ($3::uuid[] IS NULL OR p.id = ANY($3::uuid[]))
+  AND ($4::uuid IS NULL OR p.workspace_id = $4)
+  AND ($5::text IS NULL OR p.name ILIKE '%' || $5 || '%' OR p.project_key ILIKE '%' || $5 || '%' OR p.description ILIKE '%' || $5 || '%')
 ORDER BY p.name ASC
 LIMIT $1 OFFSET $2
 `
 
 type ListAllProjectsFilteredParams struct {
-	Limit       int32       `json:"limit"`
-	Offset      int32       `json:"offset"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Search      pgtype.Text `json:"search"`
+	Limit             int32       `json:"limit"`
+	Offset            int32       `json:"offset"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	Search            pgtype.Text `json:"search"`
 }
 
 type ListAllProjectsFilteredRow struct {
@@ -1539,6 +1560,7 @@ func (q *Queries) ListAllProjectsFiltered(ctx context.Context, arg ListAllProjec
 	rows, err := q.db.Query(ctx, listAllProjectsFiltered,
 		arg.Limit,
 		arg.Offset,
+		arg.AllowedProjectIds,
 		arg.WorkspaceID,
 		arg.Search,
 	)
@@ -2800,15 +2822,17 @@ JOIN task_assignees ta ON t.id = ta.task_id
 WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
   AND ps.state_type NOT IN ('completed', 'cancelled')
   AND ($4::uuid IS NULL OR p.workspace_id = $4)
+  AND ($5::uuid[] IS NULL OR p.id = ANY($5::uuid[]))
 ORDER BY t.updated_at DESC
 LIMIT $2 OFFSET $3
 `
 
 type ListTasksByAssigneeParams struct {
-	UserID      uuid.UUID   `json:"user_id"`
-	Limit       int32       `json:"limit"`
-	Offset      int32       `json:"offset"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	UserID            uuid.UUID   `json:"user_id"`
+	Limit             int32       `json:"limit"`
+	Offset            int32       `json:"offset"`
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
 }
 
 type ListTasksByAssigneeRow struct {
@@ -2830,6 +2854,7 @@ func (q *Queries) ListTasksByAssignee(ctx context.Context, arg ListTasksByAssign
 		arg.Limit,
 		arg.Offset,
 		arg.WorkspaceID,
+		arg.AllowedProjectIds,
 	)
 	if err != nil {
 		return nil, err
@@ -2875,9 +2900,10 @@ FROM (
   JOIN tasks t ON al.task_id = t.id
   JOIN projects p ON t.project_id = p.id
   WHERE al.actor_id = $1::uuid
-    AND ($2::boolean OR EXISTS (
+    AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
+    AND ($3::boolean OR EXISTS (
       SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t.project_id AND pm.user_id = $3::uuid
+      WHERE pm.project_id = t.project_id AND pm.user_id = $4::uuid
     ))
 
   UNION ALL
@@ -2892,25 +2918,27 @@ FROM (
   JOIN projects p ON t.project_id = p.id
   WHERE t.created_by = $1::uuid
     AND t.deleted_at IS NULL
+    AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
     AND NOT EXISTS (
       SELECT 1 FROM activity_log al
       WHERE al.task_id = t.id AND al.actor_id = $1::uuid AND al.activity_type = 'task_created'
     )
-    AND ($2::boolean OR EXISTS (
+    AND ($3::boolean OR EXISTS (
       SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t.project_id AND pm.user_id = $3::uuid
+      WHERE pm.project_id = t.project_id AND pm.user_id = $4::uuid
     ))
 ) combined
 ORDER BY created_at DESC
-LIMIT $5::int OFFSET $4::int
+LIMIT $6::int OFFSET $5::int
 `
 
 type ListUserActivityParams struct {
-	ActorID       uuid.UUID `json:"actor_id"`
-	ViewerIsAdmin bool      `json:"viewer_is_admin"`
-	ViewerID      uuid.UUID `json:"viewer_id"`
-	Offset        int32     `json:"offset"`
-	Limit         int32     `json:"limit"`
+	ActorID           uuid.UUID   `json:"actor_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool        `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID   `json:"viewer_id"`
+	Offset            int32       `json:"offset"`
+	Limit             int32       `json:"limit"`
 }
 
 type ListUserActivityRow struct {
@@ -2935,6 +2963,7 @@ type ListUserActivityRow struct {
 func (q *Queries) ListUserActivity(ctx context.Context, arg ListUserActivityParams) ([]ListUserActivityRow, error) {
 	rows, err := q.db.Query(ctx, listUserActivity,
 		arg.ActorID,
+		arg.AllowedProjectIds,
 		arg.ViewerIsAdmin,
 		arg.ViewerID,
 		arg.Offset,
@@ -2981,9 +3010,10 @@ FROM (
   FROM activity_log al
   JOIN tasks t1 ON al.task_id = t1.id
   WHERE al.actor_id = $1::uuid AND al.created_at >= $2::timestamptz
-    AND ($3::boolean OR EXISTS (
+    AND ($3::uuid[] IS NULL OR t1.project_id = ANY($3::uuid[]))
+    AND ($4::boolean OR EXISTS (
       SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t1.project_id AND pm.user_id = $4::uuid
+      WHERE pm.project_id = t1.project_id AND pm.user_id = $5::uuid
     ))
   GROUP BY DATE(al.created_at AT TIME ZONE 'UTC')
 
@@ -2992,13 +3022,14 @@ FROM (
   SELECT DATE(t.created_at AT TIME ZONE 'UTC') as activity_date, COUNT(*) as cnt
   FROM tasks t
   WHERE t.created_by = $1::uuid AND t.deleted_at IS NULL AND t.created_at >= $2::timestamptz
+    AND ($3::uuid[] IS NULL OR t.project_id = ANY($3::uuid[]))
     AND NOT EXISTS (
       SELECT 1 FROM activity_log al
       WHERE al.task_id = t.id AND al.actor_id = $1::uuid AND al.activity_type = 'task_created'
     )
-    AND ($3::boolean OR EXISTS (
+    AND ($4::boolean OR EXISTS (
       SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t.project_id AND pm.user_id = $4::uuid
+      WHERE pm.project_id = t.project_id AND pm.user_id = $5::uuid
     ))
   GROUP BY DATE(t.created_at AT TIME ZONE 'UTC')
 ) combined
@@ -3007,10 +3038,11 @@ ORDER BY activity_date ASC
 `
 
 type ListUserActivityDatesParams struct {
-	ActorID       uuid.UUID          `json:"actor_id"`
-	Since         pgtype.Timestamptz `json:"since"`
-	ViewerIsAdmin bool               `json:"viewer_is_admin"`
-	ViewerID      uuid.UUID          `json:"viewer_id"`
+	ActorID           uuid.UUID          `json:"actor_id"`
+	Since             pgtype.Timestamptz `json:"since"`
+	AllowedProjectIds []uuid.UUID        `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool               `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID          `json:"viewer_id"`
 }
 
 type ListUserActivityDatesRow struct {
@@ -3022,6 +3054,7 @@ func (q *Queries) ListUserActivityDates(ctx context.Context, arg ListUserActivit
 	rows, err := q.db.Query(ctx, listUserActivityDates,
 		arg.ActorID,
 		arg.Since,
+		arg.AllowedProjectIds,
 		arg.ViewerIsAdmin,
 		arg.ViewerID,
 	)
@@ -3111,18 +3144,20 @@ SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.crea
 FROM projects p
 JOIN project_members pm ON p.id = pm.project_id
 WHERE pm.user_id = $1 AND p.deleted_at IS NULL
-  AND ($4::uuid IS NULL OR p.workspace_id = $4)
-  AND ($5::text IS NULL OR p.name ILIKE '%' || $5 || '%' OR p.project_key ILIKE '%' || $5 || '%' OR p.description ILIKE '%' || $5 || '%')
+  AND ($4::uuid[] IS NULL OR p.id = ANY($4::uuid[]))
+  AND ($5::uuid IS NULL OR p.workspace_id = $5)
+  AND ($6::text IS NULL OR p.name ILIKE '%' || $6 || '%' OR p.project_key ILIKE '%' || $6 || '%' OR p.description ILIKE '%' || $6 || '%')
 ORDER BY p.name ASC
 LIMIT $2 OFFSET $3
 `
 
 type ListUserProjectsFilteredParams struct {
-	UserID      uuid.UUID   `json:"user_id"`
-	Limit       int32       `json:"limit"`
-	Offset      int32       `json:"offset"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Search      pgtype.Text `json:"search"`
+	UserID            uuid.UUID   `json:"user_id"`
+	Limit             int32       `json:"limit"`
+	Offset            int32       `json:"offset"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	Search            pgtype.Text `json:"search"`
 }
 
 type ListUserProjectsFilteredRow struct {
@@ -3146,6 +3181,7 @@ func (q *Queries) ListUserProjectsFiltered(ctx context.Context, arg ListUserProj
 		arg.UserID,
 		arg.Limit,
 		arg.Offset,
+		arg.AllowedProjectIds,
 		arg.WorkspaceID,
 		arg.Search,
 	)
@@ -3368,22 +3404,24 @@ const searchAllProjects = `-- name: SearchAllProjects :many
 SELECT p.id, p.project_key, p.name, p.description, p.icon_id
 FROM projects p
 WHERE p.deleted_at IS NULL
+  AND ($1::uuid[] IS NULL OR p.id = ANY($1::uuid[]))
   AND (
-    p.project_key ILIKE '%' || $1::text || '%'
-    OR p.name ILIKE '%' || $1::text || '%'
-    OR p.description ILIKE '%' || $1::text || '%'
+    p.project_key ILIKE '%' || $2::text || '%'
+    OR p.name ILIKE '%' || $2::text || '%'
+    OR p.description ILIKE '%' || $2::text || '%'
   )
 ORDER BY
-  CASE WHEN p.project_key ILIKE $1::text || '%' THEN 0
-       WHEN p.name ILIKE $1::text || '%' THEN 1
+  CASE WHEN p.project_key ILIKE $2::text || '%' THEN 0
+       WHEN p.name ILIKE $2::text || '%' THEN 1
        ELSE 2 END,
   p.name ASC
-LIMIT $2
+LIMIT $3
 `
 
 type SearchAllProjectsParams struct {
-	Query      string `json:"query"`
-	LimitCount int32  `json:"limit_count"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	Query             string      `json:"query"`
+	LimitCount        int32       `json:"limit_count"`
 }
 
 type SearchAllProjectsRow struct {
@@ -3396,7 +3434,7 @@ type SearchAllProjectsRow struct {
 
 // Admin variant: matches across all projects.
 func (q *Queries) SearchAllProjects(ctx context.Context, arg SearchAllProjectsParams) ([]SearchAllProjectsRow, error) {
-	rows, err := q.db.Query(ctx, searchAllProjects, arg.Query, arg.LimitCount)
+	rows, err := q.db.Query(ctx, searchAllProjects, arg.AllowedProjectIds, arg.Query, arg.LimitCount)
 	if err != nil {
 		return nil, err
 	}
@@ -3427,23 +3465,25 @@ SELECT p.id, p.project_key, p.name, p.description, p.icon_id
 FROM projects p
 JOIN project_members pm ON pm.project_id = p.id
 WHERE pm.user_id = $1 AND p.deleted_at IS NULL
+  AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))
   AND (
-    p.project_key ILIKE '%' || $2::text || '%'
-    OR p.name ILIKE '%' || $2::text || '%'
-    OR p.description ILIKE '%' || $2::text || '%'
+    p.project_key ILIKE '%' || $3::text || '%'
+    OR p.name ILIKE '%' || $3::text || '%'
+    OR p.description ILIKE '%' || $3::text || '%'
   )
 ORDER BY
-  CASE WHEN p.project_key ILIKE $2::text || '%' THEN 0
-       WHEN p.name ILIKE $2::text || '%' THEN 1
+  CASE WHEN p.project_key ILIKE $3::text || '%' THEN 0
+       WHEN p.name ILIKE $3::text || '%' THEN 1
        ELSE 2 END,
   p.name ASC
-LIMIT $3
+LIMIT $4
 `
 
 type SearchUserProjectsParams struct {
-	UserID     uuid.UUID `json:"user_id"`
-	Query      string    `json:"query"`
-	LimitCount int32     `json:"limit_count"`
+	UserID            uuid.UUID   `json:"user_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	Query             string      `json:"query"`
+	LimitCount        int32       `json:"limit_count"`
 }
 
 type SearchUserProjectsRow struct {
@@ -3457,7 +3497,12 @@ type SearchUserProjectsRow struct {
 // ==================== GLOBAL SEARCH ====================
 // Matches projects by key, name, or description across projects the user is a member of.
 func (q *Queries) SearchUserProjects(ctx context.Context, arg SearchUserProjectsParams) ([]SearchUserProjectsRow, error) {
-	rows, err := q.db.Query(ctx, searchUserProjects, arg.UserID, arg.Query, arg.LimitCount)
+	rows, err := q.db.Query(ctx, searchUserProjects,
+		arg.UserID,
+		arg.AllowedProjectIds,
+		arg.Query,
+		arg.LimitCount,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,7 @@ defineProps<{ noBs: boolean }>();
 
 const items = [
   { icon: KeyRound, title: "Single sign-on", body: "Google and Zitadel, alongside passwords." },
-  { icon: Terminal, title: "Tokens & CLI", body: "Read-only or read-write access tokens, plus a CLI." },
+  { icon: Terminal, title: "Tokens & CLI", body: "Fine-grained access tokens, per area and per project, plus a CLI." },
   { icon: BookOpen, title: "API docs", body: "Every endpoint, documented.", to: "/docs" },
   { icon: Filter, title: "Saved views", body: "Filter, group and sort. Keep it private or share it." },
   { icon: FileText, title: "Pages", body: "Rich-text docs that live next to the project." },

@@ -143,10 +143,16 @@ FROM notifications n
 JOIN tasks t ON n.task_id = t.id
 WHERE n.recipient_id = $1
   AND t.deleted_at IS NULL
+  AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
 `
 
-func (q *Queries) CountNotifications(ctx context.Context, recipientID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countNotifications, recipientID)
+type CountNotificationsParams struct {
+	RecipientID       uuid.UUID   `json:"recipient_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+}
+
+func (q *Queries) CountNotifications(ctx context.Context, arg CountNotificationsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countNotifications, arg.RecipientID, arg.AllowedProjectIds)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -159,10 +165,16 @@ JOIN tasks t ON n.task_id = t.id
 WHERE n.recipient_id = $1
   AND t.deleted_at IS NULL
   AND n.read_at IS NULL
+  AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
 `
 
-func (q *Queries) CountUnreadNotifications(ctx context.Context, recipientID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countUnreadNotifications, recipientID)
+type CountUnreadNotificationsParams struct {
+	RecipientID       uuid.UUID   `json:"recipient_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+}
+
+func (q *Queries) CountUnreadNotifications(ctx context.Context, arg CountUnreadNotificationsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUnreadNotifications, arg.RecipientID, arg.AllowedProjectIds)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -358,14 +370,16 @@ JOIN tasks t ON n.task_id = t.id
 JOIN projects p ON t.project_id = p.id
 WHERE n.recipient_id = $1
   AND t.deleted_at IS NULL
+  AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
 ORDER BY n.created_at DESC
-LIMIT $3 OFFSET $2
+LIMIT $4 OFFSET $3
 `
 
 type ListNotificationsParams struct {
-	RecipientID uuid.UUID `json:"recipient_id"`
-	Offset      int32     `json:"offset"`
-	Limit       int32     `json:"limit"`
+	RecipientID       uuid.UUID   `json:"recipient_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	Offset            int32       `json:"offset"`
+	Limit             int32       `json:"limit"`
 }
 
 type ListNotificationsRow struct {
@@ -391,7 +405,12 @@ type ListNotificationsRow struct {
 
 // A recipient's notifications, newest first, with task/project/actor display fields.
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error) {
-	rows, err := q.db.Query(ctx, listNotifications, arg.RecipientID, arg.Offset, arg.Limit)
+	rows, err := q.db.Query(ctx, listNotifications,
+		arg.RecipientID,
+		arg.AllowedProjectIds,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -447,32 +466,40 @@ func (q *Queries) LockNotificationSlot(ctx context.Context, arg LockNotification
 }
 
 const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
-UPDATE notifications
+UPDATE notifications n
 SET read_at = NOW()
-WHERE recipient_id = $1
-  AND read_at IS NULL
+WHERE n.recipient_id = $1
+  AND n.read_at IS NULL
+  AND ($2::uuid[] IS NULL OR n.task_id IN (SELECT ft.id FROM tasks ft WHERE ft.project_id = ANY($2::uuid[])))
 `
 
-func (q *Queries) MarkAllNotificationsRead(ctx context.Context, recipientID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, markAllNotificationsRead, recipientID)
+type MarkAllNotificationsReadParams struct {
+	RecipientID       uuid.UUID   `json:"recipient_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+}
+
+func (q *Queries) MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error {
+	_, err := q.db.Exec(ctx, markAllNotificationsRead, arg.RecipientID, arg.AllowedProjectIds)
 	return err
 }
 
 const markNotificationRead = `-- name: MarkNotificationRead :exec
-UPDATE notifications
+UPDATE notifications n
 SET read_at = NOW()
-WHERE id = $1
-  AND recipient_id = $2
-  AND read_at IS NULL
+WHERE n.id = $1
+  AND n.recipient_id = $2
+  AND n.read_at IS NULL
+  AND ($3::uuid[] IS NULL OR n.task_id IN (SELECT ft.id FROM tasks ft WHERE ft.project_id = ANY($3::uuid[])))
 `
 
 type MarkNotificationReadParams struct {
-	ID          uuid.UUID `json:"id"`
-	RecipientID uuid.UUID `json:"recipient_id"`
+	ID                uuid.UUID   `json:"id"`
+	RecipientID       uuid.UUID   `json:"recipient_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
 }
 
 func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error {
-	_, err := q.db.Exec(ctx, markNotificationRead, arg.ID, arg.RecipientID)
+	_, err := q.db.Exec(ctx, markNotificationRead, arg.ID, arg.RecipientID, arg.AllowedProjectIds)
 	return err
 }
 

@@ -32,7 +32,7 @@ const faqs = [
   },
   {
     q: "Does BureauCat have an API?",
-    a: "Yes. Every endpoint is documented with an OpenAPI spec and interactive docs. API tokens can be read-only or read-write, and the bureaucat binary doubles as a CLI.",
+    a: "Yes. Every endpoint is documented with an OpenAPI spec and interactive docs. API tokens are fine-grained: pick read or write per area (tasks, pages, cycles and more) and limit them to chosen projects. The bureaucat binary doubles as a CLI.",
   },
 ];
 </script>

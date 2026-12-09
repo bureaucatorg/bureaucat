@@ -107,7 +107,7 @@ const clients = computed<Client[]>(() => [
         </p>
         <p class="text-muted-foreground">
           Create a personal access token above and set it as <code class="font-mono text-xs">BUREAUCAT_TOKEN</code> (or paste it
-          in place of <code class="font-mono text-xs">&lt;YOUR_TOKEN&gt;</code>). A read-only token exposes only read tools.
+          in place of <code class="font-mono text-xs">&lt;YOUR_TOKEN&gt;</code>). Agents only see the tools your token's permissions cover, limited to its projects.
         </p>
       </div>
 

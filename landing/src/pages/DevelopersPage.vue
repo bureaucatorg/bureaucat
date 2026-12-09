@@ -34,7 +34,7 @@ bureaucat comment DEVOPS-780 "Approved, go ahead"`;
     </ul>
 
     <h2>Authentication</h2>
-    <p>Create a personal access token under <a :href="appLink('/settings')">Settings</a> in the app. Tokens start with <code>bcat_</code> and are either <strong>read-only</strong> (GET requests only) or <strong>read-write</strong>. Send the token as a Bearer token. All routes live under <code>/api/v1/</code>, and errors come back as JSON with a <code>message</code> field.</p>
+    <p>Create a personal access token under <a :href="appLink('/settings')">Settings</a> in the app. Tokens start with <code>bcat_</code> and are fine-grained: each area (tasks, pages, cycles, modules, views, project settings and more) gets <strong>none</strong>, <strong>read</strong> or <strong>read &amp; write</strong>, and a token can be limited to selected projects. A token never exceeds your own role. Send the token as a Bearer token. All routes live under <code>/api/v1/</code>, and errors come back as JSON with a <code>message</code> field.</p>
 
     <h2>Quickstart</h2>
     <pre><code>{{ quickstart }}</code></pre>

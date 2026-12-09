@@ -1288,7 +1288,10 @@ func (h *ModuleHandler) ListActiveModules(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	rows, err := h.store.ListActiveModulesForUser(ctx, userID)
+	rows, err := h.store.ListActiveModulesForUser(ctx, store.ListActiveModulesForUserParams{
+		UserID:            userID,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list active modules")
 	}

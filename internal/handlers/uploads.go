@@ -132,6 +132,17 @@ func (h *UploadHandler) Serve(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "upload not found")
 	}
+	if grant, ok := auth.PATGrantFromContext(ctx); ok && !grant.AllProjects {
+		userID, _ := uuid.Parse(c.Request().Header.Get(auth.HeaderUserID))
+		visible, err := h.store.UploadVisibleInProjects(ctx, store.UploadVisibleInProjectsParams{
+			UploadID:   uploadID,
+			UserID:     userID,
+			ProjectIds: grant.AllowedProjectIDs(),
+		})
+		if err != nil || !visible.Valid || !visible.Bool {
+			return echo.NewHTTPError(http.StatusNotFound, "upload not found")
+		}
+	}
 
 	// Stream file from S3
 	reader, err := h.uploadService.GetFile(upload.StoredName)

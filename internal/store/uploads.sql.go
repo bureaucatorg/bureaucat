@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createUpload = `-- name: CreateUpload :one
@@ -116,4 +117,48 @@ func (q *Queries) ListUploadsByUser(ctx context.Context, arg ListUploadsByUserPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const uploadVisibleInProjects = `-- name: UploadVisibleInProjects :one
+SELECT EXISTS (SELECT 1 FROM uploads u WHERE u.id = $1::uuid AND u.uploaded_by = $2::uuid)
+    OR EXISTS (
+        SELECT 1 FROM attachments a
+        JOIN tasks t ON a.entity_type = 'task' AND a.entity_id = t.id
+        WHERE a.upload_id = $1::uuid AND t.project_id = ANY($3::uuid[]))
+    OR EXISTS (
+        SELECT 1 FROM attachments a
+        JOIN comments cm ON a.entity_type = 'comment' AND a.entity_id = cm.id
+        JOIN tasks t ON cm.task_id = t.id
+        WHERE a.upload_id = $1::uuid AND t.project_id = ANY($3::uuid[]))
+    OR EXISTS (
+        SELECT 1 FROM projects p
+        WHERE p.id = ANY($3::uuid[])
+          AND (p.icon_id = $1::uuid OR p.cover_id = $1::uuid))
+    OR EXISTS (
+        SELECT 1 FROM tasks t
+        WHERE t.project_id = ANY($3::uuid[])
+          AND t.description LIKE '%/api/v1/uploads/' || $1::uuid::text || '%')
+    OR EXISTS (
+        SELECT 1 FROM comments cm
+        JOIN tasks t ON cm.task_id = t.id
+        WHERE t.project_id = ANY($3::uuid[])
+          AND cm.content LIKE '%/api/v1/uploads/' || $1::uuid::text || '%')
+    OR EXISTS (
+        SELECT 1 FROM pages pg
+        WHERE pg.project_id = ANY($3::uuid[])
+          AND pg.content LIKE '%/api/v1/uploads/' || $1::uuid::text || '%')
+`
+
+type UploadVisibleInProjectsParams struct {
+	UploadID   uuid.UUID   `json:"upload_id"`
+	UserID     uuid.UUID   `json:"user_id"`
+	ProjectIds []uuid.UUID `json:"project_ids"`
+}
+
+// Whether a project-limited token may read an upload: its own, or attached, embedded or used as an icon/cover in one of the projects.
+func (q *Queries) UploadVisibleInProjects(ctx context.Context, arg UploadVisibleInProjectsParams) (pgtype.Bool, error) {
+	row := q.db.QueryRow(ctx, uploadVisibleInProjects, arg.UploadID, arg.UserID, arg.ProjectIds)
+	var column_1 pgtype.Bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }

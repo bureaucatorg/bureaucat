@@ -47,6 +47,7 @@ JOIN tasks t ON n.task_id = t.id
 JOIN projects p ON t.project_id = p.id
 WHERE n.recipient_id = sqlc.arg('recipient_id')
   AND t.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
 ORDER BY n.created_at DESC
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
@@ -55,7 +56,8 @@ SELECT COUNT(*)
 FROM notifications n
 JOIN tasks t ON n.task_id = t.id
 WHERE n.recipient_id = sqlc.arg('recipient_id')
-  AND t.deleted_at IS NULL;
+  AND t.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]));
 
 -- name: CountUnreadNotifications :one
 SELECT COUNT(*)
@@ -63,20 +65,23 @@ FROM notifications n
 JOIN tasks t ON n.task_id = t.id
 WHERE n.recipient_id = sqlc.arg('recipient_id')
   AND t.deleted_at IS NULL
-  AND n.read_at IS NULL;
+  AND n.read_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]));
 
 -- name: MarkNotificationRead :exec
-UPDATE notifications
+UPDATE notifications n
 SET read_at = NOW()
-WHERE id = sqlc.arg('id')
-  AND recipient_id = sqlc.arg('recipient_id')
-  AND read_at IS NULL;
+WHERE n.id = sqlc.arg('id')
+  AND n.recipient_id = sqlc.arg('recipient_id')
+  AND n.read_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR n.task_id IN (SELECT ft.id FROM tasks ft WHERE ft.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[])));
 
 -- name: MarkAllNotificationsRead :exec
-UPDATE notifications
+UPDATE notifications n
 SET read_at = NOW()
-WHERE recipient_id = sqlc.arg('recipient_id')
-  AND read_at IS NULL;
+WHERE n.recipient_id = sqlc.arg('recipient_id')
+  AND n.read_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR n.task_id IN (SELECT ft.id FROM tasks ft WHERE ft.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[])));
 
 -- ==================== EMAIL DIGEST ====================
 

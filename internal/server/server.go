@@ -178,7 +178,7 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		srv.oauthHandler = handlers.NewOAuthHandler(srv.store, srv.authManager, srv.authHandler, devMode)
 		srv.ogHandler = handlers.NewOGHandler(srv.store)
 		srv.importHandler = handlers.NewImportHandler(srv.pool)
-		srv.patHandler = handlers.NewPATHandler(srv.store)
+		srv.patHandler = handlers.NewPATHandler(srv.store, srv.pool)
 		srv.feedbackHandler = handlers.NewFeedbackHandler(srv.pool, srv.store)
 		srv.searchHandler = handlers.NewSearchHandler(srv.store, store.NewSearchRunner(srv.pool))
 		srv.releasesHandler = handlers.NewReleasesHandler(srv.store)

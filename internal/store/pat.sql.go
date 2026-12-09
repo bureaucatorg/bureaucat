@@ -12,18 +12,72 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addPersonalAccessTokenProjects = `-- name: AddPersonalAccessTokenProjects :exec
+INSERT INTO personal_access_token_projects (token_id, project_id)
+SELECT $1::uuid, unnest($2::uuid[])
+ON CONFLICT DO NOTHING
+`
+
+type AddPersonalAccessTokenProjectsParams struct {
+	TokenID    uuid.UUID   `json:"token_id"`
+	ProjectIds []uuid.UUID `json:"project_ids"`
+}
+
+func (q *Queries) AddPersonalAccessTokenProjects(ctx context.Context, arg AddPersonalAccessTokenProjectsParams) error {
+	_, err := q.db.Exec(ctx, addPersonalAccessTokenProjects, arg.TokenID, arg.ProjectIds)
+	return err
+}
+
+const capPersonalAccessTokenExpiry = `-- name: CapPersonalAccessTokenExpiry :execrows
+UPDATE personal_access_tokens
+SET expires_at = NOW() + make_interval(days => $1::int)
+WHERE expires_at IS NULL OR expires_at > NOW() + make_interval(days => $1::int)
+`
+
+func (q *Queries) CapPersonalAccessTokenExpiry(ctx context.Context, maxDays int32) (int64, error) {
+	result, err := q.db.Exec(ctx, capPersonalAccessTokenExpiry, maxDays)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const countGrantableProjects = `-- name: CountGrantableProjects :one
+SELECT COUNT(*)
+FROM projects p
+WHERE p.id = ANY($1::uuid[])
+  AND p.deleted_at IS NULL
+  AND ($2::boolean OR EXISTS (
+      SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $3::uuid))
+`
+
+type CountGrantableProjectsParams struct {
+	ProjectIds []uuid.UUID `json:"project_ids"`
+	IsAdmin    bool        `json:"is_admin"`
+	UserID     uuid.UUID   `json:"user_id"`
+}
+
+// Projects a token may be limited to: live ones the user belongs to (any live one for admins).
+func (q *Queries) CountGrantableProjects(ctx context.Context, arg CountGrantableProjectsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countGrantableProjects, arg.ProjectIds, arg.IsAdmin, arg.UserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPersonalAccessToken = `-- name: CreatePersonalAccessToken :one
-INSERT INTO personal_access_tokens (user_id, name, token_hash, expires_at, scope)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, user_id, name, token_hash, expires_at, last_used_at, created_at, scope
+INSERT INTO personal_access_tokens (user_id, name, token_hash, expires_at, permissions, project_access)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, user_id, name, token_hash, expires_at, last_used_at, created_at, permissions, project_access
 `
 
 type CreatePersonalAccessTokenParams struct {
-	UserID    uuid.UUID          `json:"user_id"`
-	Name      string             `json:"name"`
-	TokenHash string             `json:"token_hash"`
-	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
-	Scope     string             `json:"scope"`
+	UserID        uuid.UUID          `json:"user_id"`
+	Name          string             `json:"name"`
+	TokenHash     string             `json:"token_hash"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	Permissions   []byte             `json:"permissions"`
+	ProjectAccess string             `json:"project_access"`
 }
 
 func (q *Queries) CreatePersonalAccessToken(ctx context.Context, arg CreatePersonalAccessTokenParams) (PersonalAccessToken, error) {
@@ -32,7 +86,8 @@ func (q *Queries) CreatePersonalAccessToken(ctx context.Context, arg CreatePerso
 		arg.Name,
 		arg.TokenHash,
 		arg.ExpiresAt,
-		arg.Scope,
+		arg.Permissions,
+		arg.ProjectAccess,
 	)
 	var i PersonalAccessToken
 	err := row.Scan(
@@ -43,7 +98,8 @@ func (q *Queries) CreatePersonalAccessToken(ctx context.Context, arg CreatePerso
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
-		&i.Scope,
+		&i.Permissions,
+		&i.ProjectAccess,
 	)
 	return i, err
 }
@@ -63,8 +119,20 @@ func (q *Queries) DeletePersonalAccessToken(ctx context.Context, arg DeletePerso
 	return err
 }
 
+const deletePersonalAccessTokenProjects = `-- name: DeletePersonalAccessTokenProjects :exec
+DELETE FROM personal_access_token_projects
+WHERE token_id = $1
+`
+
+func (q *Queries) DeletePersonalAccessTokenProjects(ctx context.Context, tokenID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePersonalAccessTokenProjects, tokenID)
+	return err
+}
+
 const getPersonalAccessTokenByHash = `-- name: GetPersonalAccessTokenByHash :one
-SELECT pat.id, pat.user_id, pat.expires_at, pat.last_used_at, pat.created_at, pat.scope,
+SELECT pat.id, pat.user_id, pat.expires_at, pat.last_used_at, pat.created_at,
+       pat.permissions, pat.project_access,
+       COALESCE((SELECT array_agg(tp.project_id) FROM personal_access_token_projects tp WHERE tp.token_id = pat.id), '{}')::uuid[] AS project_ids,
        u.username, u.user_type
 FROM personal_access_tokens pat
 JOIN users u ON pat.user_id = u.id
@@ -74,14 +142,16 @@ WHERE pat.token_hash = $1
 `
 
 type GetPersonalAccessTokenByHashRow struct {
-	ID         uuid.UUID          `json:"id"`
-	UserID     uuid.UUID          `json:"user_id"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	Scope      string             `json:"scope"`
-	Username   string             `json:"username"`
-	UserType   string             `json:"user_type"`
+	ID            uuid.UUID          `json:"id"`
+	UserID        uuid.UUID          `json:"user_id"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	LastUsedAt    pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	Permissions   []byte             `json:"permissions"`
+	ProjectAccess string             `json:"project_access"`
+	ProjectIds    []uuid.UUID        `json:"project_ids"`
+	Username      string             `json:"username"`
+	UserType      string             `json:"user_type"`
 }
 
 func (q *Queries) GetPersonalAccessTokenByHash(ctx context.Context, tokenHash string) (GetPersonalAccessTokenByHashRow, error) {
@@ -93,27 +163,71 @@ func (q *Queries) GetPersonalAccessTokenByHash(ctx context.Context, tokenHash st
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
-		&i.Scope,
+		&i.Permissions,
+		&i.ProjectAccess,
+		&i.ProjectIds,
 		&i.Username,
 		&i.UserType,
 	)
 	return i, err
 }
 
+const listPersonalAccessTokenProjectsByUser = `-- name: ListPersonalAccessTokenProjectsByUser :many
+SELECT tp.token_id, p.id AS project_id, p.project_key, p.name
+FROM personal_access_token_projects tp
+JOIN personal_access_tokens pat ON pat.id = tp.token_id
+JOIN projects p ON p.id = tp.project_id
+WHERE pat.user_id = $1
+ORDER BY p.project_key ASC
+`
+
+type ListPersonalAccessTokenProjectsByUserRow struct {
+	TokenID    uuid.UUID `json:"token_id"`
+	ProjectID  uuid.UUID `json:"project_id"`
+	ProjectKey string    `json:"project_key"`
+	Name       string    `json:"name"`
+}
+
+func (q *Queries) ListPersonalAccessTokenProjectsByUser(ctx context.Context, userID uuid.UUID) ([]ListPersonalAccessTokenProjectsByUserRow, error) {
+	rows, err := q.db.Query(ctx, listPersonalAccessTokenProjectsByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonalAccessTokenProjectsByUserRow{}
+	for rows.Next() {
+		var i ListPersonalAccessTokenProjectsByUserRow
+		if err := rows.Scan(
+			&i.TokenID,
+			&i.ProjectID,
+			&i.ProjectKey,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonalAccessTokensByUser = `-- name: ListPersonalAccessTokensByUser :many
-SELECT id, name, expires_at, last_used_at, created_at, scope
+SELECT id, name, expires_at, last_used_at, created_at, permissions, project_access
 FROM personal_access_tokens
 WHERE user_id = $1
 ORDER BY created_at DESC
 `
 
 type ListPersonalAccessTokensByUserRow struct {
-	ID         uuid.UUID          `json:"id"`
-	Name       string             `json:"name"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	Scope      string             `json:"scope"`
+	ID            uuid.UUID          `json:"id"`
+	Name          string             `json:"name"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	LastUsedAt    pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	Permissions   []byte             `json:"permissions"`
+	ProjectAccess string             `json:"project_access"`
 }
 
 func (q *Queries) ListPersonalAccessTokensByUser(ctx context.Context, userID uuid.UUID) ([]ListPersonalAccessTokensByUserRow, error) {
@@ -131,7 +245,8 @@ func (q *Queries) ListPersonalAccessTokensByUser(ctx context.Context, userID uui
 			&i.ExpiresAt,
 			&i.LastUsedAt,
 			&i.CreatedAt,
-			&i.Scope,
+			&i.Permissions,
+			&i.ProjectAccess,
 		); err != nil {
 			return nil, err
 		}
@@ -143,6 +258,52 @@ func (q *Queries) ListPersonalAccessTokensByUser(ctx context.Context, userID uui
 	return items, nil
 }
 
+const updatePersonalAccessTokenGrant = `-- name: UpdatePersonalAccessTokenGrant :one
+UPDATE personal_access_tokens
+SET permissions = $3, project_access = $4
+WHERE id = $1 AND user_id = $2
+RETURNING id, user_id, name, expires_at, last_used_at, created_at, permissions, project_access
+`
+
+type UpdatePersonalAccessTokenGrantParams struct {
+	ID            uuid.UUID `json:"id"`
+	UserID        uuid.UUID `json:"user_id"`
+	Permissions   []byte    `json:"permissions"`
+	ProjectAccess string    `json:"project_access"`
+}
+
+type UpdatePersonalAccessTokenGrantRow struct {
+	ID            uuid.UUID          `json:"id"`
+	UserID        uuid.UUID          `json:"user_id"`
+	Name          string             `json:"name"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	LastUsedAt    pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	Permissions   []byte             `json:"permissions"`
+	ProjectAccess string             `json:"project_access"`
+}
+
+func (q *Queries) UpdatePersonalAccessTokenGrant(ctx context.Context, arg UpdatePersonalAccessTokenGrantParams) (UpdatePersonalAccessTokenGrantRow, error) {
+	row := q.db.QueryRow(ctx, updatePersonalAccessTokenGrant,
+		arg.ID,
+		arg.UserID,
+		arg.Permissions,
+		arg.ProjectAccess,
+	)
+	var i UpdatePersonalAccessTokenGrantRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+		&i.CreatedAt,
+		&i.Permissions,
+		&i.ProjectAccess,
+	)
+	return i, err
+}
+
 const updatePersonalAccessTokenLastUsed = `-- name: UpdatePersonalAccessTokenLastUsed :exec
 UPDATE personal_access_tokens
 SET last_used_at = NOW()
@@ -152,42 +313,4 @@ WHERE id = $1
 func (q *Queries) UpdatePersonalAccessTokenLastUsed(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, updatePersonalAccessTokenLastUsed, id)
 	return err
-}
-
-const updatePersonalAccessTokenScope = `-- name: UpdatePersonalAccessTokenScope :one
-UPDATE personal_access_tokens
-SET scope = $3
-WHERE id = $1 AND user_id = $2
-RETURNING id, user_id, name, expires_at, last_used_at, created_at, scope
-`
-
-type UpdatePersonalAccessTokenScopeParams struct {
-	ID     uuid.UUID `json:"id"`
-	UserID uuid.UUID `json:"user_id"`
-	Scope  string    `json:"scope"`
-}
-
-type UpdatePersonalAccessTokenScopeRow struct {
-	ID         uuid.UUID          `json:"id"`
-	UserID     uuid.UUID          `json:"user_id"`
-	Name       string             `json:"name"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	Scope      string             `json:"scope"`
-}
-
-func (q *Queries) UpdatePersonalAccessTokenScope(ctx context.Context, arg UpdatePersonalAccessTokenScopeParams) (UpdatePersonalAccessTokenScopeRow, error) {
-	row := q.db.QueryRow(ctx, updatePersonalAccessTokenScope, arg.ID, arg.UserID, arg.Scope)
-	var i UpdatePersonalAccessTokenScopeRow
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.Name,
-		&i.ExpiresAt,
-		&i.LastUsedAt,
-		&i.CreatedAt,
-		&i.Scope,
-	)
-	return i, err
 }

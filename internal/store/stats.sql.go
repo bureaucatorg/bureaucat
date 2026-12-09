@@ -430,10 +430,16 @@ SELECT p.project_key, p.name, w.workspace_key
 FROM projects p
 JOIN workspaces w ON p.workspace_id = w.id
 WHERE p.deleted_at IS NULL AND w.deleted_at IS NULL
-  AND ($1::uuid IS NULL OR EXISTS (
-      SELECT 1 FROM project_members vm WHERE vm.project_id = p.id AND vm.user_id = $1::uuid))
+  AND ($1::uuid[] IS NULL OR p.id = ANY($1::uuid[]))
+  AND ($2::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM project_members vm WHERE vm.project_id = p.id AND vm.user_id = $2::uuid))
 ORDER BY p.project_key ASC
 `
+
+type ListGraphProjectOptionsParams struct {
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerID          pgtype.UUID `json:"viewer_id"`
+}
 
 type ListGraphProjectOptionsRow struct {
 	ProjectKey   string `json:"project_key"`
@@ -441,8 +447,8 @@ type ListGraphProjectOptionsRow struct {
 	WorkspaceKey string `json:"workspace_key"`
 }
 
-func (q *Queries) ListGraphProjectOptions(ctx context.Context, viewerID pgtype.UUID) ([]ListGraphProjectOptionsRow, error) {
-	rows, err := q.db.Query(ctx, listGraphProjectOptions, viewerID)
+func (q *Queries) ListGraphProjectOptions(ctx context.Context, arg ListGraphProjectOptionsParams) ([]ListGraphProjectOptionsRow, error) {
+	rows, err := q.db.Query(ctx, listGraphProjectOptions, arg.AllowedProjectIds, arg.ViewerID)
 	if err != nil {
 		return nil, err
 	}
@@ -464,13 +470,21 @@ func (q *Queries) ListGraphProjectOptions(ctx context.Context, viewerID pgtype.U
 const listGraphUserOptions = `-- name: ListGraphUserOptions :many
 SELECT u.username, u.email, u.first_name, u.last_name
 FROM users u
-WHERE $1::uuid IS NULL OR EXISTS (
+WHERE ($1::uuid IS NULL OR EXISTS (
     SELECT 1 FROM project_members um
     JOIN project_members vm ON vm.project_id = um.project_id
     JOIN projects p ON p.id = um.project_id AND p.deleted_at IS NULL
-    WHERE um.user_id = u.id AND vm.user_id = $1::uuid)
+    WHERE um.user_id = u.id AND vm.user_id = $1::uuid))
+  AND ($2::uuid[] IS NULL OR EXISTS (
+    SELECT 1 FROM project_members am
+    WHERE am.user_id = u.id AND am.project_id = ANY($2::uuid[])))
 ORDER BY u.first_name ASC, u.last_name ASC
 `
+
+type ListGraphUserOptionsParams struct {
+	ViewerID          pgtype.UUID `json:"viewer_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+}
 
 type ListGraphUserOptionsRow struct {
 	Username  string `json:"username"`
@@ -479,8 +493,8 @@ type ListGraphUserOptionsRow struct {
 	LastName  string `json:"last_name"`
 }
 
-func (q *Queries) ListGraphUserOptions(ctx context.Context, viewerID pgtype.UUID) ([]ListGraphUserOptionsRow, error) {
-	rows, err := q.db.Query(ctx, listGraphUserOptions, viewerID)
+func (q *Queries) ListGraphUserOptions(ctx context.Context, arg ListGraphUserOptionsParams) ([]ListGraphUserOptionsRow, error) {
+	rows, err := q.db.Query(ctx, listGraphUserOptions, arg.ViewerID, arg.AllowedProjectIds)
 	if err != nil {
 		return nil, err
 	}
@@ -508,20 +522,27 @@ const listGraphWorkspaceOptions = `-- name: ListGraphWorkspaceOptions :many
 SELECT w.workspace_key, w.name
 FROM workspaces w
 WHERE w.deleted_at IS NULL
-  AND ($1::uuid IS NULL OR EXISTS (
+  AND ($1::uuid[] IS NULL OR EXISTS (
+      SELECT 1 FROM projects ap WHERE ap.workspace_id = w.id AND ap.id = ANY($1::uuid[])))
+  AND ($2::uuid IS NULL OR EXISTS (
       SELECT 1 FROM projects p
       JOIN project_members vm ON vm.project_id = p.id
-      WHERE p.workspace_id = w.id AND p.deleted_at IS NULL AND vm.user_id = $1::uuid))
+      WHERE p.workspace_id = w.id AND p.deleted_at IS NULL AND vm.user_id = $2::uuid))
 ORDER BY w.name ASC
 `
+
+type ListGraphWorkspaceOptionsParams struct {
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerID          pgtype.UUID `json:"viewer_id"`
+}
 
 type ListGraphWorkspaceOptionsRow struct {
 	WorkspaceKey string `json:"workspace_key"`
 	Name         string `json:"name"`
 }
 
-func (q *Queries) ListGraphWorkspaceOptions(ctx context.Context, viewerID pgtype.UUID) ([]ListGraphWorkspaceOptionsRow, error) {
-	rows, err := q.db.Query(ctx, listGraphWorkspaceOptions, viewerID)
+func (q *Queries) ListGraphWorkspaceOptions(ctx context.Context, arg ListGraphWorkspaceOptionsParams) ([]ListGraphWorkspaceOptionsRow, error) {
+	rows, err := q.db.Query(ctx, listGraphWorkspaceOptions, arg.AllowedProjectIds, arg.ViewerID)
 	if err != nil {
 		return nil, err
 	}
@@ -559,25 +580,27 @@ LEFT JOIN users u ON ta.user_id = u.id
 WHERE t.deleted_at IS NULL
   AND p.deleted_at IS NULL
   AND w.deleted_at IS NULL
-  AND ($1::text IS NULL OR w.workspace_key = $1::text)
-  AND (COALESCE(cardinality($2::text[]), 0) = 0 OR p.project_key = ANY($2::text[]))
-  AND (COALESCE(cardinality($3::text[]), 0) = 0 OR ps.state_type::text = ANY($3::text[]))
-  AND (COALESCE(cardinality($4::text[]), 0) = 0
-       OR c.username = ANY($4::text[])
+  AND ($1::uuid[] IS NULL OR p.id = ANY($1::uuid[]))
+  AND ($2::text IS NULL OR w.workspace_key = $2::text)
+  AND (COALESCE(cardinality($3::text[]), 0) = 0 OR p.project_key = ANY($3::text[]))
+  AND (COALESCE(cardinality($4::text[]), 0) = 0 OR ps.state_type::text = ANY($4::text[]))
+  AND (COALESCE(cardinality($5::text[]), 0) = 0
+       OR c.username = ANY($5::text[])
        OR EXISTS (
            SELECT 1 FROM task_assignees fa JOIN users fu ON fa.user_id = fu.id
-           WHERE fa.task_id = t.id AND fu.username = ANY($4::text[])))
-  AND ($5::uuid IS NULL OR EXISTS (
-      SELECT 1 FROM project_members vm WHERE vm.project_id = p.id AND vm.user_id = $5::uuid))
+           WHERE fa.task_id = t.id AND fu.username = ANY($5::text[])))
+  AND ($6::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM project_members vm WHERE vm.project_id = p.id AND vm.user_id = $6::uuid))
 ORDER BY p.project_key ASC, t.task_number ASC
 `
 
 type ListTaskAssignmentsForGraphParams struct {
-	WorkspaceKey pgtype.Text `json:"workspace_key"`
-	ProjectKeys  []string    `json:"project_keys"`
-	StateTypes   []string    `json:"state_types"`
-	Usernames    []string    `json:"usernames"`
-	ViewerID     pgtype.UUID `json:"viewer_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	WorkspaceKey      pgtype.Text `json:"workspace_key"`
+	ProjectKeys       []string    `json:"project_keys"`
+	StateTypes        []string    `json:"state_types"`
+	Usernames         []string    `json:"usernames"`
+	ViewerID          pgtype.UUID `json:"viewer_id"`
 }
 
 type ListTaskAssignmentsForGraphRow struct {
@@ -612,6 +635,7 @@ type ListTaskAssignmentsForGraphRow struct {
 // The usernames filter keeps whole tasks the user created or is assigned to.
 func (q *Queries) ListTaskAssignmentsForGraph(ctx context.Context, arg ListTaskAssignmentsForGraphParams) ([]ListTaskAssignmentsForGraphRow, error) {
 	rows, err := q.db.Query(ctx, listTaskAssignmentsForGraph,
+		arg.AllowedProjectIds,
 		arg.WorkspaceKey,
 		arg.ProjectKeys,
 		arg.StateTypes,

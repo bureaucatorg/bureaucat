@@ -148,6 +148,7 @@ LEFT JOIN LATERAL (
     WHERE mt.module_id = m.id
 ) stats ON TRUE
 WHERE m.deleted_at IS NULL AND m.status = 'in_progress'
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
 ORDER BY COALESCE(m.end_date, '9999-12-31'::date) ASC, p.name ASC;
 
 -- name: CountProjectModules :one

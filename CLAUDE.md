@@ -106,8 +106,16 @@ Files: posts' `metadata.files` ride along as `ChatFile`s (in `Meta.Chat` message
 ```
 ANY /mcp    # MCP server, stateless Streamable HTTP (exception to the /api/v1 prefix rule)
 ```
-`internal/mcpserver` builds its tools from `assistant.Catalog()`, so new catalog tools appear automatically. Tools taking `upload_id` are excluded, read_only PATs only see GET tools, GETs are annotated `readOnlyHint` and `Confirm` tools `destructiveHint`. Calls run via `Service.RunTool` and are logged with via `mcp`.
+`internal/mcpserver` builds its tools from `assistant.Catalog()`, so new catalog tools appear automatically. Tools taking `upload_id` are excluded, a PAT only sees tools its grant covers (and calls carry the grant into the in-process router), GETs are annotated `readOnlyHint` and `Confirm` tools `destructiveHint`. Calls run via `Service.RunTool` and are logged with via `mcp`.
 The `bureaucat api <tool>` CLI (`internal/cli/api.go`) is also generated from the catalog and sends `Tool.BuildRequest` over HTTP with the saved PAT. `internal/server/catalog_drift_test.go` fails when an `/api/v1` route has no catalog tool and isn't listed in `nonCatalogRoutes`.
+
+### Personal Access Tokens (fine-grained)
+```
+GET|POST       /api/v1/me/tokens            # List (+ max_lifetime_days) / create; PATs rejected
+PATCH|DELETE   /api/v1/me/tokens/:tokenId   # Replace grant (permissions, project_access, project_ids) / delete
+GET|PUT        /api/v1/admin/settings/pat   # max_lifetime_days (null = no limit); lowering shortens existing tokens
+```
+A grant is none/read/write per category (`internal/auth/pat_grant.go`) plus all or selected projects. `internal/auth/pat_routes.go` maps every route to its category; `EnforcePATPermissions` refuses unmapped routes, and `pat_routes_drift_test.go` fails when a route is neither mapped nor in `patDeniedRoutes`. The grant rides in the request context: `ProjectMiddleware` 404s other projects, and cross-project queries take `allowed_project_ids` (nil = no limit). Expiry is required at creation (null only while no admin max) and can't be edited; effective access is still capped by the user's role.
 
 ### Workflow Routes (project-scoped)
 ```

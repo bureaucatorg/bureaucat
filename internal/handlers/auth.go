@@ -426,18 +426,20 @@ func (h *AuthHandler) MyTasks(c *echo.Context) error {
 	ctx := c.Request().Context()
 
 	tasks, err := h.store.ListTasksByAssignee(ctx, store.ListTasksByAssigneeParams{
-		UserID:      userID,
-		Limit:       int32(perPage),
-		Offset:      int32(offset),
-		WorkspaceID: workspaceParam,
+		UserID:            userID,
+		Limit:             int32(perPage),
+		Offset:            int32(offset),
+		WorkspaceID:       workspaceParam,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list tasks")
 	}
 
 	total, err := h.store.CountTasksByAssignee(ctx, store.CountTasksByAssigneeParams{
-		UserID:      userID,
-		WorkspaceID: workspaceParam,
+		UserID:            userID,
+		WorkspaceID:       workspaceParam,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count tasks")
@@ -749,20 +751,22 @@ func (h *AuthHandler) GetUserActivity(c *echo.Context) error {
 	}
 
 	activities, err := h.store.ListUserActivity(ctx, store.ListUserActivityParams{
-		ActorID:       userID,
-		ViewerIsAdmin: viewerIsAdmin,
-		ViewerID:      viewerID,
-		Limit:         int32(perPage),
-		Offset:        int32(offset),
+		ActorID:           userID,
+		ViewerIsAdmin:     viewerIsAdmin,
+		ViewerID:          viewerID,
+		Limit:             int32(perPage),
+		Offset:            int32(offset),
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list user activity")
 	}
 
 	total, err := h.store.CountUserActivity(ctx, store.CountUserActivityParams{
-		ActorID:       userID,
-		ViewerIsAdmin: viewerIsAdmin,
-		ViewerID:      viewerID,
+		ActorID:           userID,
+		ViewerIsAdmin:     viewerIsAdmin,
+		ViewerID:          viewerID,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count user activity")
@@ -826,10 +830,11 @@ func (h *AuthHandler) GetUserActivityGraph(c *echo.Context) error {
 	}
 
 	dates, err := h.store.ListUserActivityDates(ctx, store.ListUserActivityDatesParams{
-		ActorID:       userID,
-		Since:         pgtype.Timestamptz{Time: since, Valid: true},
-		ViewerIsAdmin: viewerIsAdmin,
-		ViewerID:      viewerID,
+		ActorID:           userID,
+		Since:             pgtype.Timestamptz{Time: since, Valid: true},
+		ViewerIsAdmin:     viewerIsAdmin,
+		ViewerID:          viewerID,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list activity dates")

@@ -10,7 +10,7 @@ const items = [
   { icon: Workflow, title: "Workflows", body: "Allowed transitions, who may move a task, auto-assign on entering a state." },
   { icon: ClipboardList, title: "Templates", body: "Typed, required fields that render into the description. Make them mandatory per project." },
   { icon: KeyRound, title: "Single sign-on (SSO)", body: "Google and Zitadel alongside passwords. Limit sign-in to your email domains and deactivate users." },
-  { icon: Terminal, title: "Tokens & CLI", body: "Read-only or read-write API tokens, plus a CLI." },
+  { icon: Terminal, title: "Tokens & CLI", body: "Fine-grained API tokens, per area and per project, plus a CLI." },
   { icon: BookOpen, title: "API docs", body: "Every endpoint, documented.", to: appLink("/docs") },
   { icon: Filter, title: "Saved views", body: "Filter, group and sort. Keep it private or share it." },
   { icon: FileText, title: "Pages", body: "Rich-text docs that live next to the project." },

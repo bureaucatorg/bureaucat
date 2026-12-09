@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { Key, Bell, Trash2, Loader2, Plus, Copy, Check, Eye, EyeOff, CalendarIcon, X, Clock, Plug, FileCode } from "lucide-vue-next";
-import { getLocalTimeZone, today } from "@internationalized/date";
-import { cn } from "@/lib/utils";
-import type { DateValue } from "reka-ui";
+import { Key, Bell, Trash2, Loader2, Plus, Copy, Check, Eye, EyeOff, CalendarIcon, Clock, Plug, FileCode, Pencil } from "lucide-vue-next";
+import { PAT_CATEGORIES } from "~/composables/usePAT";
+import type { PAToken } from "~/composables/usePAT";
 
 definePageMeta({
   middleware: ["auth"],
@@ -10,70 +9,24 @@ definePageMeta({
 
 useSeoMeta({ title: "Settings" });
 
-const { listTokens, createToken, updateTokenScope, deleteToken } = usePAT();
+const { listTokens, deleteToken } = usePAT();
 
-type PATScope = "read_only" | "read_write";
-
-interface TokenInfo {
-  id: string;
-  name: string;
-  token?: string;
-  scope: PATScope;
-  expires_at: string | null;
-  last_used_at: string | null;
-  created_at: string;
-}
-
-// Token list state
-const tokens = ref<TokenInfo[]>([]);
+const tokens = ref<PAToken[]>([]);
+const maxLifetimeDays = ref<number | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
 
-// Create form state
-const newTokenName = ref("");
-const newTokenScope = ref<PATScope>("read_write");
-const expiryDate = ref<DateValue>();
-const expiryHour = ref("23");
-const expiryMinute = ref("59");
-const expiryPopoverOpen = ref(false);
-const createLoading = ref(false);
+const showGrantDialog = ref(false);
+const editingToken = ref<PAToken | null>(null);
 
-// Per-row scope update state
-const scopeUpdating = ref<Record<string, boolean>>({});
-
-async function handleScopeChange(token: TokenInfo, scope: PATScope) {
-  if (token.scope === scope) return;
-  scopeUpdating.value[token.id] = true;
-  const result = await updateTokenScope(token.id, scope);
-  scopeUpdating.value[token.id] = false;
-  if (result.success) {
-    token.scope = scope;
-  } else {
-    error.value = result.error || "Failed to update scope";
-  }
-}
-
-// Created token dialog
 const showCreatedDialog = ref(false);
 const createdToken = ref<string | null>(null);
 const copied = ref(false);
 const tokenRevealed = ref(true);
 
-// Delete dialog state
 const showDeleteDialog = ref(false);
 const deleteLoading = ref(false);
-const tokenToDelete = ref<TokenInfo | null>(null);
-
-const minDate = today(getLocalTimeZone()).add({ days: 1 });
-
-const hours = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-const minutes = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
-
-const formattedExpiry = computed(() => {
-  if (!expiryDate.value) return "";
-  const d = expiryDate.value;
-  return `${String(d.day).padStart(2, "0")}-${String(d.month).padStart(2, "0")}-${d.year} ${expiryHour.value}:${expiryMinute.value}`;
-});
+const tokenToDelete = ref<PAToken | null>(null);
 
 async function fetchTokens() {
   loading.value = true;
@@ -81,45 +34,47 @@ async function fetchTokens() {
   const result = await listTokens();
   if (result.success && result.data) {
     tokens.value = result.data.tokens || [];
+    maxLifetimeDays.value = result.data.max_lifetime_days;
   } else {
     error.value = result.error || "Failed to fetch tokens";
   }
   loading.value = false;
 }
 
-async function handleCreate() {
-  if (!newTokenName.value.trim()) return;
+function openCreate() {
+  editingToken.value = null;
+  showGrantDialog.value = true;
+}
 
-  createLoading.value = true;
-  error.value = null;
+function openEdit(token: PAToken) {
+  editingToken.value = token;
+  showGrantDialog.value = true;
+}
 
-  // Convert DateValue + time to RFC3339 string for the API
-  let expiresAt: string | undefined;
-  if (expiryDate.value) {
-    const d = expiryDate.value;
-    expiresAt = `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}T${expiryHour.value}:${expiryMinute.value}:00Z`;
-  }
-
-  const result = await createToken(newTokenName.value.trim(), newTokenScope.value, expiresAt);
-  createLoading.value = false;
-
-  if (result.success && result.data?.token) {
-    createdToken.value = result.data.token;
+async function onTokenSaved(token: PAToken) {
+  if (token.token) {
+    createdToken.value = token.token;
     copied.value = false;
     tokenRevealed.value = true;
     showCreatedDialog.value = true;
-    newTokenName.value = "";
-    newTokenScope.value = "read_write";
-    expiryDate.value = undefined;
-    expiryHour.value = "23";
-    expiryMinute.value = "59";
-    await fetchTokens();
-  } else {
-    error.value = result.error || "Failed to create token";
   }
+  await fetchTokens();
 }
 
-function confirmDelete(token: TokenInfo) {
+function permissionSummary(token: PAToken) {
+  return PAT_CATEGORIES.filter((c) => token.permissions[c.key] && token.permissions[c.key] !== "none").map((c) => ({
+    key: c.key,
+    label: c.label,
+    write: token.permissions[c.key] === "write",
+  }));
+}
+
+function projectSummary(token: PAToken) {
+  if (token.project_access === "all") return "All projects";
+  return token.projects.map((p) => p.project_key).join(", ") || "No projects";
+}
+
+function confirmDelete(token: PAToken) {
   tokenToDelete.value = token;
   showDeleteDialog.value = true;
 }
@@ -165,10 +120,6 @@ function formatDate(dateStr: string | null) {
 function isExpired(dateStr: string | null) {
   if (!dateStr) return false;
   return new Date(dateStr) < new Date();
-}
-
-function onExpirySelect(date: DateValue) {
-  expiryDate.value = date;
 }
 
 const { fetchNotificationSettings, updateEmailNotifications } = useNotifications();
@@ -249,109 +200,26 @@ onMounted(() => {
 
             <!-- Personal Access Tokens Section -->
             <div>
-              <div class="mb-4">
-                <h2 class="flex items-center gap-2 text-lg font-semibold">
-                  <Key class="size-5" />
-                  Personal Access Tokens
-                </h2>
-                <p class="mt-1 text-sm text-muted-foreground">
-                  Tokens authenticate API requests. Choose <span class="font-medium">Read only</span> to restrict a token to safe methods (GET), or <span class="font-medium">Read &amp; write</span> for full access. Scope can be changed anytime.
-                </p>
+              <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h2 class="flex items-center gap-2 text-lg font-semibold">
+                    <Key class="size-5" />
+                    Personal Access Tokens
+                  </h2>
+                  <p class="mt-1 text-sm text-muted-foreground">
+                    Tokens authenticate API, CLI and MCP requests. Grant each one only the permissions and projects it needs; you can change them anytime.
+                  </p>
+                </div>
+                <Button class="shrink-0" @click="openCreate">
+                  <Plus class="mr-2 size-4" />
+                  New token
+                </Button>
               </div>
 
               <div v-if="error" role="alert" class="mb-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
                 {{ error }}
               </div>
 
-              <!-- Create Token Form -->
-              <Card class="mb-6">
-                <CardHeader>
-                  <CardTitle class="text-base">Create a new token</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <form class="flex flex-col gap-4 sm:flex-row sm:items-end sm:flex-wrap" @submit.prevent="handleCreate">
-                    <div class="flex-1 space-y-2 sm:min-w-[14rem]">
-                      <Label for="token-name">Name</Label>
-                      <Input
-                        id="token-name"
-                        v-model="newTokenName"
-                        placeholder="e.g. CI/CD pipeline"
-                        :maxlength="100"
-                      />
-                    </div>
-                    <div class="w-full space-y-2 sm:w-44">
-                      <Label for="token-scope">Permissions</Label>
-                      <Select v-model="newTokenScope">
-                        <SelectTrigger id="token-scope" class="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="read_write">Read &amp; write</SelectItem>
-                          <SelectItem value="read_only">Read only</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div class="w-full space-y-2 sm:w-56">
-                      <Label>Expiry (optional)</Label>
-                      <Popover v-model:open="expiryPopoverOpen">
-                        <PopoverTrigger as-child>
-                          <Button
-                            variant="outline"
-                            :class="cn('w-full justify-start text-left font-normal', !expiryDate && 'text-muted-foreground')"
-                          >
-                            <CalendarIcon class="mr-2 size-4" />
-                            <span>{{ formattedExpiry || 'Pick a date' }}</span>
-                            <button
-                              v-if="expiryDate"
-                              type="button"
-                              class="ml-auto text-muted-foreground hover:text-foreground"
-                              @click.stop="expiryDate = undefined"
-                            >
-                              <X class="size-3.5" />
-                            </button>
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent class="w-auto p-0" align="start">
-                          <Calendar
-                            :model-value="expiryDate"
-                            :min-value="minDate"
-                            @update:model-value="onExpirySelect"
-                          />
-                          <div class="border-t px-3 py-3">
-                            <div class="flex items-center gap-2">
-                              <Clock class="size-4 text-muted-foreground" />
-                              <Select v-model="expiryHour">
-                                <SelectTrigger class="h-8 w-[4.5rem]">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem v-for="h in hours" :key="h" :value="h">{{ h }}</SelectItem>
-                                </SelectContent>
-                              </Select>
-                              <span class="text-sm font-medium text-muted-foreground">:</span>
-                              <Select v-model="expiryMinute">
-                                <SelectTrigger class="h-8 w-[4.5rem]">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem v-for="m in minutes" :key="m" :value="m">{{ m }}</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          </div>
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                    <Button type="submit" :disabled="createLoading || !newTokenName.trim()" class="shrink-0">
-                      <Loader2 v-if="createLoading" class="mr-2 size-4 animate-spin" />
-                      <Plus v-else class="mr-2 size-4" />
-                      Create Token
-                    </Button>
-                  </form>
-                </CardContent>
-              </Card>
-
-              <!-- Tokens List -->
               <div v-if="loading" class="flex items-center justify-center py-12">
                 <Loader2 class="size-6 animate-spin text-muted-foreground" />
               </div>
@@ -364,14 +232,14 @@ onMounted(() => {
                   <Key class="size-6 text-muted-foreground" />
                 </div>
                 <p class="mt-3 text-sm text-muted-foreground">No tokens yet</p>
-                <p class="mt-1 text-xs text-muted-foreground/70">Create a token above to get started</p>
+                <p class="mt-1 text-xs text-muted-foreground/70">Create one to get started</p>
               </div>
 
               <div v-else class="space-y-3">
                 <div
                   v-for="token in tokens"
                   :key="token.id"
-                  class="group flex items-center justify-between rounded-lg border bg-card px-4 py-3 transition-colors hover:bg-muted/50"
+                  class="group flex items-start justify-between gap-2 rounded-lg border bg-card px-4 py-3 transition-colors hover:bg-muted/50"
                 >
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
@@ -383,26 +251,23 @@ onMounted(() => {
                       >
                         Expired
                       </span>
-                      <Select
-                        :model-value="token.scope"
-                        :disabled="scopeUpdating[token.id]"
-                        @update:model-value="(v) => handleScopeChange(token, v as PATScope)"
+                    </div>
+                    <p class="mt-1.5 truncate text-xs text-muted-foreground" :title="projectSummary(token)">
+                      {{ projectSummary(token) }}
+                    </p>
+                    <div class="mt-1.5 flex flex-wrap gap-1">
+                      <span
+                        v-for="perm in permissionSummary(token)"
+                        :key="perm.key"
+                        :class="[
+                          'rounded-full px-2 py-0.5 text-[10px] font-medium',
+                          perm.write
+                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                            : 'bg-muted text-muted-foreground',
+                        ]"
                       >
-                        <SelectTrigger
-                          :class="[
-                            'h-6 w-auto gap-1 rounded-full border-0 px-2 py-0 text-[10px] font-medium shadow-none focus:ring-0',
-                            token.scope === 'read_only'
-                              ? 'bg-muted text-muted-foreground hover:bg-muted/80'
-                              : 'bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-400',
-                          ]"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="read_write">Read &amp; write</SelectItem>
-                          <SelectItem value="read_only">Read only</SelectItem>
-                        </SelectContent>
-                      </Select>
+                        {{ perm.label }} · {{ perm.write ? "RW" : "R" }}
+                      </span>
                     </div>
                     <div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                       <span class="flex items-center gap-1">
@@ -425,15 +290,26 @@ onMounted(() => {
                       </span>
                     </div>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Delete token"
-                    class="shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
-                    @click="confirmDelete(token)"
-                  >
-                    <Trash2 class="size-4" />
-                  </Button>
+                  <div class="flex shrink-0 gap-1 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Edit token permissions"
+                      class="text-muted-foreground hover:text-foreground"
+                      @click="openEdit(token)"
+                    >
+                      <Pencil class="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Delete token"
+                      class="text-muted-foreground hover:text-destructive"
+                      @click="confirmDelete(token)"
+                    >
+                      <Trash2 class="size-4" />
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -469,6 +345,13 @@ onMounted(() => {
             </div>
           </div>
         </div>
+
+        <TokenGrantDialog
+          v-model:open="showGrantDialog"
+          :token="editingToken"
+          :max-lifetime-days="maxLifetimeDays"
+          @saved="onTokenSaved"
+        />
 
         <!-- Token Created Dialog -->
         <Dialog v-model:open="showCreatedDialog">

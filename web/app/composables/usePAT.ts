@@ -1,100 +1,110 @@
-export type PATScope = "read_only" | "read_write";
+export type PATLevel = "none" | "read" | "write";
+export type PATProjectAccess = "all" | "selected";
 
-interface PAToken {
+export const PAT_CATEGORIES = [
+  { key: "tasks", label: "Tasks", description: "Tasks, comments, attachments, subtasks, blockers, reactions, activity" },
+  { key: "pages", label: "Pages", description: "Project pages" },
+  { key: "cycles", label: "Cycles", description: "Cycles and their tasks" },
+  { key: "modules", label: "Modules", description: "Modules, their tasks and members" },
+  { key: "views", label: "Views", description: "Saved views" },
+  { key: "project_settings", label: "Project settings", description: "Members, states, labels, templates, workflow, project edits" },
+  { key: "projects", label: "Projects", description: "List, view and create projects" },
+  { key: "workspaces", label: "Workspaces", description: "Workspaces and their members" },
+  { key: "uploads", label: "Uploads", description: "Upload and download files" },
+  { key: "notifications", label: "Notifications", description: "Inbox and notification settings" },
+  { key: "profile", label: "Profile", description: "User profiles, releases, feedback. Every token can read who it belongs to." },
+] as const;
+
+export type PATCategory = (typeof PAT_CATEGORIES)[number]["key"];
+export type PATPermissions = Record<PATCategory, PATLevel>;
+
+export interface PATProject {
+  id: string;
+  project_key: string;
+  name: string;
+}
+
+export interface PAToken {
   id: string;
   name: string;
   token?: string;
-  scope: PATScope;
+  permissions: PATPermissions;
+  project_access: PATProjectAccess;
+  projects: PATProject[];
   expires_at: string | null;
   last_used_at: string | null;
   created_at: string;
 }
 
+export interface PATGrant {
+  permissions: PATPermissions;
+  project_access: PATProjectAccess;
+  project_ids: string[];
+}
+
 interface PATokenListResponse {
   tokens: PAToken[];
+  max_lifetime_days: number | null;
+}
+
+export function emptyPATPermissions(level: PATLevel = "none"): PATPermissions {
+  return Object.fromEntries(PAT_CATEGORIES.map((c) => [c.key, level])) as PATPermissions;
 }
 
 export function usePAT() {
   const { getAuthHeader } = useAuth();
 
-  async function listTokens(): Promise<{
-    success: boolean;
-    data?: PATokenListResponse;
-    error?: string;
-  }> {
+  async function request<T>(url: string, init: RequestInit, fallback: string): Promise<{ success: boolean; data?: T; error?: string }> {
     try {
-      const res = await fetch("/api/v1/me/tokens", {
-        headers: getAuthHeader(),
-      });
+      const res = await fetch(url, init);
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        return { success: false, error: data?.message || "Failed to fetch tokens" };
+        return { success: false, error: data?.message || fallback };
       }
-      const data = await res.json();
+      const data = await res.json().catch(() => undefined);
       return { success: true, data };
     } catch {
       return { success: false, error: "Network error" };
     }
   }
 
-  async function createToken(
-    name: string,
-    scope: PATScope,
-    expiresAt?: string,
-  ): Promise<{ success: boolean; data?: PAToken; error?: string }> {
-    try {
-      const res = await fetch("/api/v1/me/tokens", {
+  function listTokens() {
+    return request<PATokenListResponse>("/api/v1/me/tokens", { headers: getAuthHeader() }, "Failed to fetch tokens");
+  }
+
+  // expiresAt is an RFC3339 time, or null for no expiration.
+  function createToken(name: string, expiresAt: string | null, grant: PATGrant) {
+    return request<PAToken>(
+      "/api/v1/me/tokens",
+      {
         method: "POST",
         headers: { ...getAuthHeader(), "Content-Type": "application/json" },
-        body: JSON.stringify({ name, scope, expires_at: expiresAt || null }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        return { success: false, error: data?.message || "Failed to create token" };
-      }
-      const data = await res.json();
-      return { success: true, data };
-    } catch {
-      return { success: false, error: "Network error" };
-    }
+        body: JSON.stringify({ name, expires_at: expiresAt, ...grant }),
+      },
+      "Failed to create token",
+    );
   }
 
-  async function updateTokenScope(
-    id: string,
-    scope: PATScope,
-  ): Promise<{ success: boolean; data?: PAToken; error?: string }> {
-    try {
-      const res = await fetch(`/api/v1/me/tokens/${id}`, {
+  function updateToken(id: string, grant: PATGrant) {
+    return request<PAToken>(
+      `/api/v1/me/tokens/${id}`,
+      {
         method: "PATCH",
         headers: { ...getAuthHeader(), "Content-Type": "application/json" },
-        body: JSON.stringify({ scope }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        return { success: false, error: data?.message || "Failed to update token" };
-      }
-      const data = await res.json();
-      return { success: true, data };
-    } catch {
-      return { success: false, error: "Network error" };
-    }
+        body: JSON.stringify(grant),
+      },
+      "Failed to update token",
+    );
   }
 
-  async function deleteToken(id: string): Promise<{ success: boolean; error?: string }> {
-    try {
-      const res = await fetch(`/api/v1/me/tokens/${id}`, {
-        method: "DELETE",
-        headers: getAuthHeader(),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        return { success: false, error: data?.message || "Failed to delete token" };
-      }
-      return { success: true };
-    } catch {
-      return { success: false, error: "Network error" };
-    }
+  function deleteToken(id: string) {
+    return request<unknown>(`/api/v1/me/tokens/${id}`, { method: "DELETE", headers: getAuthHeader() }, "Failed to delete token");
   }
 
-  return { listTokens, createToken, updateTokenScope, deleteToken };
+  function listGrantableProjects(search: string) {
+    const q = search ? `&search=${encodeURIComponent(search)}` : "";
+    return request<{ projects: PATProject[] }>(`/api/v1/projects?per_page=50${q}`, { headers: getAuthHeader() }, "Failed to fetch projects");
+  }
+
+  return { listTokens, createToken, updateToken, deleteToken, listGrantableProjects };
 }

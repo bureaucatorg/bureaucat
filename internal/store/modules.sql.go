@@ -378,8 +378,14 @@ LEFT JOIN LATERAL (
     WHERE mt.module_id = m.id
 ) stats ON TRUE
 WHERE m.deleted_at IS NULL AND m.status = 'in_progress'
+  AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))
 ORDER BY COALESCE(m.end_date, '9999-12-31'::date) ASC, p.name ASC
 `
+
+type ListActiveModulesForUserParams struct {
+	UserID            uuid.UUID   `json:"user_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+}
 
 type ListActiveModulesForUserRow struct {
 	ID             uuid.UUID          `json:"id"`
@@ -407,8 +413,8 @@ type ListActiveModulesForUserRow struct {
 // "Active" modules across all projects the user is a member of. Uses the
 // explicit status enum (modules don't derive status from dates the way cycles
 // do). in_progress is the natural "currently being worked on" state.
-func (q *Queries) ListActiveModulesForUser(ctx context.Context, userID uuid.UUID) ([]ListActiveModulesForUserRow, error) {
-	rows, err := q.db.Query(ctx, listActiveModulesForUser, userID)
+func (q *Queries) ListActiveModulesForUser(ctx context.Context, arg ListActiveModulesForUserParams) ([]ListActiveModulesForUserRow, error) {
+	rows, err := q.db.Query(ctx, listActiveModulesForUser, arg.UserID, arg.AllowedProjectIds)
 	if err != nil {
 		return nil, err
 	}

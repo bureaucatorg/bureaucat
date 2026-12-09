@@ -24,6 +24,14 @@ func NewSearchHandler(s store.Querier, runner *store.SearchRunner) *SearchHandle
 	return &SearchHandler{store: s, runner: runner}
 }
 
+var searchCategory = map[string]auth.PATCategory{"tasks": auth.PATTasks, "pages": auth.PATPages}
+
+// patAllows reports whether the request's PAT, if any, may read cat.
+func patAllows(c *echo.Context, cat auth.PATCategory) bool {
+	grant, ok := auth.PATGrantFromContext(c.Request().Context())
+	return !ok || grant.Allows(cat, auth.PATRead)
+}
+
 // Per-category result cap. Kept small so the palette stays responsive and the
 // total payload is bounded regardless of query breadth.
 const searchResultLimit = 8
@@ -111,17 +119,21 @@ func (h *SearchHandler) AdvancedSearch(c *echo.Context) error {
 	if perPage < 1 || perPage > 100 {
 		perPage = 20
 	}
+	if !patAllows(c, searchCategory[kind]) {
+		return echo.NewHTTPError(http.StatusForbidden, "token lacks permission "+string(searchCategory[kind])+":read")
+	}
 	query := store.ParseSearchQuery(c.QueryParam("q"))
 	resp := AdvancedSearchResponse{Type: kind, Query: query, Tasks: []store.TaskSearchHit{}, Pages: []store.PageSearchHit{}, Page: page, PerPage: perPage}
 	if query.IsEmpty() {
 		return c.JSON(http.StatusOK, resp)
 	}
 	params := store.SearchParams{
-		CallerID: userID,
-		IsAdmin:  c.Request().Header.Get(auth.HeaderUserType) == "admin",
-		Query:    query,
-		Limit:    int32(perPage),
-		Offset:   int32((page - 1) * perPage),
+		CallerID:   userID,
+		IsAdmin:    c.Request().Header.Get(auth.HeaderUserType) == "admin",
+		Query:      query,
+		Limit:      int32(perPage),
+		Offset:     int32((page - 1) * perPage),
+		ProjectIDs: auth.AllowedProjectIDs(c.Request().Context()),
 	}
 	ctx := c.Request().Context()
 	if kind == "tasks" {
@@ -164,23 +176,30 @@ func (h *SearchHandler) Search(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 	isAdmin := c.Request().Header.Get(auth.HeaderUserType) == "admin"
-	params := store.SearchParams{CallerID: userID, IsAdmin: isAdmin, Query: parsed, Limit: searchResultLimit}
+	params := store.SearchParams{CallerID: userID, IsAdmin: isAdmin, Query: parsed, Limit: searchResultLimit, ProjectIDs: auth.AllowedProjectIDs(ctx)}
 
-	if resp.Tasks, _, err = h.runner.SearchTasks(ctx, params); err != nil {
-		return searchError(err)
+	if patAllows(c, auth.PATTasks) {
+		if resp.Tasks, _, err = h.runner.SearchTasks(ctx, params); err != nil {
+			return searchError(err)
+		}
 	}
-	if resp.Pages, _, err = h.runner.SearchPages(ctx, params); err != nil {
-		return searchError(err)
+	if patAllows(c, auth.PATPages) {
+		if resp.Pages, _, err = h.runner.SearchPages(ctx, params); err != nil {
+			return searchError(err)
+		}
 	}
 	if q == "" || len(parsed.Operators) > 0 {
 		return c.JSON(http.StatusOK, resp)
 	}
 
 	// Cycles
-	if isAdmin {
+	switch {
+	case !patAllows(c, auth.PATCycles):
+	case isAdmin:
 		rows, err := h.store.SearchAllCycles(ctx, store.SearchAllCyclesParams{
-			Query:      q,
-			LimitCount: searchResultLimit,
+			Query:             q,
+			LimitCount:        searchResultLimit,
+			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to search cycles")
@@ -197,11 +216,12 @@ func (h *SearchHandler) Search(c *echo.Context) error {
 				ProjectName: r.ProjectName,
 			}
 		}
-	} else {
+	default:
 		rows, err := h.store.SearchUserCycles(ctx, store.SearchUserCyclesParams{
-			UserID:     userID,
-			Query:      q,
-			LimitCount: searchResultLimit,
+			UserID:            userID,
+			Query:             q,
+			LimitCount:        searchResultLimit,
+			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to search cycles")
@@ -221,10 +241,13 @@ func (h *SearchHandler) Search(c *echo.Context) error {
 	}
 
 	// Projects
-	if isAdmin {
+	switch {
+	case !patAllows(c, auth.PATProjects):
+	case isAdmin:
 		rows, err := h.store.SearchAllProjects(ctx, store.SearchAllProjectsParams{
-			Query:      q,
-			LimitCount: searchResultLimit,
+			Query:             q,
+			LimitCount:        searchResultLimit,
+			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to search projects")
@@ -239,11 +262,12 @@ func (h *SearchHandler) Search(c *echo.Context) error {
 				IconURL:     pgtypeUUIDToURL(r.IconID),
 			}
 		}
-	} else {
+	default:
 		rows, err := h.store.SearchUserProjects(ctx, store.SearchUserProjectsParams{
-			UserID:     userID,
-			Query:      q,
-			LimitCount: searchResultLimit,
+			UserID:            userID,
+			Query:             q,
+			LimitCount:        searchResultLimit,
+			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to search projects")

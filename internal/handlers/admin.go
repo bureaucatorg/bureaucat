@@ -1242,16 +1242,26 @@ func graphViewer(c *echo.Context) (pgtype.UUID, error) {
 // taskGraphFilters lists filter choices; a null viewer means no membership scoping.
 func (h *AdminHandler) taskGraphFilters(c *echo.Context, viewer pgtype.UUID) error {
 	ctx := c.Request().Context()
+	allowed := auth.AllowedProjectIDs(ctx)
 
-	workspaces, err := h.store.ListGraphWorkspaceOptions(ctx, viewer)
+	workspaces, err := h.store.ListGraphWorkspaceOptions(ctx, store.ListGraphWorkspaceOptionsParams{
+		ViewerID:          viewer,
+		AllowedProjectIds: allowed,
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load workspaces")
 	}
-	projects, err := h.store.ListGraphProjectOptions(ctx, viewer)
+	projects, err := h.store.ListGraphProjectOptions(ctx, store.ListGraphProjectOptionsParams{
+		ViewerID:          viewer,
+		AllowedProjectIds: allowed,
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load projects")
 	}
-	users, err := h.store.ListGraphUserOptions(ctx, viewer)
+	users, err := h.store.ListGraphUserOptions(ctx, store.ListGraphUserOptionsParams{
+		ViewerID:          viewer,
+		AllowedProjectIds: allowed,
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load users")
 	}
@@ -1320,10 +1330,11 @@ func (h *AdminHandler) taskGraph(c *echo.Context, viewer pgtype.UUID) error {
 	ctx := c.Request().Context()
 
 	params := store.ListTaskAssignmentsForGraphParams{
-		ProjectKeys: splitCSVParam(c.QueryParam("projects")),
-		StateTypes:  splitCSVParam(c.QueryParam("state_types")),
-		Usernames:   splitCSVParam(c.QueryParam("users")),
-		ViewerID:    viewer,
+		ProjectKeys:       splitCSVParam(c.QueryParam("projects")),
+		StateTypes:        splitCSVParam(c.QueryParam("state_types")),
+		Usernames:         splitCSVParam(c.QueryParam("users")),
+		ViewerID:          viewer,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 	}
 	if ws := strings.TrimSpace(c.QueryParam("workspace")); ws != "" {
 		params.WorkspaceKey = pgtype.Text{String: ws, Valid: true}

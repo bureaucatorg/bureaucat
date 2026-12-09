@@ -65,20 +65,27 @@ func (h *NotificationHandler) ListNotifications(c *echo.Context) error {
 	ctx := c.Request().Context()
 
 	rows, err := h.store.ListNotifications(ctx, store.ListNotificationsParams{
-		RecipientID: userID,
-		Limit:       int32(perPage),
-		Offset:      int32(offset),
+		RecipientID:       userID,
+		Limit:             int32(perPage),
+		Offset:            int32(offset),
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list notifications")
 	}
 
-	total, err := h.store.CountNotifications(ctx, userID)
+	total, err := h.store.CountNotifications(ctx, store.CountNotificationsParams{
+		RecipientID:       userID,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count notifications")
 	}
 
-	unread, err := h.store.CountUnreadNotifications(ctx, userID)
+	unread, err := h.store.CountUnreadNotifications(ctx, store.CountUnreadNotificationsParams{
+		RecipientID:       userID,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count unread notifications")
 	}
@@ -138,7 +145,11 @@ func (h *NotificationHandler) GetUnreadCount(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid user")
 	}
 
-	count, err := h.store.CountUnreadNotifications(c.Request().Context(), userID)
+	ctx := c.Request().Context()
+	count, err := h.store.CountUnreadNotifications(ctx, store.CountUnreadNotificationsParams{
+		RecipientID:       userID,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count unread notifications")
 	}
@@ -158,9 +169,11 @@ func (h *NotificationHandler) MarkRead(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid notification id")
 	}
 
-	if err := h.store.MarkNotificationRead(c.Request().Context(), store.MarkNotificationReadParams{
-		ID:          notificationID,
-		RecipientID: userID,
+	ctx := c.Request().Context()
+	if err := h.store.MarkNotificationRead(ctx, store.MarkNotificationReadParams{
+		ID:                notificationID,
+		RecipientID:       userID,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
 	}); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to mark notification read")
 	}
@@ -175,7 +188,11 @@ func (h *NotificationHandler) MarkAllRead(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid user")
 	}
 
-	if err := h.store.MarkAllNotificationsRead(c.Request().Context(), userID); err != nil {
+	ctx := c.Request().Context()
+	if err := h.store.MarkAllNotificationsRead(ctx, store.MarkAllNotificationsReadParams{
+		RecipientID:       userID,
+		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+	}); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to mark notifications read")
 	}
 

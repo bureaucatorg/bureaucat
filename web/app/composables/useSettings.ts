@@ -60,6 +60,11 @@ export interface SearchSettings {
   typo_threshold: number;
 }
 
+export interface PATSettings {
+  max_lifetime_days: number | null;
+  tokens_shortened?: number;
+}
+
 export interface SignupSettings {
   enabled: boolean;
 }
@@ -332,6 +337,45 @@ export function useSettings() {
       const data = await response.json();
       if (!response.ok) {
         return { success: false, error: data.message || "Failed to update search settings" };
+      }
+      return { success: true, data };
+    } catch {
+      return { success: false, error: "Network error" };
+    }
+  }
+
+  // --- Personal Access Token Settings ---
+
+  async function fetchPATSettings(): Promise<{ success: boolean; data?: PATSettings; error?: string }> {
+    try {
+      const response = await fetch("/api/v1/admin/settings/pat", {
+        headers: { ...getAuthHeader() },
+        credentials: "include",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        return { success: false, error: data.message || "Failed to fetch token settings" };
+      }
+      return { success: true, data };
+    } catch {
+      return { success: false, error: "Network error" };
+    }
+  }
+
+  async function updatePATSettings(settings: PATSettings): Promise<{ success: boolean; data?: PATSettings; error?: string }> {
+    try {
+      const response = await fetch("/api/v1/admin/settings/pat", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeader(),
+        },
+        credentials: "include",
+        body: JSON.stringify(settings),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        return { success: false, error: data.message || "Failed to update token settings" };
       }
       return { success: true, data };
     } catch {
@@ -748,6 +792,8 @@ export function useSettings() {
     updateNewUserDefaults,
     fetchSearchSettings,
     updateSearchSettings,
+    fetchPATSettings,
+    updatePATSettings,
     fetchUpdateCheckSettings,
     updateUpdateCheckSettings,
     fetchMattermostSettings,

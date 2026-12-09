@@ -10,7 +10,7 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
-    "@lucide/vue": "^1.88.0",
+    "@lucide/vue": "^1.89.0",
     "@nuxtjs/color-mode": "^4.0.0",
     "@scalar/api-reference": "^1.65.1",
     "@tanstack/vue-table": "^8.21.3",
