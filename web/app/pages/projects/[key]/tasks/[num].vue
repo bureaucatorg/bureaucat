@@ -898,15 +898,24 @@ onDataChanged(() => loadData(true));
             <div class="w-full border-border pl-8 md:sticky md:top-24 md:w-64 md:shrink-0 md:self-start md:border-l">
               <div class="divide-y divide-border">
                 <!-- State -->
-                <div class="flex items-center justify-between py-3">
-                  <p class="text-xs text-muted-foreground">State</p>
-                  <TaskStateSelector
-                    :states="states"
-                    :model-value="currentTask.state_id"
+                <div class="py-3">
+                  <div class="flex items-center justify-between">
+                    <p class="text-xs text-muted-foreground">State</p>
+                    <TaskStateSelector
+                      :states="states"
+                      :model-value="currentTask.state_id"
+                      :task="currentTask"
+                      :disabled="!isMember || updating"
+                      compact
+                      @update:model-value="handleStateChange"
+                    />
+                  </div>
+                  <TaskNextSteps
                     :task="currentTask"
-                    :disabled="!isMember || updating"
-                    compact
-                    @update:model-value="handleStateChange"
+                    :states="states"
+                    :members="members"
+                    :activities="activities"
+                    :can-edit="isMember"
                   />
                 </div>
 
