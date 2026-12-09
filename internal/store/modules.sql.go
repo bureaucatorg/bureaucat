@@ -568,7 +568,7 @@ func (q *Queries) ListModuleTaskIDs(ctx context.Context, moduleID uuid.UUID) ([]
 }
 
 const listModuleTasks = `-- name: ListModuleTasks :many
-SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority,
+SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.estimate,
        t.start_date, t.due_date, t.created_by, t.created_at, t.updated_at,
        u.first_name AS creator_first_name, u.last_name AS creator_last_name, u.avatar_url AS creator_avatar_url,
        p.project_key,
@@ -599,6 +599,7 @@ type ListModuleTasksRow struct {
 	Description      pgtype.Text        `json:"description"`
 	StateID          uuid.UUID          `json:"state_id"`
 	Priority         int32              `json:"priority"`
+	Estimate         pgtype.Int4        `json:"estimate"`
 	StartDate        pgtype.Timestamptz `json:"start_date"`
 	DueDate          pgtype.Timestamptz `json:"due_date"`
 	CreatedBy        uuid.UUID          `json:"created_by"`
@@ -630,6 +631,7 @@ func (q *Queries) ListModuleTasks(ctx context.Context, arg ListModuleTasksParams
 			&i.Description,
 			&i.StateID,
 			&i.Priority,
+			&i.Estimate,
 			&i.StartDate,
 			&i.DueDate,
 			&i.CreatedBy,

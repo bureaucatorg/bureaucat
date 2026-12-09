@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
   ChevronLeft,
+  Kanban,
+  ListTodo,
   Loader2,
   Plus,
   Layers,
@@ -10,7 +12,7 @@ import {
   CalendarDays,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
-import type { ModuleStatus, ModuleTask } from "~/types";
+import type { ModuleStatus, ModuleTask, Task } from "~/types";
 import { MODULE_STATUSES } from "~/types";
 
 definePageMeta({ middleware: ["auth"] });
@@ -54,6 +56,15 @@ const canManage = computed(
     !currentProject.value?.disabled
 );
 const removingTaskId = ref<string | null>(null);
+const { user } = useAuth();
+
+const viewMode = computed(() => (route.query.view === "board" ? "board" : "list"));
+function setViewMode(v: string | number) {
+  router.replace({ query: { ...route.query, view: v === "board" ? "board" : undefined } });
+}
+const boardTasks = computed<Task[]>(() =>
+  tasks.value.map((t) => ({ ...t, creator_username: "", comment_count: 0, created_at: "", updated_at: "" })),
+);
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -339,11 +350,31 @@ watch(moduleId, async () => {
             </div>
           </header>
 
-          <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div
+            :class="
+              viewMode === 'board'
+                ? 'flex flex-col-reverse gap-6'
+                : 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]'
+            "
+          >
             <!-- LEFT: Task list -->
             <section class="min-w-0">
-              <div class="mb-4 flex items-center justify-between">
-                <h2 class="text-lg font-semibold">Tasks</h2>
+              <div class="mb-4 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <h2 class="text-lg font-semibold">Tasks</h2>
+                  <Tabs :model-value="viewMode" @update:model-value="setViewMode">
+                    <TabsList class="h-8">
+                      <TabsTrigger value="list" class="gap-1.5 px-2.5 text-xs">
+                        <ListTodo class="size-3.5" />
+                        List
+                      </TabsTrigger>
+                      <TabsTrigger value="board" class="gap-1.5 px-2.5 text-xs">
+                        <Kanban class="size-3.5" />
+                        Board
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
                 <Button v-if="canManage" size="sm" @click="showAddTask = true">
                   <Plus class="mr-1.5 size-4" />
                   Add Task
@@ -363,6 +394,20 @@ watch(moduleId, async () => {
                 </div>
               </div>
 
+              <KanbanBoard
+                v-else-if="viewMode === 'board'"
+                class="mx-[calc(50%-(100vw-var(--app-inset,0px))/2)] px-4"
+                :tasks="boardTasks"
+                :states="states"
+                :members="projectMembers"
+                :labels="projectLabels"
+                :project-key="projectKey"
+                :is-member="canManage"
+                group-by="state"
+                :current-user-id="user?.id"
+                @refresh="reloadTasksAndMetrics"
+              />
+
               <SubtaskList
                 v-else
                 :subtasks="tasks"
@@ -379,7 +424,13 @@ watch(moduleId, async () => {
             </section>
 
             <!-- RIGHT: Metrics + Members -->
-            <aside class="space-y-6">
+            <aside
+              :class="
+                viewMode === 'board'
+                  ? 'grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3'
+                  : 'space-y-6'
+              "
+            >
               <ProgressCard :metrics="metrics" />
 
               <StateBreakdownCard

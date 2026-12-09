@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
   ChevronLeft,
+  Kanban,
+  ListTodo,
   Loader2,
   Plus,
   Pencil,
@@ -10,7 +12,7 @@ import {
   X,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
-import type { CycleAssigneeSummary, CycleTask } from "~/types";
+import type { CycleAssigneeSummary, CycleTask, Task } from "~/types";
 
 definePageMeta({ middleware: ["auth"] });
 
@@ -57,6 +59,15 @@ const canManage = computed(
     !currentProject.value?.disabled
 );
 const removingTaskId = ref<string | null>(null);
+const { user } = useAuth();
+
+const viewMode = computed(() => (route.query.view === "board" ? "board" : "list"));
+function setViewMode(v: string | number) {
+  router.replace({ query: { ...route.query, view: v === "board" ? "board" : undefined } });
+}
+const boardTasks = computed<Task[]>(() =>
+  tasks.value.map((t) => ({ ...t, creator_username: "", comment_count: 0, created_at: "", updated_at: "" })),
+);
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -263,11 +274,31 @@ watch(cycleId, async () => {
             </div>
           </header>
 
-          <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div
+            :class="
+              viewMode === 'board'
+                ? 'flex flex-col-reverse gap-6'
+                : 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]'
+            "
+          >
             <!-- LEFT: Task list -->
             <section class="min-w-0">
-              <div class="mb-4 flex items-center justify-between">
-                <h2 class="text-lg font-semibold">Tasks</h2>
+              <div class="mb-4 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <h2 class="text-lg font-semibold">Tasks</h2>
+                  <Tabs :model-value="viewMode" @update:model-value="setViewMode">
+                    <TabsList class="h-8">
+                      <TabsTrigger value="list" class="gap-1.5 px-2.5 text-xs">
+                        <ListTodo class="size-3.5" />
+                        List
+                      </TabsTrigger>
+                      <TabsTrigger value="board" class="gap-1.5 px-2.5 text-xs">
+                        <Kanban class="size-3.5" />
+                        Board
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
                 <Button v-if="canManage" size="sm" @click="showAddTask = true">
                   <Plus class="mr-1.5 size-4" />
                   Add Task
@@ -302,6 +333,20 @@ watch(cycleId, async () => {
                 </Button>
               </div>
 
+              <KanbanBoard
+                v-else-if="viewMode === 'board'"
+                class="mx-[calc(50%-(100vw-var(--app-inset,0px))/2)] px-4"
+                :tasks="boardTasks"
+                :states="states"
+                :members="projectMembers"
+                :labels="projectLabels"
+                :project-key="projectKey"
+                :is-member="canManage"
+                group-by="state"
+                :current-user-id="user?.id"
+                @refresh="reloadTasksAndMetrics"
+              />
+
               <SubtaskList
                 v-else
                 :subtasks="tasks"
@@ -318,7 +363,13 @@ watch(cycleId, async () => {
             </section>
 
             <!-- RIGHT: Overview -->
-            <aside class="space-y-6">
+            <aside
+              :class="
+                viewMode === 'board'
+                  ? 'grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3'
+                  : 'space-y-6'
+              "
+            >
               <ProgressCard :metrics="metrics" />
 
               <StateBreakdownCard
@@ -334,7 +385,7 @@ watch(cycleId, async () => {
                 <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Assignees
                 </h3>
-                <ul class="space-y-1">
+                <ul class="max-h-[156px] space-y-1 overflow-y-auto">
                   <li v-for="a in metrics.assignees" :key="a.user_id">
                     <button
                       type="button"

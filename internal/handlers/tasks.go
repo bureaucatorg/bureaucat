@@ -441,11 +441,23 @@ func (h *TaskHandler) decorateTasks(ctx context.Context, tasks []store.FilteredT
 		})
 	}
 
-	labels, err := h.store.ListLabelsForTasks(ctx, ids)
+	labelsByTask, err := labelsForTasks(ctx, h.store, ids)
 	if err != nil {
 		return nil, nil, err
 	}
-	labelsByTask := make(map[uuid.UUID][]TaskLabelInfo, len(tasks))
+
+	return assigneesByTask, labelsByTask, nil
+}
+
+func labelsForTasks(ctx context.Context, q store.Querier, ids []uuid.UUID) (map[uuid.UUID][]TaskLabelInfo, error) {
+	labelsByTask := make(map[uuid.UUID][]TaskLabelInfo, len(ids))
+	if len(ids) == 0 {
+		return labelsByTask, nil
+	}
+	labels, err := q.ListLabelsForTasks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, l := range labels {
 		labelsByTask[l.TaskID] = append(labelsByTask[l.TaskID], TaskLabelInfo{
 			ID:    l.LabelID,
@@ -453,8 +465,7 @@ func (h *TaskHandler) decorateTasks(ctx context.Context, tasks []store.FilteredT
 			Color: textToString(l.Color, "#3B82F6"),
 		})
 	}
-
-	return assigneesByTask, labelsByTask, nil
+	return labelsByTask, nil
 }
 
 func (h *TaskHandler) ensureAssignable(ctx context.Context, projectID, userID uuid.UUID) error {

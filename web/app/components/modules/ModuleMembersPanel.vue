@@ -101,7 +101,7 @@ function initials(first: string, last: string, username: string): string {
       </Popover>
     </div>
 
-    <ul class="space-y-1.5">
+    <ul class="max-h-[162px] space-y-1.5 overflow-y-auto">
       <li
         v-for="m in members"
         :key="m.user_id"

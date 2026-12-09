@@ -1,4 +1,4 @@
-import type { TaskAssignee } from "./task";
+import type { TaskAssignee, TaskLabel } from "./task";
 
 export type CycleStatus = "upcoming" | "active" | "completed";
 
@@ -38,9 +38,11 @@ export interface CycleTask {
   state_type: string;
   state_color: string;
   priority: number;
+  estimate?: number | null;
   start_date?: string;
   due_date?: string;
   assignees: TaskAssignee[];
+  labels: TaskLabel[];
   created_by: string;
   creator_first_name: string;
   creator_last_name: string;

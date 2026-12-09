@@ -102,7 +102,7 @@ WHERE cycle_id = $1 AND task_id = $2;
 SELECT cycle_id FROM cycle_tasks WHERE task_id = $1;
 
 -- name: ListCycleTasks :many
-SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority,
+SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.estimate,
        t.start_date, t.due_date, t.created_by, t.created_at, t.updated_at,
        u.first_name AS creator_first_name, u.last_name AS creator_last_name, u.avatar_url AS creator_avatar_url,
        p.project_key,

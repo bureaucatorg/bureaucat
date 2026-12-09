@@ -82,9 +82,11 @@ type CycleTaskResponse struct {
 	StateType  string             `json:"state_type"`
 	StateColor string             `json:"state_color"`
 	Priority   int                `json:"priority"`
+	Estimate   *int               `json:"estimate"`
 	StartDate  *time.Time         `json:"start_date,omitempty"`
 	DueDate    *time.Time         `json:"due_date,omitempty"`
 	Assignees  []AssigneeResponse `json:"assignees"`
+	Labels     []TaskLabelInfo    `json:"labels"`
 
 	CreatedBy        uuid.UUID `json:"created_by"`
 	CreatorFirstName string    `json:"creator_first_name,omitempty"`
@@ -540,6 +542,11 @@ func (h *CycleHandler) ListCycleTasks(c *echo.Context) error {
 		}
 	}
 
+	labelsByTask, err := labelsForTasks(ctx, h.store, ids)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load labels")
+	}
+
 	out := make([]CycleTaskResponse, len(rows))
 	for i, t := range rows {
 		out[i] = CycleTaskResponse{
@@ -553,9 +560,11 @@ func (h *CycleHandler) ListCycleTasks(c *echo.Context) error {
 			StateType:  t.StateType,
 			StateColor: textToString(t.StateColor, "#6B7280"),
 			Priority:   int(t.Priority),
+			Estimate:   pgInt4ToIntPtr(t.Estimate),
 			StartDate:  timestamptzToTimePtr(t.StartDate),
 			DueDate:    timestamptzToTimePtr(t.DueDate),
 			Assignees:  assigneesByTask[t.ID],
+			Labels:     labelsByTask[t.ID],
 
 			CreatedBy:        t.CreatedBy,
 			CreatorFirstName: t.CreatorFirstName,
@@ -564,6 +573,9 @@ func (h *CycleHandler) ListCycleTasks(c *echo.Context) error {
 		}
 		if out[i].Assignees == nil {
 			out[i].Assignees = []AssigneeResponse{}
+		}
+		if out[i].Labels == nil {
+			out[i].Labels = []TaskLabelInfo{}
 		}
 	}
 
