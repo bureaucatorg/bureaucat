@@ -19,12 +19,24 @@ type FlatItem =
   | { type: "project"; data: SearchProjectResult }
   | { type: "all" };
 
+const isExactProject = (p: SearchProjectResult) => {
+  const q = query.value.trim().toLowerCase();
+  return p.project_key.toLowerCase() === q || p.name.trim().toLowerCase() === q;
+};
+const projects = computed(() => {
+  const list = results.value.projects;
+  return [...list.filter(isExactProject), ...list.filter((p) => !isExactProject(p))];
+});
+const projectsFirst = computed(() => projects.value.length > 0 && isExactProject(projects.value[0]!));
+
 const flatItems = computed<FlatItem[]>(() => {
+  const projectItems = projects.value.map((p) => ({ type: "project" as const, data: p }));
   const items: FlatItem[] = [
+    ...(projectsFirst.value ? projectItems : []),
     ...results.value.tasks.map((t) => ({ type: "task" as const, data: t })),
     ...results.value.pages.map((p) => ({ type: "page" as const, data: p })),
     ...results.value.cycles.map((c) => ({ type: "cycle" as const, data: c })),
-    ...results.value.projects.map((p) => ({ type: "project" as const, data: p })),
+    ...(projectsFirst.value ? [] : projectItems),
   ];
   if (query.value.trim()) items.push({ type: "all" });
   return items;
@@ -130,10 +142,13 @@ const showEmpty = computed(
 const showIdle = computed(() => query.value.trim().length === 0);
 
 // Index offsets so rows can compute their flat index for activeIndex comparison
-const taskOffset = 0;
-const pageOffset = computed(() => results.value.tasks.length);
+const leadingProjects = computed(() => (projectsFirst.value ? projects.value.length : 0));
+const taskOffset = computed(() => leadingProjects.value);
+const pageOffset = computed(() => taskOffset.value + results.value.tasks.length);
 const cycleOffset = computed(() => pageOffset.value + results.value.pages.length);
-const projectOffset = computed(() => cycleOffset.value + results.value.cycles.length);
+const projectOffset = computed(() =>
+  projectsFirst.value ? 0 : cycleOffset.value + results.value.cycles.length,
+);
 const allIndex = computed(() => flatItems.value.length - 1);
 
 const isMac = computed(() => {
@@ -225,6 +240,7 @@ const isMac = computed(() => {
             No quick matches for <span class="text-foreground">"{{ query }}"</span>.
           </div>
 
+          <div class="flex flex-col">
           <!-- Tasks -->
           <div v-if="results.tasks.length" class="mb-1">
             <div
@@ -344,14 +360,14 @@ const isMac = computed(() => {
           </div>
 
           <!-- Projects -->
-          <div v-if="results.projects.length" class="mb-1">
+          <div v-if="projects.length" class="mb-1" :class="{ 'order-first': projectsFirst }">
             <div
               class="px-4 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/80"
             >
               Projects
             </div>
             <button
-              v-for="(project, i) in results.projects"
+              v-for="(project, i) in projects"
               :key="project.id"
               type="button"
               :data-index="projectOffset + i"
@@ -386,6 +402,8 @@ const isMac = computed(() => {
                 {{ project.description }}
               </div>
             </button>
+          </div>
+
           </div>
 
           <button
