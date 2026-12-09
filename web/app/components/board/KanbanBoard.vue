@@ -12,6 +12,8 @@ interface BoardColumn {
   tasks: Task[];
   /** Whether cards can be dropped into this column under the current grouping. */
   dropLocked?: boolean;
+  /** Tasks only enter this state through an automatic workflow transition. */
+  auto?: boolean;
 }
 
 const props = defineProps<{
@@ -86,15 +88,27 @@ const columns = computed<BoardColumn[]>(() => {
           tasks: props.tasks.filter((task) => task.state_type === t),
         }));
 
-    case "state":
-      return [...props.states]
-        .sort((a, b) => STATE_TYPE_ORDER.indexOf(a.state_type) - STATE_TYPE_ORDER.indexOf(b.state_type))
+    case "state": {
+      const sorted = [...props.states].sort(
+        (a, b) => STATE_TYPE_ORDER.indexOf(a.state_type) - STATE_TYPE_ORDER.indexOf(b.state_type)
+      );
+      const flow = workflowBoardOrder(workflows[props.projectKey], sorted);
+      const reachable = new Set(flow?.reachable);
+      const byId = new Map(sorted.map((s) => [s.id, s]));
+      const ordered = flow
+        ? [...flow.reachable.map((id) => byId.get(id)!), ...sorted.filter((s) => !reachable.has(s.id))]
+        : sorted;
+      return ordered
         .map((s) => ({
           id: `state:${s.id}`,
           label: s.name,
           color: s.color || STATE_TYPE_COLORS[s.state_type] || "#6B7280",
           tasks: props.tasks.filter((task) => task.state_id === s.id),
-        }));
+          auto: flow?.autoOnly.has(s.id),
+          stateId: s.id,
+        }))
+        .filter((c) => !flow || reachable.has(c.stateId) || c.tasks.length > 0);
+    }
 
     case "priority": {
       const PRIORITY_ORDER = [4, 3, 2, 1, 0];
@@ -401,6 +415,7 @@ const boardHeight = computed(() =>
         :is-member="isMember"
         :drop-locked="column.dropLocked || workflowBlocked.has(column.id)"
         :dimmed="workflowBlocked.has(column.id)"
+        :auto="column.auto"
         :states="states"
         :members="members"
         :labels="labels"
