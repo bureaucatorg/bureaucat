@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import {
-  FolderKanban,
   ListTodo,
   Plus,
-  ArrowRight,
   Loader2,
-  Search,
   Lightbulb,
   ChevronLeft,
   ChevronRight,
@@ -20,42 +17,16 @@ definePageMeta({
 useSeoMeta({ title: "Dashboard" });
 
 const { user, getAuthHeader } = useAuth();
-const { projects, loading: projectsLoading, listProjects } = useProjects();
 const { currentWorkspace, workspaces } = useWorkspaces();
-// When off, "Your Projects" / "Assigned to You" (and the Create Task project
+// When off, "Assigned to You" (and the Create Task project
 // picker) are scoped to the active workspace; when on, they span every
 // workspace the user belongs to. Shared via a composable so the global Shift+C
 // dialog honors the same toggle. The choice is persisted across sessions.
 const { showAllWorkspaces } = useDashboardScope();
 
-const showCreateDialog = ref(false);
 const showCreateTask = ref(false);
-const searchQuery = ref("");
-let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-function fetchProjects() {
-  // Scope to the active workspace unless the user opted into all workspaces.
-  listProjects(1, 100, searchQuery.value, !showAllWorkspaces.value);
-}
-
-watch(searchQuery, () => {
-  if (debounceTimer) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(fetchProjects, 300);
-});
-
-// Reload "Your Projects" when the active workspace changes or the all-workspaces
-// toggle flips (both affect the workspace scope of listProjects).
-watch([currentWorkspace, showAllWorkspaces], () => {
-  fetchProjects();
-});
-
-async function handleCreated() {
-  fetchProjects();
-  fetchAllProjects();
-}
-
-// Full (unfiltered) project list for the Create Task dialog's selector, kept
-// independent of the project search box above.
+// Full project list for the Create Task dialog's selector.
 const allProjects = ref<Project[]>([]);
 
 async function fetchAllProjects() {
@@ -257,13 +228,11 @@ const tips: { id: string; show: () => boolean }[] = [
 const currentTip = ref<string | null>(null);
 
 onDataChanged(() => {
-  fetchProjects();
   fetchAllProjects();
   fetchMyTasks();
 });
 
 onMounted(async () => {
-  fetchProjects();
   fetchAllProjects();
   fetchMyTasks();
   fetchDashboardMessage().then((content) => (dashboardMessage.value = content));
@@ -317,7 +286,7 @@ onMounted(async () => {
         </div>
 
         <!-- Assigned to You -->
-        <div class="mb-10">
+        <div>
           <div class="mb-4 flex items-center justify-between">
             <h2 class="flex items-center gap-2 text-lg font-semibold">
               <ListTodo class="size-5" />
@@ -393,79 +362,6 @@ onMounted(async () => {
             </Button>
           </div>
         </div>
-
-        <!-- Your Projects Section -->
-        <div>
-          <div class="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <h2 class="text-lg font-semibold">Your Projects</h2>
-            <div class="flex items-center gap-3">
-              <div class="relative">
-                <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  v-model="searchQuery"
-                  placeholder="Search projects..."
-                  class="h-9 w-56 pl-9"
-                />
-              </div>
-              <Button variant="ghost" size="sm" as-child>
-                <NuxtLink to="/projects" class="flex items-center gap-1">
-                  View all
-                  <ArrowRight class="size-4" />
-                </NuxtLink>
-              </Button>
-            </div>
-          </div>
-
-          <!-- Loading -->
-          <div v-if="projectsLoading && projects.length === 0" class="flex items-center justify-center py-12">
-            <Loader2 class="size-8 animate-spin text-muted-foreground" />
-          </div>
-
-          <!-- Empty state -->
-          <Card
-            v-else-if="projects.length === 0 && !searchQuery"
-            class="flex flex-col items-center justify-center border-dashed py-12"
-          >
-            <div class="flex size-14 items-center justify-center rounded-full bg-muted">
-              <FolderKanban class="size-7 text-muted-foreground" />
-            </div>
-            <h3 class="mt-4 font-semibold">No projects yet</h3>
-            <p class="mt-1 text-sm text-muted-foreground">
-              Create your first project to get started
-            </p>
-            <Button class="mt-4" size="sm" @click="showCreateDialog = true">
-              <Plus class="mr-1.5 size-4" />
-              Create Project
-            </Button>
-          </Card>
-
-          <!-- No search results -->
-          <div
-            v-else-if="projects.length === 0 && searchQuery"
-            class="flex flex-col items-center justify-center rounded-lg border border-dashed py-12"
-          >
-            <Search class="size-8 text-muted-foreground" />
-            <h3 class="mt-4 font-semibold">No projects found</h3>
-            <p class="mt-1 text-sm text-muted-foreground">
-              Try a different search term
-            </p>
-          </div>
-
-          <!-- Projects grid -->
-          <div v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <ProjectCard
-              v-for="project in projects"
-              :key="project.id"
-              :project="project"
-              :show-workspace="showAllWorkspaces"
-            />
-          </div>
-        </div>
-
-        <CreateProjectDialog
-          v-model:open="showCreateDialog"
-          @created="handleCreated"
-        />
 
         <CreateTaskDialog
           v-model:open="showCreateTask"
