@@ -335,6 +335,10 @@ watch(
                       <span v-else-if="c.bureaucat_user" class="text-muted-foreground">({{ c.bureaucat_user }})</span>
                     </div>
                     <p class="whitespace-pre-wrap break-words text-muted-foreground">{{ c.text }}</p>
+                    <span v-for="f in c.files ?? []" :key="f.id" class="flex min-w-0 items-center gap-1 text-muted-foreground">
+                      <FileText class="size-3 shrink-0" />
+                      <span class="truncate">{{ f.name }}</span>
+                    </span>
                   </div>
                 </div>
               </CollapsibleContent>
@@ -353,6 +357,15 @@ watch(
               <FileText class="size-3.5 shrink-0" />
               <span class="truncate">{{ a.filename }}</span>
             </a>
+            <span
+              v-for="f in m.meta?.files ?? []"
+              :key="f.id"
+              class="flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-muted-foreground"
+              title="Posted in Mattermost; fetched only when you ask"
+            >
+              <FileText class="size-3.5 shrink-0" />
+              <span class="truncate">{{ f.name }}</span>
+            </span>
             <span
               v-if="m.meta?.page"
               class="flex items-center gap-1 text-[11px] text-muted-foreground"

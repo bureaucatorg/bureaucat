@@ -73,7 +73,7 @@ var (
 	pPriority  = body("priority", "integer", "0 none, 1 low, 2 medium, 3 high, 4 urgent")
 	pEstimate  = body("estimate", "integer", "Story-point estimate, 0-999; omit when unknown (not estimated)")
 	pColor     = body("color", "string", "Hex colour, e.g. #3B82F6")
-	pUpload    = body("upload_id", "string", "upload_id of a file the user attached in this chat").req()
+	pUpload    = body("upload_id", "string", "upload_id of a file attached or fetched in this conversation").req()
 
 	pTemplateFields    = body("fields", "object[]", `Structured fields users must fill when creating a task. Each {"key": "lowercase_snake", "label": string, "type": "text"|"textarea"|"number"|"select", "description": help text, "required": bool, "options": [string] (select), "multiple": bool (select), "min": number, "max": number (number)}`)
 	pTemplatePriority  = body("default_priority", "integer", "Default priority applied when a task omits it: 0 none, 1 low, 2 medium, 3 high, 4 urgent")
@@ -386,13 +386,21 @@ func (t Tool) UsesUpload() bool {
 	return false
 }
 
-// LocalTool is a read-only tool a channel adapter adds to its runs, e.g. reading more chat
-// history. The Meta it returns is stored with the result, like a user message's.
+// LocalTool is a tool a channel adapter adds to its runs, e.g. reading more chat history.
+// It never changes Bureaucat data beyond storing chat files the user asked for.
 type LocalTool struct {
 	Name        string
 	Description string
 	Params      []Param
-	Run         func(ctx context.Context, args map[string]any) (string, Meta)
+	Run         func(ctx context.Context, args map[string]any) LocalResult
+}
+
+// LocalResult is stored with the tool result: Meta like a user message's, Attachments as
+// uploads the conversation may then read or attach.
+type LocalResult struct {
+	Text        string
+	Meta        Meta
+	Attachments []Attachment
 }
 
 func findLocal(tools []LocalTool, name string) *LocalTool {
@@ -405,7 +413,8 @@ func findLocal(tools []LocalTool, name string) *LocalTool {
 }
 
 func toolSpecs(local []LocalTool) []ToolSpec {
-	specs := make([]ToolSpec, 0, len(catalog)+len(local))
+	specs := make([]ToolSpec, 0, len(catalog)+len(local)+1)
+	specs = append(specs, readFileSpec)
 	for _, t := range catalog {
 		desc := t.Description
 		if t.Confirm {

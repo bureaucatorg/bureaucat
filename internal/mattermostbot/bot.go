@@ -170,6 +170,24 @@ type post struct {
 	Message   string `json:"message"`
 	Type      string `json:"type"`
 	CreateAt  int64  `json:"create_at"`
+	Metadata  struct {
+		Files []mmFile `json:"files"`
+	} `json:"metadata"`
+}
+
+type mmFile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type"`
+	Size     int64  `json:"size"`
+}
+
+func (p post) files() []assistant.ChatFile {
+	var out []assistant.ChatFile
+	for _, f := range p.Metadata.Files {
+		out = append(out, assistant.ChatFile{ID: f.ID, Name: f.Name, MimeType: f.MimeType, Size: f.Size})
+	}
+	return out
 }
 
 func (b *Bot) dispatch(ctx context.Context, c *client, cfg config, me mmUser, data []byte) {
@@ -268,13 +286,13 @@ func (b *Bot) run(ctx context.Context, c *client, me mmUser, p post, direct bool
 	if err != nil {
 		return err
 	}
-	var local []assistant.LocalTool
+	local := []assistant.LocalTool{b.fileTool(c, userID, convID)}
 	if !direct {
 		local = append(local, b.historyTool(c, me, p, convID))
 	}
 	approve, isDecision := decision(text)
 	if len(pending) == 0 || !isDecision {
-		var meta assistant.Meta
+		meta := assistant.Meta{Files: p.files()}
 		if !direct {
 			if meta.Chat, err = b.chatContext(ctx, c, me, p, convID, contextMessages, true); err != nil {
 				log.Printf("mattermost assistant: load chat context: %v", err)
@@ -331,19 +349,65 @@ func (b *Bot) historyTool(c *client, me mmUser, p post, convID uuid.UUID) assist
 		Name:        "read_chat_history",
 		Description: desc,
 		Params:      []assistant.Param{count},
-		Run: func(ctx context.Context, args map[string]any) (string, assistant.Meta) {
+		Run: func(ctx context.Context, args map[string]any) assistant.LocalResult {
 			n, _ := args["count"].(float64)
 			chat, err := b.chatContext(ctx, c, me, p, convID, max(1, int(n)), false)
 			if err != nil {
 				log.Printf("mattermost assistant: read chat history: %v", err)
-				return "Could not read chat messages.", assistant.Meta{}
+				return assistant.LocalResult{Text: "Could not read chat messages."}
 			}
 			if chat == nil {
-				return "No more chat messages: everything available is already shown, or the conversation reached its limit.", assistant.Meta{}
+				return assistant.LocalResult{Text: "No more chat messages: everything available is already shown, or the conversation reached its limit."}
 			}
-			return chat.Describe(), assistant.Meta{Chat: chat}
+			return assistant.LocalResult{Text: chat.Describe(), Meta: assistant.Meta{Chat: chat}}
 		},
 	}
+}
+
+// fileTool copies a file shown in this conversation from Mattermost into Bureaucat as the user's upload.
+func (b *Bot) fileTool(c *client, userID, convID uuid.UUID) assistant.LocalTool {
+	return assistant.LocalTool{
+		Name: "fetch_chat_file",
+		Description: "Fetch a file posted in the Mattermost chat (listed with a file_id) into Bureaucat and return its upload_id, " +
+			"for read_file or attach_file_to_task / attach_file_to_comment. Only call it when the user asks to read or attach that file.",
+		Params: []assistant.Param{{Name: "file_id", Type: "string", Required: true, Description: "file_id of a file shown in this conversation"}},
+		Run: func(ctx context.Context, args map[string]any) assistant.LocalResult {
+			id, _ := args["file_id"].(string)
+			f, existing, err := b.agent.FindChatFile(ctx, convID, strings.TrimSpace(id))
+			if errors.Is(err, assistant.ErrNotFound) {
+				return assistant.LocalResult{Text: "file_id must be a file shown in this conversation."}
+			}
+			if err != nil {
+				log.Printf("mattermost assistant: find chat file: %v", err)
+				return assistant.LocalResult{Text: "Could not fetch the file."}
+			}
+			if existing != nil {
+				return assistant.LocalResult{Text: fetchedText(*existing)}
+			}
+			limit := b.agent.MaxFileSize()
+			tooLarge := fmt.Sprintf("Cannot fetch %s: it is larger than the %d MB upload limit.", f.Name, limit>>20)
+			if f.Size > limit {
+				return assistant.LocalResult{Text: tooLarge}
+			}
+			data, err := c.file(ctx, f.ID, limit)
+			if errors.Is(err, errFileTooLarge) {
+				return assistant.LocalResult{Text: tooLarge}
+			}
+			var a assistant.Attachment
+			if err == nil {
+				a, err = b.agent.ImportChatFile(ctx, userID, f, data)
+			}
+			if err != nil {
+				log.Printf("mattermost assistant: fetch chat file %s: %v", f.ID, err)
+				return assistant.LocalResult{Text: "Could not fetch " + f.Name + "."}
+			}
+			return assistant.LocalResult{Text: fetchedText(a), Attachments: []assistant.Attachment{a}}
+		},
+	}
+}
+
+func fetchedText(a assistant.Attachment) string {
+	return fmt.Sprintf("Fetched %s (%s, %d bytes) upload_id=%s", a.Filename, a.MimeType, a.SizeBytes, a.UploadID)
 }
 
 // chatContext returns up to n posts this conversation has not seen from p's thread, or from the
@@ -388,6 +452,7 @@ func (b *Bot) chatContext(ctx context.Context, c *client, me mmUser, p post, con
 		}
 		m.PostID = q.ID
 		m.Text = q.Message
+		m.Files = q.files()
 		out.Messages = append(out.Messages, m)
 	}
 	return out, nil
@@ -408,7 +473,7 @@ func unseen(posts []post, p post, botID string, mention *regexp.Regexp, shown ma
 	var keep []post
 	for _, q := range posts {
 		switch {
-		case q.ID == p.ID, q.Type != "", q.CreateAt >= p.CreateAt, strings.TrimSpace(q.Message) == "", shown[q.ID]:
+		case q.ID == p.ID, q.Type != "", q.CreateAt >= p.CreateAt, strings.TrimSpace(q.Message) == "" && len(q.Metadata.Files) == 0, shown[q.ID]:
 		case !thread && q.RootID != "":
 		case isTurn(q), q.UserID == botID && q.CreateAt > firstTurn:
 		case newOnly && q.CreateAt <= lastTurn:

@@ -29,6 +29,14 @@ export interface AssistantChatMessage {
   bureaucat_user?: string;
   is_assistant?: boolean;
   text: string;
+  files?: AssistantChatFile[];
+}
+
+export interface AssistantChatFile {
+  id: string;
+  name: string;
+  mime_type?: string;
+  size: number;
 }
 
 export interface AssistantChatContext {
@@ -39,6 +47,7 @@ export interface AssistantChatContext {
 export interface AssistantMeta {
   page?: AssistantPageContext;
   chat?: AssistantChatContext;
+  files?: AssistantChatFile[];
 }
 
 export interface AssistantMessage {

@@ -87,30 +87,35 @@ func (s *Service) SaveFile(file *multipart.FileHeader) (*UploadResult, error) {
 	if file.Size > s.maxFileSize {
 		return nil, ErrFileTooLarge
 	}
-
-	mimeType := file.Header.Get("Content-Type")
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
-
 	src, err := file.Open()
 	if err != nil {
 		return nil, fmt.Errorf("failed to open uploaded file: %w", err)
 	}
 	defer src.Close()
+	return s.SaveReader(src, file.Filename, file.Header.Get("Content-Type"), file.Size)
+}
+
+// SaveReader uploads size bytes read from r to S3, e.g. a file fetched from a chat service.
+func (s *Service) SaveReader(r io.Reader, filename, mimeType string, size int64) (*UploadResult, error) {
+	if size > s.maxFileSize {
+		return nil, ErrFileTooLarge
+	}
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
 
 	// Generate UUID-based key with original extension.
-	ext := filepath.Ext(file.Filename)
+	ext := filepath.Ext(filename)
 	if ext == "" {
 		ext = extFromMime(mimeType)
 	}
 	storedName := uuid.New().String() + strings.ToLower(ext)
 
-	_, err = s.client.PutObject(context.Background(), &s3.PutObjectInput{
+	_, err := s.client.PutObject(context.Background(), &s3.PutObjectInput{
 		Bucket:        aws.String(s.bucketName),
 		Key:           aws.String(storedName),
-		Body:          src,
-		ContentLength: aws.Int64(file.Size),
+		Body:          r,
+		ContentLength: aws.Int64(size),
 		ContentType:   aws.String(mimeType),
 	})
 	if err != nil {
@@ -120,9 +125,12 @@ func (s *Service) SaveFile(file *multipart.FileHeader) (*UploadResult, error) {
 	return &UploadResult{
 		StoredName: storedName,
 		MimeType:   mimeType,
-		SizeBytes:  file.Size,
+		SizeBytes:  size,
 	}, nil
 }
+
+// MaxFileSize is the largest upload accepted, in bytes.
+func (s *Service) MaxFileSize() int64 { return s.maxFileSize }
 
 // GetFile returns a reader for the stored file from S3.
 func (s *Service) GetFile(storedName string) (io.ReadCloser, error) {

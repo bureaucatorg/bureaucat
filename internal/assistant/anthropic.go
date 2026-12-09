@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 )
 
@@ -16,7 +17,7 @@ type antBlock struct {
 	Name      string `json:"name,omitempty"`
 	Input     any    `json:"input,omitempty"`
 	ToolUseID string `json:"tool_use_id,omitempty"`
-	Content   string `json:"content,omitempty"`
+	Content   any    `json:"content,omitempty"`
 	IsError   bool   `json:"is_error,omitempty"`
 }
 
@@ -67,7 +68,7 @@ func (p *anthropicProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRes
 			}
 		case RoleTool:
 			for _, r := range m.ToolResults {
-				add("user", antBlock{Type: "tool_result", ToolUseID: r.CallID, Content: r.Content, IsError: r.IsError})
+				add("user", antBlock{Type: "tool_result", ToolUseID: r.CallID, Content: antToolContent(r), IsError: r.IsError})
 			}
 		}
 	}
@@ -107,4 +108,24 @@ func (p *anthropicProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRes
 		}
 	}
 	return resp, nil
+}
+
+func antToolContent(r ToolResult) any {
+	if len(r.Files) == 0 {
+		if r.Content == "" {
+			return nil
+		}
+		return r.Content
+	}
+	blocks := []map[string]any{{"type": "text", "text": r.Content}}
+	for _, f := range r.Files {
+		kind := "image"
+		if f.MimeType == mimePDF {
+			kind = "document"
+		}
+		blocks = append(blocks, map[string]any{"type": kind, "source": map[string]any{
+			"type": "base64", "media_type": f.MimeType, "data": base64.StdEncoding.EncodeToString(f.Data),
+		}})
+	}
+	return blocks
 }

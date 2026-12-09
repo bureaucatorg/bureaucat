@@ -185,7 +185,7 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		go srv.releasesHandler.Run(workerCtx)
 
 		// Assistant tools call back into this router as the requesting user.
-		assistantService := assistant.NewService(srv.store, e, srv.authManager)
+		assistantService := assistant.NewService(srv.store, e, srv.authManager, srv.uploadService)
 		srv.assistantHandler = handlers.NewAssistantHandler(srv.store, assistantService)
 		go mattermostbot.New(srv.store, assistantService).Run(workerCtx)
 		srv.mcpHandler = mcpserver.Handler(srv.store, assistantService)

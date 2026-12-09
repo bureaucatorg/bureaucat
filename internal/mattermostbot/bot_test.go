@@ -26,6 +26,7 @@ func TestUnseen(t *testing.T) {
 		at("c4", other, "", "  ", 4),
 		at("c5", other, "", "shown before", 5),
 		at("c6", me, "", "context", 6),
+		withFile(at("c7", other, "", "", 6)),
 	}
 	top := at("p", me, "", "@bureaucat help", 7)
 
@@ -49,7 +50,7 @@ func TestUnseen(t *testing.T) {
 		newOnly bool
 		want    []string
 	}{
-		{"channel skips replies, system, empty and shown", channel, top, []string{"c5"}, true, []string{"c1", "c6"}},
+		{"channel skips replies, system, empty and shown, keeps file-only posts", channel, top, []string{"c5"}, true, []string{"c1", "c6", "c7"}},
 		{"first turn in thread keeps earlier bot posts", thread[:3], at("u1", me, "r", "@bureaucat first turn", 4), nil, true, []string{"r", "t1", "t2"}},
 		{"second turn only sees posts since previous turn", thread, turn2, nil, true, []string{"t3", "t4", "t5"}},
 		{"history skips turns, bot replies and shown posts", thread, turn2, []string{"t4", "t5", "t2"}, false, []string{"r", "t1", "t3"}},
@@ -66,4 +67,9 @@ func TestUnseen(t *testing.T) {
 			}
 		})
 	}
+}
+
+func withFile(p post) post {
+	p.Metadata.Files = []mmFile{{ID: "f1", Name: "report.pdf", MimeType: "application/pdf", Size: 10}}
+	return p
 }

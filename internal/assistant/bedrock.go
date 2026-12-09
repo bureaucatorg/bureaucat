@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -59,6 +61,9 @@ func (p *bedrockProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespo
 				block := types.ToolResultBlock{
 					ToolUseId: aws.String(r.CallID),
 					Content:   []types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{Value: r.Content}},
+				}
+				for i, f := range r.Files {
+					block.Content = append(block.Content, bedrockFile(f, i))
 				}
 				if r.IsError {
 					block.Status = types.ToolResultStatusError
@@ -119,4 +124,19 @@ func (p *bedrockProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespo
 		}
 	}
 	return resp, nil
+}
+
+func bedrockFile(f FileData, i int) types.ToolResultContentBlock {
+	if f.MimeType == mimePDF {
+		// Converse only accepts plain document names, so the real name stays in the text.
+		return &types.ToolResultContentBlockMemberDocument{Value: types.DocumentBlock{
+			Format: types.DocumentFormatPdf,
+			Name:   aws.String(fmt.Sprintf("document %d", i+1)),
+			Source: &types.DocumentSourceMemberBytes{Value: f.Data},
+		}}
+	}
+	return &types.ToolResultContentBlockMemberImage{Value: types.ImageBlock{
+		Format: types.ImageFormat(strings.TrimPrefix(f.MimeType, "image/")),
+		Source: &types.ImageSourceMemberBytes{Value: f.Data},
+	}}
 }

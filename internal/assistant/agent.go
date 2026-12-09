@@ -17,6 +17,7 @@ import (
 	"bureaucat/internal/auth"
 	"bureaucat/internal/demo"
 	"bureaucat/internal/store"
+	"bureaucat/internal/uploads"
 )
 
 const (
@@ -35,12 +36,14 @@ var (
 	ErrDemo       = errors.New("chatting with the assistant is turned off in the demo")
 )
 
-// Attachment is a file the user attached to a chat message. The model only sees its metadata.
+// Attachment is a file the user attached to a chat message, or a chat file the agent fetched.
+// The model sees its metadata, and its contents only after calling read_file.
 type Attachment struct {
-	UploadID  uuid.UUID `json:"upload_id"`
-	Filename  string    `json:"filename"`
-	MimeType  string    `json:"mime_type"`
-	SizeBytes int64     `json:"size_bytes"`
+	UploadID   uuid.UUID `json:"upload_id"`
+	Filename   string    `json:"filename"`
+	MimeType   string    `json:"mime_type"`
+	SizeBytes  int64     `json:"size_bytes"`
+	ChatFileID string    `json:"chat_file_id,omitempty"`
 }
 
 // ErrorText turns an agent error into a message safe to show the user.
@@ -73,18 +76,20 @@ type Emitter interface {
 
 // Service runs the agent loop. It is channel-agnostic; adapters call Send/Resolve.
 type Service struct {
-	store store.Querier
-	exec  *executor
+	store   store.Querier
+	exec    *executor
+	uploads *uploads.Service
 
 	mu   sync.Mutex
 	busy map[uuid.UUID]bool
 }
 
-func NewService(s store.Querier, router http.Handler, am *auth.Manager) *Service {
+func NewService(s store.Querier, router http.Handler, am *auth.Manager, up *uploads.Service) *Service {
 	return &Service{
-		store: s,
-		exec:  &executor{router: router, auth: am},
-		busy:  map[uuid.UUID]bool{},
+		store:   s,
+		exec:    &executor{router: router, auth: am},
+		uploads: up,
+		busy:    map[uuid.UUID]bool{},
 	}
 }
 
@@ -182,6 +187,8 @@ type runState struct {
 	settings Settings
 	provider Provider
 	local    []LocalTool
+	files    map[uuid.UUID][]byte
+	noFiles  bool
 }
 
 func (s *Service) begin(ctx context.Context, userID, convID uuid.UUID) (*runState, error) {
@@ -233,7 +240,7 @@ func (s *Service) prepare(ctx context.Context, userID, convID uuid.UUID) (*runSt
 	if err != nil {
 		return nil, err
 	}
-	return &runState{user: user, conv: conv, settings: cfg, provider: provider}, nil
+	return &runState{user: user, conv: conv, settings: cfg, provider: provider, files: map[uuid.UUID][]byte{}}, nil
 }
 
 func (s *Service) loop(ctx context.Context, run *runState, emit Emitter) error {
@@ -244,12 +251,23 @@ func (s *Service) loop(ctx context.Context, run *runState, emit Emitter) error {
 			return err
 		}
 
-		resp, err := run.provider.Chat(ctx, ChatRequest{
+		req := ChatRequest{
 			Model:    run.settings.Model,
 			System:   systemPrompt(run.user),
 			Messages: buildHistory(rows),
 			Tools:    toolSpecs(run.local),
-		})
+		}
+		if run.noFiles {
+			stripFiles(req.Messages)
+		} else {
+			s.loadFiles(ctx, run, req.Messages)
+		}
+		resp, err := run.provider.Chat(ctx, req)
+		if err != nil && !run.noFiles && stripFiles(req.Messages) {
+			log.Printf("assistant: conv=%s retrying without files: %v", convID, err)
+			run.noFiles = true
+			resp, err = run.provider.Chat(ctx, req)
+		}
 		if err != nil {
 			return fmt.Errorf("model request failed: %w", err)
 		}
@@ -269,13 +287,24 @@ func (s *Service) loop(ctx context.Context, run *runState, emit Emitter) error {
 		waiting := false
 		approveWrites := hasChatContext(rows)
 		for _, tc := range resp.ToolCalls {
-			if lt := findLocal(run.local, tc.Name); lt != nil {
+			if tc.Name == readFileTool {
 				emit.Emit(Event{Type: "step", Tool: tc.Name, Status: "running"})
-				out, meta := lt.Run(ctx, argsObject(tc.Args))
+				out, files := s.readFile(ctx, run, rows, argsObject(tc.Args))
 				emit.Emit(Event{Type: "step", Tool: tc.Name, Status: "done"})
-				if _, err := s.insertMessage(ctx, convID, RoleTool, out, nil, tc.ID, tc.Name, nil, meta.sanitize()); err != nil {
+				if _, err := s.insertMessage(ctx, convID, RoleTool, out, nil, tc.ID, tc.Name, files, Meta{}); err != nil {
 					return err
 				}
+				continue
+			}
+			if lt := findLocal(run.local, tc.Name); lt != nil {
+				emit.Emit(Event{Type: "step", Tool: tc.Name, Status: "running"})
+				res := lt.Run(ctx, argsObject(tc.Args))
+				emit.Emit(Event{Type: "step", Tool: tc.Name, Status: "done"})
+				row, err := s.insertMessage(ctx, convID, RoleTool, res.Text, nil, tc.ID, tc.Name, res.Attachments, res.Meta.sanitize())
+				if err != nil {
+					return err
+				}
+				rows = append(rows, row)
 				continue
 			}
 			tool := toolByName(tc.Name)
@@ -286,7 +315,7 @@ func (s *Service) loop(ctx context.Context, run *runState, emit Emitter) error {
 				continue
 			}
 			if !uploadArgAllowed(tool, tc.Args, rows) {
-				msg := "upload_id must be a file the user attached in this chat"
+				msg := "upload_id must be a file attached in this conversation"
 				emit.Emit(Event{Type: "step", Tool: tc.Name, Status: "error"})
 				if _, err := s.addMessage(ctx, convID, RoleTool, msg, nil, tc.ID, tc.Name); err != nil {
 					return err
@@ -348,24 +377,14 @@ func (s *Service) ownedUploads(ctx context.Context, userID uuid.UUID, ids []uuid
 	return out, nil
 }
 
-// uploadArgAllowed stops attach tools from using files other than those the user attached
+// uploadArgAllowed stops attach tools from using files other than those attached or fetched
 // in this conversation, so planted instructions cannot copy someone else's file elsewhere.
 func uploadArgAllowed(tool *Tool, rawArgs json.RawMessage, rows []store.AssistantMessage) bool {
 	if !tool.UsesUpload() {
 		return true
 	}
 	id, _ := argsObject(rawArgs)["upload_id"].(string)
-	for _, r := range rows {
-		if r.Role != RoleUser {
-			continue
-		}
-		for _, a := range messageAttachments(r) {
-			if a.UploadID.String() == strings.ToLower(strings.TrimSpace(id)) {
-				return true
-			}
-		}
-	}
-	return false
+	return conversationAttachment(rows, id) != nil
 }
 
 // hasChatContext reports whether other people's chat messages were shown in this conversation.
@@ -509,6 +528,11 @@ func buildHistory(rows []store.AssistantMessage) []Message {
 			}
 			answered[r.ToolCallID] = true
 			res := ToolResult{CallID: r.ToolCallID, Name: r.ToolName, Content: r.Content}
+			if r.ToolName == readFileTool {
+				for _, a := range messageAttachments(r) {
+					res.Files = append(res.Files, FileData{UploadID: a.UploadID, Name: a.Filename, MimeType: a.MimeType})
+				}
+			}
 			if n := len(out); n > 0 && out[n-1].Role == RoleTool {
 				out[n-1].ToolResults = append(out[n-1].ToolResults, res)
 			} else {
@@ -532,7 +556,7 @@ func buildHistory(rows []store.AssistantMessage) []Message {
 	return out
 }
 
-// userText appends page context and attachment metadata; the model cannot read file contents.
+// userText appends page context and file metadata; contents need read_file.
 func userText(r store.AssistantMessage) string {
 	var b strings.Builder
 	b.WriteString(r.Content)
@@ -543,11 +567,14 @@ func userText(r store.AssistantMessage) string {
 	if meta.Chat != nil {
 		b.WriteString("\n\n" + meta.Chat.Describe())
 	}
+	if len(meta.Files) > 0 {
+		b.WriteString("\n\n[Files posted with this chat message, not fetched yet] " + describeFiles(meta.Files))
+	}
 	atts := messageAttachments(r)
 	if len(atts) == 0 {
 		return b.String()
 	}
-	b.WriteString("\n\n[Attached files. You cannot read their contents, but you can attach them with attach_file_to_task / attach_file_to_comment.]")
+	b.WriteString("\n\n[Attached files. Attach them with attach_file_to_task / attach_file_to_comment; read them with read_file only if the user asks about their contents.]")
 	for _, a := range atts {
 		fmt.Fprintf(&b, "\n- %s (%s, %d bytes) upload_id=%s", a.Filename, a.MimeType, a.SizeBytes, a.UploadID)
 	}
@@ -590,6 +617,7 @@ Rules:
 - Ask a question only when the answer changes what you would do, one at a time. Short replies like "done" or "move it to Friday" refer to the task just discussed; if more than one could fit, ask.
 - Prefer cancelling over deleting unless the user explicitly asks to delete. Ask before changing the priority, due date or state of a task someone else owns, or removing someone from a task.
 - Do not @mention people in comments unless the user asks you to notify them.
+- Files: only read a file's contents (read_file) when the user asks about what is inside it; attaching a file does not need reading it. Files posted in a chat show a file_id and must be fetched (fetch_chat_file) before reading or attaching, and only when the user asks for one of those.
 
 Creating tasks:
 - Search open tasks first; if one already covers it, update that task instead of creating a duplicate. One task per outcome; split a message that holds several.

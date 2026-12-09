@@ -8,16 +8,18 @@ import (
 	"github.com/google/uuid"
 )
 
-// Meta is per-message context supplied by a channel adapter. It is stored as JSON so new
-// kinds of context can be added without migrations.
+// Meta is per-message context from a channel adapter, stored as JSON so new kinds need no
+// migration. Files were posted with the user's own chat message and are fetched on request.
 type Meta struct {
-	Page *PageContext `json:"page,omitempty"`
-	Chat *ChatContext `json:"chat,omitempty"`
+	Page  *PageContext `json:"page,omitempty"`
+	Chat  *ChatContext `json:"chat,omitempty"`
+	Files []ChatFile   `json:"files,omitempty"`
 }
 
 const (
 	MaxChatMessages = 100 // per conversation, across user messages and tool results
 	maxChatRunes    = 1500
+	maxChatFiles    = 10
 )
 
 // ChatContext is recent chat history around the message, e.g. the Mattermost thread it was
@@ -29,11 +31,46 @@ type ChatContext struct {
 }
 
 type ChatMessage struct {
-	PostID        string `json:"post_id,omitempty"`
-	Author        string `json:"author"`
-	BureaucatUser string `json:"bureaucat_user,omitempty"`
-	IsAssistant   bool   `json:"is_assistant,omitempty"`
-	Text          string `json:"text"`
+	PostID        string     `json:"post_id,omitempty"`
+	Author        string     `json:"author"`
+	BureaucatUser string     `json:"bureaucat_user,omitempty"`
+	IsAssistant   bool       `json:"is_assistant,omitempty"`
+	Text          string     `json:"text"`
+	Files         []ChatFile `json:"files,omitempty"`
+}
+
+// ChatFile is a file posted in the chat service, not yet copied into Bureaucat.
+type ChatFile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type,omitempty"`
+	Size     int64  `json:"size"`
+}
+
+var chatFileIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func sanitizeFiles(files []ChatFile) []ChatFile {
+	var out []ChatFile
+	for _, f := range files {
+		if !chatFileIDRe.MatchString(f.ID) || len(out) == maxChatFiles {
+			continue
+		}
+		out = append(out, ChatFile{
+			ID:       f.ID,
+			Name:     truncateRunes(strings.TrimSpace(f.Name), 200),
+			MimeType: truncateRunes(strings.TrimSpace(f.MimeType), 100),
+			Size:     max(f.Size, 0),
+		})
+	}
+	return out
+}
+
+func describeFiles(files []ChatFile) string {
+	parts := make([]string, 0, len(files))
+	for _, f := range files {
+		parts = append(parts, fmt.Sprintf("%s (%s, %d bytes) file_id=%s", f.Name, f.MimeType, f.Size, f.ID))
+	}
+	return "[files: " + strings.Join(parts, "; ") + "]"
 }
 
 // PageContext is the web page the user was on when sending a message. It comes from the
@@ -67,7 +104,7 @@ var staticPages = map[string]string{
 
 // sanitize drops anything that does not match a known shape.
 func (m Meta) sanitize() Meta {
-	return Meta{Page: m.Page.sanitize(), Chat: m.Chat.sanitize()}
+	return Meta{Page: m.Page.sanitize(), Chat: m.Chat.sanitize(), Files: sanitizeFiles(m.Files)}
 }
 
 func (c *ChatContext) sanitize() *ChatContext {
@@ -86,6 +123,7 @@ func (c *ChatContext) sanitize() *ChatContext {
 			BureaucatUser: truncateRunes(strings.TrimSpace(m.BureaucatUser), 64),
 			IsAssistant:   m.IsAssistant,
 			Text:          truncateRunes(strings.TrimSpace(m.Text), maxChatRunes),
+			Files:         sanitizeFiles(m.Files),
 		})
 	}
 	return out
@@ -103,6 +141,9 @@ func (c *ChatContext) Describe() string {
 			author += " (Bureaucat user " + m.BureaucatUser + ")"
 		}
 		fmt.Fprintf(&b, "\n- %s: %s", author, strings.ReplaceAll(m.Text, "\n", "\n  "))
+		if len(m.Files) > 0 {
+			b.WriteString("\n  " + describeFiles(m.Files))
+		}
 	}
 	return b.String()
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ type client struct {
 	serverURL string
 	token     string
 	http      *http.Client
+	download  *http.Client
 }
 
 type mmUser struct {
@@ -32,6 +34,7 @@ func newClient(cfg config) *client {
 		serverURL: strings.TrimRight(cfg.ServerURL, "/"),
 		token:     cfg.BotToken,
 		http:      &http.Client{Timeout: 15 * time.Second},
+		download:  &http.Client{Timeout: 2 * time.Minute},
 	}
 }
 
@@ -132,4 +135,31 @@ func (c *client) thread(ctx context.Context, rootID string) ([]post, error) {
 
 func (c *client) websocketURL() string {
 	return strings.Replace(c.serverURL, "http", "ws", 1) + "/api/v4/websocket"
+}
+
+var errFileTooLarge = errors.New("file too large")
+
+// file downloads a posted file, refusing anything over limit bytes.
+func (c *client) file(ctx context.Context, id string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.serverURL+"/api/v4/files/"+url.PathEscape(id), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	resp, err := c.download.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("mattermost GET /files/%s returned %d", id, resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errFileTooLarge
+	}
+	return data, nil
 }

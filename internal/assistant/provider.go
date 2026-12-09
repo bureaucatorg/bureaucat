@@ -3,12 +3,15 @@ package assistant
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -42,6 +45,19 @@ type ToolResult struct {
 	Name    string
 	Content string
 	IsError bool
+	Files   []FileData
+}
+
+// FileData is an image or PDF sent to the model with a tool result.
+type FileData struct {
+	UploadID uuid.UUID
+	Name     string
+	MimeType string
+	Data     []byte
+}
+
+func (f FileData) dataURL() string {
+	return "data:" + f.MimeType + ";base64," + base64.StdEncoding.EncodeToString(f.Data)
 }
 
 // Message is a provider-neutral chat message. Role tool carries ToolResults only.

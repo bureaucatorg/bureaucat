@@ -14,7 +14,7 @@ type openAIProvider struct {
 
 type oaiMessage struct {
 	Role       string        `json:"role"`
-	Content    *string       `json:"content"`
+	Content    any           `json:"content"`
 	ToolCalls  []oaiToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string        `json:"tool_call_id,omitempty"`
 }
@@ -39,7 +39,10 @@ type oaiTool struct {
 
 type oaiResponse struct {
 	Choices []struct {
-		Message oaiMessage `json:"message"`
+		Message struct {
+			Content   *string       `json:"content"`
+			ToolCalls []oaiToolCall `json:"tool_calls"`
+		} `json:"message"`
 	} `json:"choices"`
 	Usage struct {
 		PromptTokens     int `json:"prompt_tokens"`
@@ -70,8 +73,21 @@ func (p *openAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 			}
 			msgs = append(msgs, om)
 		case RoleTool:
+			// Tool messages only carry text, so files follow in a user message.
+			var parts []map[string]any
 			for _, r := range m.ToolResults {
 				msgs = append(msgs, oaiMessage{Role: "tool", ToolCallID: r.CallID, Content: strPtr(r.Content)})
+				for _, f := range r.Files {
+					if f.MimeType == mimePDF {
+						parts = append(parts, map[string]any{"type": "file", "file": map[string]any{"filename": f.Name, "file_data": f.dataURL()}})
+					} else {
+						parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": f.dataURL()}})
+					}
+				}
+			}
+			if len(parts) > 0 {
+				intro := map[string]any{"type": "text", "text": "[Files returned by read_file, in order.]"}
+				msgs = append(msgs, oaiMessage{Role: "user", Content: append([]map[string]any{intro}, parts...)})
 			}
 		}
 	}
