@@ -53,37 +53,29 @@ const totalCards = computed(() => {
 const days = computed<ProjectStatsDay[]>(() => stats.value?.series.days ?? []);
 
 const tasksSeries = [
-  { key: "tasks", label: "Created", color: "#6EE7B7" }, // emerald-300
-  { key: "completed", label: "Completed", color: "#93C5FD" }, // blue-300
+  { key: "tasks", label: "Created", color: "var(--viz-1)" },
+  { key: "completed", label: "Completed", color: "var(--viz-2)" },
 ];
 
 const created = (key: keyof ProjectStatsDay, color: string): TrendSeries[] => [{ key, label: "Created", color }];
 
 const trendCharts: { key: string; title: string; series: TrendSeries[] }[] = [
-  { key: "subtasks", title: "Subtasks created", series: created("subtasks", "#93C5FD") },
-  { key: "comments", title: "Comments created", series: created("comments", "#F9A8D4") },
+  { key: "subtasks", title: "Subtasks created", series: created("subtasks", "var(--viz-1)") },
+  { key: "comments", title: "Comments created", series: created("comments", "var(--viz-1)") },
   {
     key: "activity",
     title: "Activity created",
     series: [
-      { key: "activity_human", label: "Human", color: "#A5B4FC" }, // indigo-300
-      { key: "activity_agent", label: "Agent", color: "#F0ABFC" }, // fuchsia-300
-      { key: "activity_system", label: "System", color: "#D1D5DB" }, // gray-300
+      { key: "activity_human", label: "Human", color: "var(--viz-1)" },
+      { key: "activity_agent", label: "Agent", color: "var(--viz-2)" },
+      { key: "activity_system", label: "System", color: "var(--viz-3)" },
     ],
   },
-  { key: "attachments", title: "Attachments created", series: created("attachments", "#FDBA74") },
-  { key: "pages", title: "Pages created", series: created("pages", "#C4B5FD") },
-  { key: "cycles", title: "Cycles created", series: created("cycles", "#F0ABFC") },
-  { key: "modules", title: "Modules created", series: created("modules", "#5EEAD4") },
+  { key: "attachments", title: "Attachments created", series: created("attachments", "var(--viz-1)") },
+  { key: "pages", title: "Pages created", series: created("pages", "var(--viz-1)") },
+  { key: "cycles", title: "Cycles created", series: created("cycles", "var(--viz-1)") },
+  { key: "modules", title: "Modules created", series: created("modules", "var(--viz-1)") },
 ];
-
-const PRIORITY_LIGHT: Record<string, string> = {
-  "No priority": "#D1D5DB", // gray-300
-  "Low": "#93C5FD", // blue-300
-  "Medium": "#FCD34D", // amber-300
-  "High": "#FDBA74", // orange-300
-  "Urgent": "#FCA5A5", // red-300
-};
 
 const stateBars = computed<StatsBar[]>(() =>
   (stats.value?.tasks_by_state ?? []).map((s) => ({ label: s.name, count: s.count, fill: s.color || "#D1D5DB" })),
@@ -93,7 +85,7 @@ const priorityBars = computed<StatsBar[]>(() =>
   (stats.value?.tasks_by_priority ?? []).map((p) => ({
     label: p.label,
     count: p.count,
-    fill: PRIORITY_LIGHT[p.label] ?? "#D1D5DB",
+    fill: "var(--viz-1)",
   })),
 );
 
@@ -138,6 +130,7 @@ const maxWorkload = computed(() =>
             :key="chart.key"
             :title="chart.title"
             :series="chart.series"
+            :additive="chart.series.length > 1"
             :data="days"
           />
         </div>

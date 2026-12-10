@@ -38,35 +38,32 @@ async function handleSave() {
 </script>
 
 <template>
-  <Card>
-    <CardContent class="space-y-4 pt-6">
-      <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div class="space-y-1.5">
-          <Label for="typo-threshold">Typo tolerance threshold</Label>
-          <p class="text-sm text-muted-foreground">
-            How closely a word must resemble a task title or file name to count as a typo match.
-            Lower is more forgiving. Default 0.5.
-          </p>
-        </div>
-        <Input
-          id="typo-threshold"
-          v-model.number="threshold"
-          type="number"
-          :min="MIN"
-          :max="MAX"
-          step="0.05"
-          class="w-full sm:w-28"
-          :disabled="!loaded || saving"
-          :aria-invalid="!valid"
-        />
-      </div>
-      <p class="text-xs" :class="valid ? 'text-muted-foreground' : 'text-destructive'">{{ hint }}</p>
-      <div class="flex justify-end">
-        <Button :disabled="!loaded || saving || !valid" @click="handleSave">
-          <Loader2 v-if="saving" class="mr-2 size-4 animate-spin" />
-          Save Changes
-        </Button>
-      </div>
-    </CardContent>
-  </Card>
+  <AdminSection
+    title="Typo tolerance"
+    description="How closely a word must resemble a task title or file name to count as a typo match. Lower is more forgiving."
+  >
+    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <Label for="typo-threshold" class="text-xs font-medium text-muted-foreground">Threshold (0.1 to 0.9, default 0.5)</Label>
+      <Input
+        id="typo-threshold"
+        v-model.number="threshold"
+        type="number"
+        :min="MIN"
+        :max="MAX"
+        step="0.05"
+        class="h-8 w-full sm:w-24"
+        :disabled="!loaded || saving"
+        :aria-invalid="!valid"
+      />
+    </div>
+    <template #hint>
+      <span :class="valid ? '' : 'text-destructive'">{{ hint }}</span>
+    </template>
+    <template #footer>
+      <Button size="sm" :disabled="!loaded || saving || !valid" @click="handleSave">
+        <Loader2 v-if="saving" class="size-3.5 animate-spin" />
+        Save
+      </Button>
+    </template>
+  </AdminSection>
 </template>

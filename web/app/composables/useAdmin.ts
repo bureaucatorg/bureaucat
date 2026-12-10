@@ -263,17 +263,17 @@ export function useAdmin() {
 
   async function listTokens(
     page = 1,
-    perPage = 20
+    perPage = 20,
+    search = ""
   ): Promise<{
     success: boolean;
     data?: PaginatedTokensResponse;
     error?: string;
   }> {
     try {
-      const response = await fetch(
-        `/api/v1/admin/tokens?page=${page}&per_page=${perPage}`,
-        { headers: getAuthHeader() }
-      );
+      const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
+      if (search) params.set("search", search);
+      const response = await fetch(`/api/v1/admin/tokens?${params}`, { headers: getAuthHeader() });
 
       if (!response.ok) {
         const error = await response.json();

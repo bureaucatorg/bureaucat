@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Users, Key, Shield, ArrowRight, Loader2, Upload, CheckCircle2, Copy, Check, MessageSquare, MessageCircle, Mail, UserPlus, BarChart3, Trash2, Network, Bot } from "lucide-vue-next";
+import { Users, Key, ArrowRight, Loader2, Upload, CheckCircle2, Copy, Check, MessageCircle, BarChart3, Trash2, Network } from "lucide-vue-next";
+import { useEventListener } from "@vueuse/core";
 import { toast } from "vue-sonner";
 import type { SSOSettings, MattermostSettings, SMTPSettings, AssistantSettings, BrandingAsset } from "~/composables/useSettings";
 import { ACTIVITY_TYPE_LABELS } from "~/types";
@@ -441,389 +442,232 @@ onMounted(() => {
 });
 
 const adminModels = [
-  {
-    title: "Users",
-    description: "Manage user accounts, create new users, and control access levels",
-    icon: Users,
-    href: "/admin/model/users",
-    color: "text-blue-500",
-    bgColor: "bg-blue-500/10",
-  },
-  {
-    title: "Tokens",
-    description: "Monitor active sessions, revoke tokens, and cleanup expired sessions",
-    icon: Key,
-    href: "/admin/model/tokens",
-    color: "text-amber-500",
-    bgColor: "bg-amber-500/10",
-  },
-  {
-    title: "Stats",
-    description: "View system-wide metrics and activity trends across workspaces",
-    icon: BarChart3,
-    href: "/admin/stats",
-    color: "text-green-500",
-    bgColor: "bg-green-500/10",
-  },
-  {
-    title: "Graph View",
-    description: "Visualize tasks and the users assigned to them",
-    icon: Network,
-    href: "/admin/graph",
-    color: "text-purple-500",
-    bgColor: "bg-purple-500/10",
-  },
-  {
-    title: "Deleted Projects",
-    description: "Review soft-deleted projects and restore them if needed",
-    icon: Trash2,
-    href: "/admin/model/deleted-projects",
-    color: "text-red-500",
-    bgColor: "bg-red-500/10",
-  },
+  { title: "Users", description: "Accounts, roles and access", icon: Users, href: "/admin/model/users" },
+  { title: "Sessions", description: "Active sign-in tokens", icon: Key, href: "/admin/model/tokens" },
+  { title: "Stats", description: "Metrics and activity trends", icon: BarChart3, href: "/admin/stats" },
+  { title: "Graph", description: "Tasks and their assignees", icon: Network, href: "/admin/graph" },
+  { title: "Deleted projects", description: "Review and restore", icon: Trash2, href: "/admin/model/deleted-projects" },
+  { title: "Feedback", description: "Received messages and sending", icon: MessageCircle, href: "/admin/feedback" },
 ];
+
+const sections = [
+  { id: "overview", label: "Overview" },
+  { id: "general", label: "General" },
+  { id: "authentication", label: "Authentication" },
+  { id: "integrations", label: "Integrations" },
+  { id: "data", label: "Data" },
+] as const;
+
+const activeSection = ref<string>(sections[0].id);
+
+function updateActiveSection() {
+  const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+  if (atBottom) {
+    activeSection.value = sections[sections.length - 1].id;
+    return;
+  }
+  let current: string = sections[0].id;
+  for (const s of sections) {
+    const el = document.getElementById(s.id);
+    if (el && el.getBoundingClientRect().top <= 140) current = s.id;
+  }
+  activeSection.value = current;
+}
+
+function scrollToSection(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  history.replaceState(history.state, "", `#${id}`);
+}
+
+useEventListener(window, "scroll", updateActiveSection, { passive: true });
+onMounted(updateActiveSection);
+
+const importStats = computed(() => {
+  const r = importResult.value;
+  if (!r) return [];
+  return [
+    { label: "Users created", value: r.users_created },
+    { label: "Users skipped", value: r.users_skipped },
+    { label: "Projects", value: r.projects_created },
+    { label: "States", value: r.states_created },
+    { label: "Labels", value: r.labels_created },
+    { label: "Tasks", value: r.tasks_created },
+    { label: "Assignees", value: r.assignees_linked },
+    { label: "Labels linked", value: r.labels_assigned },
+    { label: "Comments", value: r.comments_created },
+  ];
+});
 </script>
 
+
 <template>
-  <div class="flex min-h-screen flex-col">
-    <Navbar />
+  <AdminPage title="Admin" description="Manage users, access and instance-wide settings." :breadcrumb="false">
+    <div class="lg:grid lg:grid-cols-[10rem_minmax(0,1fr)] lg:gap-10">
+      <nav
+        aria-label="Admin sections"
+        class="sticky top-12 z-30 -mx-6 mb-6 flex gap-1 overflow-x-auto border-b bg-background/95 px-6 py-2 backdrop-blur lg:top-20 lg:mx-0 lg:mb-0 lg:flex-col lg:self-start lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
+      >
+        <a
+          v-for="s in sections"
+          :key="s.id"
+          :href="`#${s.id}`"
+          :aria-current="activeSection === s.id ? 'true' : undefined"
+          class="shrink-0 rounded-md px-2.5 py-1.5 text-sm transition-colors"
+          :class="activeSection === s.id ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'"
+          @click.prevent="scrollToSection(s.id)"
+        >
+          {{ s.label }}
+        </a>
+      </nav>
 
-    <main id="main-content" class="flex-1">
-      <div class="mx-auto max-w-6xl px-6 py-12">
-        <div class="mb-8">
-          <div class="flex items-center gap-3 mb-2">
-            <div class="flex size-10 items-center justify-center rounded-lg bg-foreground">
-              <Shield class="size-5 text-background" />
-            </div>
-            <h1 class="text-3xl font-bold tracking-tight">Admin Dashboard</h1>
-          </div>
-          <p class="text-muted-foreground">
-            Manage your application's data and settings
-          </p>
-        </div>
-
-        <div class="grid gap-4 sm:grid-cols-2">
-          <NuxtLink
-            v-for="model in adminModels"
-            :key="model.title"
-            :to="model.href"
-            class="group"
-          >
-            <Card class="h-full transition-all hover:border-foreground/20 hover:shadow-lg">
-              <CardHeader>
-                <div class="flex items-center justify-between">
-                  <div :class="[model.bgColor, 'flex size-12 items-center justify-center rounded-lg']">
-                    <component :is="model.icon" :class="['size-6', model.color]" />
-                  </div>
-                  <ArrowRight class="size-5 text-muted-foreground transition-transform group-hover:translate-x-1" />
-                </div>
-                <CardTitle class="mt-4">{{ model.title }}</CardTitle>
-                <CardDescription>{{ model.description }}</CardDescription>
-              </CardHeader>
-            </Card>
-          </NuxtLink>
-        </div>
-
-        <!-- Data Import -->
-        <div class="mt-12">
-          <div class="mb-4">
-            <h2 class="text-xl font-semibold">Data Import</h2>
-            <p class="text-sm text-muted-foreground">
-              Import data from external project management tools
-            </p>
-          </div>
-
-          <Card>
-            <CardHeader>
-              <div class="flex items-center gap-3">
-                <div class="flex size-10 items-center justify-center rounded-lg bg-emerald-500/10">
-                  <Upload class="size-5 text-emerald-500" />
-                </div>
-                <div>
-                  <CardTitle>Import from Plane.so</CardTitle>
-                  <CardDescription>
-                    Upload a PostgreSQL dump file to import projects, tasks, users, and comments
-                  </CardDescription>
-                </div>
+      <div class="min-w-0 space-y-12">
+        <section id="overview" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+          <h2 class="text-base font-semibold">Overview</h2>
+          <div class="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-3">
+            <NuxtLink
+              v-for="model in adminModels"
+              :key="model.title"
+              :to="model.href"
+              class="group flex items-center gap-3 bg-card px-4 py-3 transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
+            >
+              <component :is="model.icon" class="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-medium">{{ model.title }}</p>
+                <p class="truncate text-xs text-muted-foreground">{{ model.description }}</p>
               </div>
-            </CardHeader>
-            <CardContent>
-              <div class="space-y-4">
-                <div class="flex items-center gap-4">
-                  <input
-                    ref="fileInputRef"
-                    type="file"
-                    accept=".sql"
-                    class="block w-full text-sm text-muted-foreground file:mr-4 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-medium file:text-primary-foreground hover:file:bg-primary/90 file:cursor-pointer"
-                    @change="handleFileSelect"
-                  />
-                </div>
-
-                <div v-if="selectedFile" class="text-sm text-muted-foreground">
-                  Selected: {{ selectedFile.name }} ({{ (selectedFile.size / 1024 / 1024).toFixed(1) }} MB)
-                </div>
-
-                <Button
-                  @click="handlePlaneImport"
-                  :disabled="!selectedFile || importing"
-                >
-                  <Loader2 v-if="importing" class="mr-2 size-4 animate-spin" />
-                  <Upload v-else class="mr-2 size-4" />
-                  {{ importing ? 'Importing...' : 'Start Import' }}
-                </Button>
-
-                <!-- Import Results -->
-                <div v-if="importResult" class="mt-4 rounded-lg border bg-muted/50 p-4">
-                  <div class="flex items-center gap-2 mb-3">
-                    <CheckCircle2 class="size-5 text-emerald-500" />
-                    <p class="font-medium">Import Complete</p>
-                  </div>
-                  <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    <div class="text-sm">
-                      <span class="text-muted-foreground">Users created:</span>
-                      <span class="ml-1 font-medium">{{ importResult.users_created }}</span>
-                    </div>
-                    <div class="text-sm">
-                      <span class="text-muted-foreground">Users skipped:</span>
-                      <span class="ml-1 font-medium">{{ importResult.users_skipped }}</span>
-                    </div>
-                    <div class="text-sm">
-                      <span class="text-muted-foreground">Projects:</span>
-                      <span class="ml-1 font-medium">{{ importResult.projects_created }}</span>
-                    </div>
-                    <div class="text-sm">
-                      <span class="text-muted-foreground">States:</span>
-                      <span class="ml-1 font-medium">{{ importResult.states_created }}</span>
-                    </div>
-                    <div class="text-sm">
-                      <span class="text-muted-foreground">Labels:</span>
-                      <span class="ml-1 font-medium">{{ importResult.labels_created }}</span>
-                    </div>
-                    <div class="text-sm">
-                      <span class="text-muted-foreground">Tasks:</span>
-                      <span class="ml-1 font-medium">{{ importResult.tasks_created }}</span>
-                    </div>
-                    <div class="text-sm">
-                      <span class="text-muted-foreground">Assignees:</span>
-                      <span class="ml-1 font-medium">{{ importResult.assignees_linked }}</span>
-                    </div>
-                    <div class="text-sm">
-                      <span class="text-muted-foreground">Labels linked:</span>
-                      <span class="ml-1 font-medium">{{ importResult.labels_assigned }}</span>
-                    </div>
-                    <div class="text-sm">
-                      <span class="text-muted-foreground">Comments:</span>
-                      <span class="ml-1 font-medium">{{ importResult.comments_created }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <!-- Branding Settings -->
-        <div class="mt-12">
-          <div class="mb-4">
-            <h2 class="text-xl font-semibold">Branding</h2>
-            <p class="text-sm text-muted-foreground">
-              Customize the application name and appearance
-            </p>
+              <ArrowRight class="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100" />
+            </NuxtLink>
           </div>
+        </section>
 
-          <Card>
-            <CardContent class="pt-6">
-              <div class="space-y-6">
-                <!-- Toggle -->
-                <div class="flex items-center justify-between">
-                  <div>
-                    <p class="font-medium">Hide from the bureaucrats 😾</p>
-                    <p class="text-sm text-muted-foreground">
-                      Replace "Bureaucat" with a custom name and logo
-                    </p>
-                  </div>
-                  <Switch
-                    :checked="brandingForm.enabled"
-                    @update:checked="brandingForm.enabled = $event"
-                  />
-                </div>
+        <section id="general" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+          <h2 class="text-base font-semibold">General</h2>
 
-                <!-- Custom name input - always visible when toggle is on -->
-                <div v-if="brandingForm.enabled" class="space-y-2">
-                  <Label for="app-name">Custom Application Name</Label>
-                  <Input
-                    id="app-name"
-                    v-model="brandingForm.app_name"
-                    placeholder="Enter a custom name"
-                    :disabled="savingBranding"
-                  />
-                </div>
-
-                <div v-if="brandingForm.enabled" class="space-y-3">
-                  <div class="grid gap-4 sm:grid-cols-2">
-                    <div v-for="item in brandingAssets" :key="item.asset" class="space-y-2">
-                      <Label>{{ item.label }}</Label>
-                      <div class="flex items-center gap-3 rounded-md border p-3">
-                        <div class="flex h-10 w-16 shrink-0 items-center justify-center rounded bg-muted">
-                          <img v-if="assetUrl(item.asset)" :src="assetUrl(item.asset)!" alt="" class="max-h-8 max-w-14 object-contain" >
-                          <span v-else class="text-xs text-muted-foreground">Default</span>
-                        </div>
-                        <div class="flex flex-wrap gap-2">
-                          <Button size="sm" variant="outline" :disabled="assetBusy !== null" @click="pickBrandingFile(item.asset, item.accept)">
-                            <Loader2 v-if="assetBusy === item.asset" class="mr-2 size-4 animate-spin" />
-                            <Upload v-else class="mr-2 size-4" />
-                            Upload
-                          </Button>
-                          <Button
-                            v-if="assetUrl(item.asset)"
-                            size="sm"
-                            variant="ghost"
-                            :disabled="assetBusy !== null"
-                            @click="runAssetAction(item.asset, () => removeBrandingAsset(item.asset))"
-                          >
-                            <Trash2 class="mr-2 size-4" />
-                            Remove
-                          </Button>
-                        </div>
-                      </div>
-                      <p class="text-xs text-muted-foreground">{{ item.hint }}</p>
-                    </div>
-                  </div>
-                  <p class="text-xs text-muted-foreground">
-                    Images save immediately and are shown while custom branding is enabled.
-                  </p>
-                  <input ref="brandingFileInput" type="file" class="hidden" @change="handleBrandingFile" >
-                </div>
-
-                <!-- Save button -->
-                <div class="flex justify-end pt-2">
-                  <Button @click="handleSaveBranding">
-                    <Loader2 v-if="savingBranding" class="mr-2 size-4 animate-spin" />
-                    Save Changes
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <!-- Dashboard Message -->
-        <div class="mt-12">
-          <div class="mb-4">
-            <h2 class="text-xl font-semibold">Dashboard Message</h2>
-            <p class="text-sm text-muted-foreground">
-              Shown to everyone below the dashboard greeting. Attach files to link them. Leave empty to hide.
-            </p>
-          </div>
-
-          <Card>
-            <CardContent class="space-y-4 pt-6">
-              <TiptapEditor
-                v-if="dashboardMessageLoaded"
-                v-model="dashboardMessage"
-                compact
-                :disabled="savingDashboardMessage"
-                :upload-handler="uploadFiles"
+          <AdminSection title="Custom branding" description="Replace &quot;Bureaucat&quot; with your own name, logo and favicon.">
+            <template #action>
+              <Switch
+                aria-label="Enable custom branding"
+                :checked="brandingForm.enabled"
+                @update:checked="brandingForm.enabled = $event"
               />
-              <div class="flex justify-end">
-                <Button :disabled="savingDashboardMessage || !dashboardMessageLoaded" @click="handleSaveDashboardMessage">
-                  <Loader2 v-if="savingDashboardMessage" class="mr-2 size-4 animate-spin" />
-                  Save Changes
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+            </template>
 
-        <!-- Search -->
-        <div class="mt-12">
-          <div class="mb-4">
-            <h2 class="text-xl font-semibold">Search</h2>
-            <p class="text-sm text-muted-foreground">
-              Tune typo-tolerant matching for search across tasks, comments, attachments and pages
-            </p>
-          </div>
+            <div v-if="brandingForm.enabled" class="space-y-4">
+              <div class="max-w-sm space-y-1.5">
+                <Label for="app-name">Application name</Label>
+                <Input
+                  id="app-name"
+                  v-model="brandingForm.app_name"
+                  placeholder="Enter a custom name"
+                  :disabled="savingBranding"
+                />
+              </div>
+
+              <div class="grid gap-3 md:grid-cols-2">
+                <div v-for="item in brandingAssets" :key="item.asset" class="flex items-center gap-3 rounded-md border p-2.5">
+                  <div class="flex h-9 w-14 shrink-0 items-center justify-center rounded bg-muted">
+                    <img v-if="assetUrl(item.asset)" :src="assetUrl(item.asset)!" alt="" class="max-h-7 max-w-12 object-contain" >
+                    <span v-else class="text-[11px] text-muted-foreground">Default</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <p class="text-sm font-medium">{{ item.label }}</p>
+                    <p class="text-xs text-muted-foreground">{{ item.hint }}</p>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      :disabled="assetBusy !== null"
+                      @click="pickBrandingFile(item.asset, item.accept)"
+                    >
+                      <Loader2 v-if="assetBusy === item.asset" class="size-3.5 animate-spin" />
+                      Upload
+                    </Button>
+                    <Button
+                      v-if="assetUrl(item.asset)"
+                      size="icon-sm"
+                      variant="ghost"
+                      :aria-label="`Remove ${item.label.toLowerCase()}`"
+                      :disabled="assetBusy !== null"
+                      @click="runAssetAction(item.asset, () => removeBrandingAsset(item.asset))"
+                    >
+                      <Trash2 class="size-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+              <input ref="brandingFileInput" type="file" class="hidden" @change="handleBrandingFile" >
+            </div>
+
+            <template #hint>
+              <span v-if="brandingForm.enabled">Images save immediately and show while custom branding is on.</span>
+            </template>
+            <template #footer>
+              <Button size="sm" :disabled="savingBranding" @click="handleSaveBranding">
+                <Loader2 v-if="savingBranding" class="size-3.5 animate-spin" />
+                Save
+              </Button>
+            </template>
+          </AdminSection>
+
+          <AdminSection
+            title="Dashboard message"
+            description="Shown to everyone below the dashboard greeting. Attach files to link them."
+          >
+            <TiptapEditor
+              v-if="dashboardMessageLoaded"
+              v-model="dashboardMessage"
+              compact
+              :disabled="savingDashboardMessage"
+              :upload-handler="uploadFiles"
+            />
+            <template #hint>Leave empty to hide the message.</template>
+            <template #footer>
+              <Button size="sm" :disabled="savingDashboardMessage || !dashboardMessageLoaded" @click="handleSaveDashboardMessage">
+                <Loader2 v-if="savingDashboardMessage" class="size-3.5 animate-spin" />
+                Save
+              </Button>
+            </template>
+          </AdminSection>
 
           <SearchSettingsCard />
-        </div>
-
-        <!-- Personal Access Tokens -->
-        <div class="mt-12">
-          <div class="mb-4">
-            <h2 class="text-xl font-semibold">Personal Access Tokens</h2>
-            <p class="text-sm text-muted-foreground">
-              Lifetime policy for tokens used by the API, CLI and MCP
-            </p>
-          </div>
-
-          <PATSettingsCard />
-        </div>
-
-        <!-- Updates -->
-        <div class="mt-12">
-          <div class="mb-4">
-            <h2 class="text-xl font-semibold">Updates</h2>
-            <p class="text-sm text-muted-foreground">
-              New version checks and release notes
-            </p>
-          </div>
-
           <UpdateCheckSettingsCard />
-        </div>
+        </section>
 
-        <!-- Authentication / SSO Settings -->
-        <div class="mt-12">
-          <div class="mb-4">
-            <h2 class="text-xl font-semibold">Authentication</h2>
-            <p class="text-sm text-muted-foreground">
-              Configure signup and single sign-on (SSO) providers
-            </p>
-          </div>
+        <section id="authentication" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+          <h2 class="text-base font-semibold">Authentication</h2>
 
-          <div class="space-y-4">
-            <!-- Public Signups -->
-            <Card>
-              <CardContent class="pt-6">
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-3">
-                    <UserPlus class="size-5 text-muted-foreground" />
-                    <div>
-                      <p class="font-medium">Public Signups</p>
-                      <p class="text-sm text-muted-foreground">
-                        Allow new users to create accounts via the signup page
-                      </p>
-                    </div>
+          <AdminSection title="Public signups" description="Allow new users to create accounts from the signup page.">
+            <template #action>
+              <Switch
+                aria-label="Allow public signups"
+                :checked="signupSettings.enabled"
+                :disabled="savingSignup"
+                @update:checked="handleToggleSignup"
+              />
+            </template>
+          </AdminSection>
+
+          <NewUserDefaultsCard />
+
+          <AdminSection title="Single sign-on" description="Let users sign in through an external identity provider.">
+            <div class="divide-y rounded-md border">
+              <div class="space-y-4 p-3 sm:p-4">
+                <div class="flex items-center justify-between gap-4">
+                  <div>
+                    <p class="text-sm font-medium">Google</p>
+                    <p class="text-xs text-muted-foreground">Sign in with a Google account</p>
                   </div>
                   <Switch
-                    :checked="signupSettings.enabled"
-                    :disabled="savingSignup"
-                    @update:checked="handleToggleSignup"
+                    aria-label="Enable Google SSO"
+                    :checked="ssoForm.google.enabled"
+                    @update:checked="ssoForm.google.enabled = $event"
                   />
                 </div>
-              </CardContent>
-            </Card>
 
-            <NewUserDefaultsCard />
-
-            <!-- Google SSO -->
-            <Card>
-              <CardContent class="pt-6">
-                <div class="space-y-6">
-                  <div class="flex items-center justify-between">
-                    <div>
-                      <p class="font-medium">Google SSO</p>
-                      <p class="text-sm text-muted-foreground">
-                        Allow users to sign in with their Google account
-                      </p>
-                    </div>
-                    <Switch
-                      :checked="ssoForm.google.enabled"
-                      @update:checked="ssoForm.google.enabled = $event"
-                    />
-                  </div>
-
-                  <div v-if="ssoForm.google.enabled" class="space-y-4">
-                    <div class="space-y-2">
+                <div v-if="ssoForm.google.enabled" class="space-y-4">
+                  <div class="grid gap-4 sm:grid-cols-2">
+                    <div class="space-y-1.5">
                       <Label for="google-client-id">Client ID</Label>
                       <Input
                         id="google-client-id"
@@ -832,8 +676,8 @@ const adminModels = [
                         :disabled="savingSSO"
                       />
                     </div>
-                    <div class="space-y-2">
-                      <Label for="google-client-secret">Client Secret</Label>
+                    <div class="space-y-1.5">
+                      <Label for="google-client-secret">Client secret</Label>
                       <Input
                         id="google-client-secret"
                         v-model="ssoForm.google.client_secret"
@@ -842,73 +686,70 @@ const adminModels = [
                         :disabled="savingSSO"
                       />
                     </div>
-                    <div class="space-y-2">
-                      <Label for="google-allowed-domains">Allowed email domains</Label>
+                  </div>
+                  <div class="space-y-1.5">
+                    <Label for="google-allowed-domains">Allowed email domains</Label>
+                    <Input
+                      id="google-allowed-domains"
+                      v-model="ssoAllowedDomains.google"
+                      placeholder="example.com, example.org"
+                      :disabled="savingSSO"
+                    />
+                    <p class="text-xs text-muted-foreground">
+                      Only these domains can sign in with Google, including existing users. Leave empty to allow all.
+                    </p>
+                  </div>
+                  <div class="space-y-1.5">
+                    <Label for="google-redirect">Redirect URI</Label>
+                    <div class="flex items-center gap-2">
                       <Input
-                        id="google-allowed-domains"
-                        v-model="ssoAllowedDomains.google"
-                        placeholder="example.com, example.org"
-                        :disabled="savingSSO"
+                        id="google-redirect"
+                        :model-value="getRedirectURI('google')"
+                        readonly
+                        class="bg-muted font-mono text-xs"
                       />
-                      <p class="text-xs text-muted-foreground">
-                        Only these domains can sign in with Google, including existing users. Leave empty to allow all.
-                      </p>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label="Copy redirect URI"
+                        @click="copyToClipboard(getRedirectURI('google'), 'google-redirect')"
+                      >
+                        <Check v-if="copiedField === 'google-redirect'" class="size-4 text-emerald-500" />
+                        <Copy v-else class="size-4" />
+                      </Button>
                     </div>
-                    <div class="space-y-2">
-                      <Label>Redirect URI</Label>
-                      <div class="flex items-center gap-2">
-                        <Input
-                          :model-value="getRedirectURI('google')"
-                          readonly
-                          class="bg-muted font-mono text-xs"
-                        />
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          aria-label="Copy redirect URI"
-                          @click="copyToClipboard(getRedirectURI('google'), 'google-redirect')"
-                        >
-                          <Check v-if="copiedField === 'google-redirect'" class="size-4 text-emerald-500" />
-                          <Copy v-else class="size-4" />
-                        </Button>
-                      </div>
-                      <p class="text-xs text-muted-foreground">
-                        Add this URI to your Google Cloud Console OAuth credentials
-                      </p>
-                    </div>
+                    <p class="text-xs text-muted-foreground">
+                      Add this URI to your Google Cloud Console OAuth credentials.
+                    </p>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
 
-            <!-- Zitadel SSO -->
-            <Card>
-              <CardContent class="pt-6">
-                <div class="space-y-6">
-                  <div class="flex items-center justify-between">
-                    <div>
-                      <p class="font-medium">Zitadel SSO (OIDC)</p>
-                      <p class="text-sm text-muted-foreground">
-                        Allow users to sign in with Zitadel identity provider
-                      </p>
-                    </div>
-                    <Switch
-                      :checked="ssoForm.zitadel.enabled"
-                      @update:checked="ssoForm.zitadel.enabled = $event"
+              <div class="space-y-4 p-3 sm:p-4">
+                <div class="flex items-center justify-between gap-4">
+                  <div>
+                    <p class="text-sm font-medium">Zitadel (OIDC)</p>
+                    <p class="text-xs text-muted-foreground">Sign in with a Zitadel identity provider</p>
+                  </div>
+                  <Switch
+                    aria-label="Enable Zitadel SSO"
+                    :checked="ssoForm.zitadel.enabled"
+                    @update:checked="ssoForm.zitadel.enabled = $event"
+                  />
+                </div>
+
+                <div v-if="ssoForm.zitadel.enabled" class="space-y-4">
+                  <div class="space-y-1.5">
+                    <Label for="zitadel-issuer">Issuer URL</Label>
+                    <Input
+                      id="zitadel-issuer"
+                      v-model="ssoForm.zitadel.issuer_url"
+                      placeholder="https://your-instance.zitadel.cloud"
+                      :disabled="savingSSO"
                     />
                   </div>
-
-                  <div v-if="ssoForm.zitadel.enabled" class="space-y-4">
-                    <div class="space-y-2">
-                      <Label for="zitadel-issuer">Issuer URL</Label>
-                      <Input
-                        id="zitadel-issuer"
-                        v-model="ssoForm.zitadel.issuer_url"
-                        placeholder="https://your-instance.zitadel.cloud"
-                        :disabled="savingSSO"
-                      />
-                    </div>
-                    <div class="space-y-2">
+                  <div class="grid gap-4 sm:grid-cols-2">
+                    <div class="space-y-1.5">
                       <Label for="zitadel-client-id">Client ID</Label>
                       <Input
                         id="zitadel-client-id"
@@ -917,8 +758,8 @@ const adminModels = [
                         :disabled="savingSSO"
                       />
                     </div>
-                    <div class="space-y-2">
-                      <Label for="zitadel-client-secret">Client Secret</Label>
+                    <div class="space-y-1.5">
+                      <Label for="zitadel-client-secret">Client secret</Label>
                       <Input
                         id="zitadel-client-secret"
                         v-model="ssoForm.zitadel.client_secret"
@@ -927,491 +768,463 @@ const adminModels = [
                         :disabled="savingSSO"
                       />
                     </div>
-                    <div class="space-y-2">
-                      <Label for="zitadel-allowed-domains">Allowed email domains</Label>
+                  </div>
+                  <div class="space-y-1.5">
+                    <Label for="zitadel-allowed-domains">Allowed email domains</Label>
+                    <Input
+                      id="zitadel-allowed-domains"
+                      v-model="ssoAllowedDomains.zitadel"
+                      placeholder="example.com, example.org"
+                      :disabled="savingSSO"
+                    />
+                    <p class="text-xs text-muted-foreground">
+                      Only these domains can sign in with Zitadel, including existing users. Leave empty to allow all.
+                    </p>
+                  </div>
+                  <div class="space-y-1.5">
+                    <Label for="zitadel-redirect">Redirect URI</Label>
+                    <div class="flex items-center gap-2">
                       <Input
-                        id="zitadel-allowed-domains"
-                        v-model="ssoAllowedDomains.zitadel"
-                        placeholder="example.com, example.org"
-                        :disabled="savingSSO"
+                        id="zitadel-redirect"
+                        :model-value="getRedirectURI('zitadel')"
+                        readonly
+                        class="bg-muted font-mono text-xs"
                       />
-                      <p class="text-xs text-muted-foreground">
-                        Only these domains can sign in with Zitadel, including existing users. Leave empty to allow all.
-                      </p>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label="Copy redirect URI"
+                        @click="copyToClipboard(getRedirectURI('zitadel'), 'zitadel-redirect')"
+                      >
+                        <Check v-if="copiedField === 'zitadel-redirect'" class="size-4 text-emerald-500" />
+                        <Copy v-else class="size-4" />
+                      </Button>
                     </div>
-                    <div class="space-y-2">
-                      <Label>Redirect URI</Label>
-                      <div class="flex items-center gap-2">
-                        <Input
-                          :model-value="getRedirectURI('zitadel')"
-                          readonly
-                          class="bg-muted font-mono text-xs"
-                        />
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          aria-label="Copy redirect URI"
-                          @click="copyToClipboard(getRedirectURI('zitadel'), 'zitadel-redirect')"
-                        >
-                          <Check v-if="copiedField === 'zitadel-redirect'" class="size-4 text-emerald-500" />
-                          <Copy v-else class="size-4" />
-                        </Button>
-                      </div>
-                      <p class="text-xs text-muted-foreground">
-                        Add this URI to your Zitadel application's redirect settings
-                      </p>
-                    </div>
+                    <p class="text-xs text-muted-foreground">
+                      Add this URI to your Zitadel application's redirect settings.
+                    </p>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-
-            <!-- Save SSO button -->
-            <div class="flex justify-end pt-2">
-              <Button @click="handleSaveSSO" :disabled="savingSSO">
-                <Loader2 v-if="savingSSO" class="mr-2 size-4 animate-spin" />
-                Save SSO Settings
-              </Button>
+              </div>
             </div>
-          </div>
-        </div>
 
-        <!-- Integrations / Mattermost Settings -->
-        <div class="mt-12">
-          <div class="mb-4">
-            <h2 class="text-xl font-semibold">Integrations</h2>
-            <p class="text-sm text-muted-foreground">
-              Configure external service integrations for notifications
-            </p>
-          </div>
+            <template #hint>Saves both providers.</template>
+            <template #footer>
+              <Button size="sm" :disabled="savingSSO" @click="handleSaveSSO">
+                <Loader2 v-if="savingSSO" class="size-3.5 animate-spin" />
+                Save
+              </Button>
+            </template>
+          </AdminSection>
 
-          <Card>
-            <CardContent class="pt-6">
-              <div class="space-y-6">
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-3">
-                    <MessageSquare class="size-5 text-muted-foreground" />
-                    <div>
-                      <p class="font-medium">Mattermost</p>
-                      <p class="text-sm text-muted-foreground">
-                        Send DM notifications when users are assigned tasks or mentioned
-                      </p>
-                    </div>
-                  </div>
-                  <Switch
-                    :checked="mattermostForm.enabled"
-                    @update:checked="mattermostForm.enabled = $event"
+          <PATSettingsCard />
+        </section>
+
+        <section id="integrations" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+          <h2 class="text-base font-semibold">Integrations</h2>
+
+          <AdminSection title="Mattermost" description="Send DM notifications when users are assigned tasks or mentioned.">
+            <template #action>
+              <Switch
+                aria-label="Enable Mattermost"
+                :checked="mattermostForm.enabled"
+                @update:checked="mattermostForm.enabled = $event"
+              />
+            </template>
+
+            <div v-if="mattermostForm.enabled" class="space-y-4">
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div class="space-y-1.5">
+                  <Label for="mm-server-url">Server URL</Label>
+                  <Input
+                    id="mm-server-url"
+                    v-model="mattermostForm.server_url"
+                    placeholder="https://mattermost.example.com"
+                    :disabled="savingMattermost"
                   />
+                  <p class="text-xs text-muted-foreground">The base URL of your Mattermost instance</p>
                 </div>
-
-                <div v-if="mattermostForm.enabled" class="space-y-4">
-                  <div class="space-y-2">
-                    <Label for="mm-server-url">Server URL</Label>
-                    <Input
-                      id="mm-server-url"
-                      v-model="mattermostForm.server_url"
-                      placeholder="https://mattermost.example.com"
-                      :disabled="savingMattermost"
-                    />
-                    <p class="text-xs text-muted-foreground">
-                      The base URL of your Mattermost instance
-                    </p>
-                  </div>
-                  <div class="space-y-2">
-                    <Label for="mm-bot-token">Bot Token</Label>
-                    <Input
-                      id="mm-bot-token"
-                      v-model="mattermostForm.bot_token"
-                      type="password"
-                      placeholder="Enter bot access token"
-                      :disabled="savingMattermost"
-                    />
-                    <p class="text-xs text-muted-foreground">
-                      Create a bot account in Mattermost and use its access token
-                    </p>
-                  </div>
-                  <div class="space-y-2">
-                    <Label for="mm-app-url">App URL</Label>
-                    <Input
-                      id="mm-app-url"
-                      v-model="mattermostForm.app_url"
-                      placeholder="https://bureaucat.example.com"
-                      :disabled="savingMattermost"
-                    />
-                    <p class="text-xs text-muted-foreground">
-                      Used to build task links in Mattermost messages
-                    </p>
-                  </div>
-                  <div class="flex items-center justify-between gap-4">
-                    <div>
-                      <Label for="mm-assistant">Assistant in Mattermost</Label>
-                      <p class="text-xs text-muted-foreground">
-                        Users can DM or @mention the bot to use the assistant. Requires the assistant to be enabled below.
-                      </p>
-                    </div>
-                    <Switch
-                      id="mm-assistant"
-                      :checked="mattermostForm.assistant_enabled"
-                      @update:checked="mattermostForm.assistant_enabled = $event"
-                    />
-                  </div>
-                </div>
-
-                <!-- Action buttons -->
-                <div class="flex items-center justify-end gap-2 pt-2">
-                  <Button
-                    v-if="mattermostForm.enabled && mattermostLoaded"
-                    variant="outline"
-                    @click="handleTestMattermost"
-                    :disabled="testingMattermost || savingMattermost"
-                  >
-                    <Loader2 v-if="testingMattermost" class="mr-2 size-4 animate-spin" />
-                    Test Connection
-                  </Button>
-                  <Button @click="handleSaveMattermost" :disabled="savingMattermost">
-                    <Loader2 v-if="savingMattermost" class="mr-2 size-4 animate-spin" />
-                    Save Changes
-                  </Button>
+                <div class="space-y-1.5">
+                  <Label for="mm-app-url">App URL</Label>
+                  <Input
+                    id="mm-app-url"
+                    v-model="mattermostForm.app_url"
+                    placeholder="https://bureaucat.example.com"
+                    :disabled="savingMattermost"
+                  />
+                  <p class="text-xs text-muted-foreground">Used to build task links in messages</p>
                 </div>
               </div>
-            </CardContent>
-          </Card>
-          <Card class="mt-4">
-            <CardContent class="pt-6">
-              <div class="space-y-6">
-                <div class="flex items-center justify-between gap-4">
-                  <div class="flex items-center gap-3">
-                    <Mail class="size-5 shrink-0 text-muted-foreground" />
-                    <div>
-                      <p class="font-medium">Email (SMTP)</p>
-                      <p class="text-sm text-muted-foreground">
-                        Email users their notifications. Users opt in from their settings page.
-                      </p>
-                    </div>
-                  </div>
-                  <Switch
-                    :checked="smtpForm.enabled"
-                    @update:checked="smtpForm.enabled = $event"
-                  />
-                </div>
-
-                <div v-if="smtpForm.enabled" class="space-y-4">
-                  <div class="grid gap-4 sm:grid-cols-[1fr_8rem_10rem]">
-                    <div class="space-y-2">
-                      <Label for="smtp-host">Host</Label>
-                      <Input
-                        id="smtp-host"
-                        v-model="smtpForm.host"
-                        placeholder="smtp.example.com"
-                        :disabled="savingSMTP"
-                      />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="smtp-port">Port</Label>
-                      <Input
-                        id="smtp-port"
-                        v-model.number="smtpForm.port"
-                        type="number"
-                        min="1"
-                        max="65535"
-                        :disabled="savingSMTP"
-                      />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="smtp-tls">Encryption</Label>
-                      <Select v-model="smtpForm.tls_mode" :disabled="savingSMTP">
-                        <SelectTrigger id="smtp-tls" class="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="starttls">STARTTLS</SelectItem>
-                          <SelectItem value="tls">TLS</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  <p class="-mt-2 text-xs text-muted-foreground">
-                    Usually STARTTLS on port 587, or TLS on port 465
-                  </p>
-
-                  <div class="grid gap-4 sm:grid-cols-2">
-                    <div class="space-y-2">
-                      <Label for="smtp-username">Username</Label>
-                      <Input
-                        id="smtp-username"
-                        v-model="smtpForm.username"
-                        autocomplete="off"
-                        placeholder="Leave empty if no auth"
-                        :disabled="savingSMTP"
-                      />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="smtp-password">Password</Label>
-                      <Input
-                        id="smtp-password"
-                        v-model="smtpForm.password"
-                        type="password"
-                        autocomplete="new-password"
-                        :disabled="savingSMTP || !smtpForm.username"
-                      />
-                    </div>
-                  </div>
-
-                  <div class="grid gap-4 sm:grid-cols-2">
-                    <div class="space-y-2">
-                      <Label for="smtp-from-address">From address</Label>
-                      <Input
-                        id="smtp-from-address"
-                        v-model="smtpForm.from_address"
-                        type="email"
-                        placeholder="notifications@example.com"
-                        :disabled="savingSMTP"
-                      />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="smtp-from-name">From name</Label>
-                      <Input
-                        id="smtp-from-name"
-                        v-model="smtpForm.from_name"
-                        placeholder="Bureaucat"
-                        :disabled="savingSMTP"
-                      />
-                    </div>
-                  </div>
-
-                  <div class="space-y-2">
-                    <Label for="smtp-app-url">App URL</Label>
-                    <Input
-                      id="smtp-app-url"
-                      v-model="smtpForm.app_url"
-                      placeholder="https://bureaucat.example.com"
-                      :disabled="savingSMTP"
-                    />
-                    <p class="text-xs text-muted-foreground">
-                      Used to build task links in emails
-                    </p>
-                  </div>
-
-                  <div class="flex items-center justify-between gap-4">
-                    <div>
-                      <Label for="smtp-embed-logo">Embed logo</Label>
-                      <p class="text-xs text-muted-foreground">
-                        Attach the logo as a CID inline image in the email header. Some clients may list it as an attachment.
-                      </p>
-                    </div>
-                    <Switch
-                      id="smtp-embed-logo"
-                      :checked="smtpForm.embed_logo"
-                      :disabled="savingSMTP"
-                      @update:checked="smtpForm.embed_logo = $event"
-                    />
-                  </div>
-                </div>
-
-                <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
-                  <Button
-                    v-if="smtpForm.enabled && smtpLoaded"
-                    variant="outline"
-                    @click="openTestEmailDialog"
-                    :disabled="savingSMTP"
-                  >
-                    Send Test Email
-                  </Button>
-                  <Button @click="handleSaveSMTP" :disabled="savingSMTP">
-                    <Loader2 v-if="savingSMTP" class="mr-2 size-4 animate-spin" />
-                    Save Changes
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card class="mt-4">
-            <CardContent class="pt-6">
-              <div class="space-y-6">
-                <div class="flex items-center justify-between gap-4">
-                  <div class="flex items-center gap-3">
-                    <Bot class="size-5 shrink-0 text-muted-foreground" />
-                    <div>
-                      <p class="font-medium">Assistant</p>
-                      <p class="text-sm text-muted-foreground">
-                        An LLM chat assistant that acts with each user's own permissions. Changes need the user's approval.
-                      </p>
-                    </div>
-                  </div>
-                  <Switch
-                    :checked="assistantForm.enabled"
-                    @update:checked="assistantForm.enabled = $event"
-                  />
-                </div>
-
-                <div v-if="assistantForm.enabled" class="space-y-4">
-                  <div class="grid gap-4 sm:grid-cols-[12rem_1fr]">
-                    <div class="space-y-2">
-                      <Label for="assistant-provider">Provider</Label>
-                      <Select v-model="assistantForm.provider" :disabled="savingAssistant">
-                        <SelectTrigger id="assistant-provider" class="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="anthropic">Anthropic</SelectItem>
-                          <SelectItem value="openai">OpenAI</SelectItem>
-                          <SelectItem value="openrouter">OpenRouter</SelectItem>
-                          <SelectItem value="bedrock">AWS Bedrock</SelectItem>
-                          <SelectItem value="openai_compatible">OpenAI-compatible</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="assistant-model">Model</Label>
-                      <Input
-                        id="assistant-model"
-                        v-model="assistantForm.model"
-                        :placeholder="assistantModelPlaceholders[assistantForm.provider]"
-                        :disabled="savingAssistant"
-                      />
-                    </div>
-                  </div>
-
-                  <div v-if="assistantForm.provider === 'bedrock'" class="space-y-2">
-                    <Label for="assistant-region">AWS region</Label>
-                    <Input
-                      id="assistant-region"
-                      v-model="assistantForm.aws_region"
-                      placeholder="us-east-1"
-                      :disabled="savingAssistant"
-                    />
-                    <p class="text-xs text-muted-foreground">
-                      Credentials come from the server's AWS environment (IAM role or environment variables)
-                    </p>
-                  </div>
-                  <div v-if="assistantForm.provider === 'openai_compatible'" class="space-y-2">
-                    <Label for="assistant-base-url">Base URL</Label>
-                    <Input
-                      id="assistant-base-url"
-                      v-model="assistantForm.base_url"
-                      placeholder="http://localhost:11434/v1"
-                      :disabled="savingAssistant"
-                    />
-                    <p class="text-xs text-muted-foreground">
-                      Any endpoint that serves <code>/chat/completions</code> with tool calling, such as Ollama, vLLM or llama.cpp
-                    </p>
-                  </div>
-                  <div v-if="assistantForm.provider !== 'bedrock'" class="space-y-2">
-                    <Label for="assistant-key">
-                      API key<span v-if="assistantForm.provider === 'openai_compatible'" class="text-muted-foreground"> (optional)</span>
-                    </Label>
-                    <Input
-                      id="assistant-key"
-                      v-model="assistantForm.api_key"
-                      type="password"
-                      autocomplete="new-password"
-                      :disabled="savingAssistant"
-                    />
-                  </div>
-                </div>
-
-                <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
-                  <Button
-                    v-if="assistantForm.enabled"
-                    variant="outline"
-                    @click="handleTestAssistant"
-                    :disabled="testingAssistant || savingAssistant"
-                  >
-                    <Loader2 v-if="testingAssistant" class="mr-2 size-4 animate-spin" />
-                    Test Saved Settings
-                  </Button>
-                  <Button @click="handleSaveAssistant" :disabled="savingAssistant">
-                    <Loader2 v-if="savingAssistant" class="mr-2 size-4 animate-spin" />
-                    Save Changes
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <Dialog v-model:open="showTestEmailDialog">
-          <DialogContent class="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Send test email</DialogTitle>
-              <DialogDescription>
-                Uses the saved SMTP settings. Save any changes first.
-              </DialogDescription>
-            </DialogHeader>
-            <form class="space-y-4" @submit.prevent="handleTestSMTP">
-              <div class="space-y-2">
-                <Label for="smtp-test-to">Recipient</Label>
+              <div class="space-y-1.5">
+                <Label for="mm-bot-token">Bot token</Label>
                 <Input
-                  id="smtp-test-to"
-                  v-model="testEmailTo"
-                  type="email"
-                  required
-                  placeholder="user@example.com"
-                  :disabled="testingSMTP"
+                  id="mm-bot-token"
+                  v-model="mattermostForm.bot_token"
+                  type="password"
+                  placeholder="Enter bot access token"
+                  :disabled="savingMattermost"
+                />
+                <p class="text-xs text-muted-foreground">Create a bot account in Mattermost and use its access token</p>
+              </div>
+              <div class="flex items-center justify-between gap-4 rounded-md border px-3 py-2.5">
+                <div>
+                  <Label for="mm-assistant">Assistant in Mattermost</Label>
+                  <p class="mt-0.5 text-xs text-muted-foreground">
+                    Users can DM or @mention the bot to use the assistant. Requires the assistant to be enabled.
+                  </p>
+                </div>
+                <Switch
+                  id="mm-assistant"
+                  :checked="mattermostForm.assistant_enabled"
+                  @update:checked="mattermostForm.assistant_enabled = $event"
                 />
               </div>
-              <div class="space-y-2">
-                <Label for="smtp-test-template">Email</Label>
-                <Select v-model="testEmailTemplate" :disabled="testingSMTP">
-                  <SelectTrigger id="smtp-test-template" class="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem v-for="t in testEmailTemplates" :key="t.value" :value="t.value">
-                      {{ t.label }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                <p v-if="testEmailTemplate !== 'connection'" class="text-xs text-muted-foreground">
-                  Sent exactly as users receive it, with you as the actor and a placeholder task (DEMO-1).
+            </div>
+
+            <template #footer>
+              <Button
+                v-if="mattermostForm.enabled && mattermostLoaded"
+                size="sm"
+                variant="outline"
+                :disabled="testingMattermost || savingMattermost"
+                @click="handleTestMattermost"
+              >
+                <Loader2 v-if="testingMattermost" class="size-3.5 animate-spin" />
+                Test connection
+              </Button>
+              <Button size="sm" :disabled="savingMattermost" @click="handleSaveMattermost">
+                <Loader2 v-if="savingMattermost" class="size-3.5 animate-spin" />
+                Save
+              </Button>
+            </template>
+          </AdminSection>
+
+          <AdminSection title="Email (SMTP)" description="Email users their notifications. Users opt in from their settings page.">
+            <template #action>
+              <Switch
+                aria-label="Enable email notifications"
+                :checked="smtpForm.enabled"
+                @update:checked="smtpForm.enabled = $event"
+              />
+            </template>
+
+            <div v-if="smtpForm.enabled" class="space-y-4">
+              <div class="space-y-1.5">
+                <div class="grid gap-4 sm:grid-cols-[1fr_7rem_9rem]">
+                  <div class="space-y-1.5">
+                    <Label for="smtp-host">Host</Label>
+                    <Input
+                      id="smtp-host"
+                      v-model="smtpForm.host"
+                      placeholder="smtp.example.com"
+                      :disabled="savingSMTP"
+                    />
+                  </div>
+                  <div class="space-y-1.5">
+                    <Label for="smtp-port">Port</Label>
+                    <Input
+                      id="smtp-port"
+                      v-model.number="smtpForm.port"
+                      type="number"
+                      min="1"
+                      max="65535"
+                      :disabled="savingSMTP"
+                    />
+                  </div>
+                  <div class="space-y-1.5">
+                    <Label for="smtp-tls">Encryption</Label>
+                    <Select v-model="smtpForm.tls_mode" :disabled="savingSMTP">
+                      <SelectTrigger id="smtp-tls" class="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="starttls">STARTTLS</SelectItem>
+                        <SelectItem value="tls">TLS</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <p class="text-xs text-muted-foreground">Usually STARTTLS on port 587, or TLS on port 465</p>
+              </div>
+
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div class="space-y-1.5">
+                  <Label for="smtp-username">Username</Label>
+                  <Input
+                    id="smtp-username"
+                    v-model="smtpForm.username"
+                    autocomplete="off"
+                    placeholder="Leave empty if no auth"
+                    :disabled="savingSMTP"
+                  />
+                </div>
+                <div class="space-y-1.5">
+                  <Label for="smtp-password">Password</Label>
+                  <Input
+                    id="smtp-password"
+                    v-model="smtpForm.password"
+                    type="password"
+                    autocomplete="new-password"
+                    :disabled="savingSMTP || !smtpForm.username"
+                  />
+                </div>
+                <div class="space-y-1.5">
+                  <Label for="smtp-from-address">From address</Label>
+                  <Input
+                    id="smtp-from-address"
+                    v-model="smtpForm.from_address"
+                    type="email"
+                    placeholder="notifications@example.com"
+                    :disabled="savingSMTP"
+                  />
+                </div>
+                <div class="space-y-1.5">
+                  <Label for="smtp-from-name">From name</Label>
+                  <Input
+                    id="smtp-from-name"
+                    v-model="smtpForm.from_name"
+                    placeholder="Bureaucat"
+                    :disabled="savingSMTP"
+                  />
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <Label for="smtp-app-url">App URL</Label>
+                <Input
+                  id="smtp-app-url"
+                  v-model="smtpForm.app_url"
+                  placeholder="https://bureaucat.example.com"
+                  :disabled="savingSMTP"
+                />
+                <p class="text-xs text-muted-foreground">Used to build task links in emails</p>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 rounded-md border px-3 py-2.5">
+                <div>
+                  <Label for="smtp-embed-logo">Embed logo</Label>
+                  <p class="mt-0.5 text-xs text-muted-foreground">
+                    Attach the logo as a CID inline image in the email header. Some clients may list it as an attachment.
+                  </p>
+                </div>
+                <Switch
+                  id="smtp-embed-logo"
+                  :checked="smtpForm.embed_logo"
+                  :disabled="savingSMTP"
+                  @update:checked="smtpForm.embed_logo = $event"
+                />
+              </div>
+            </div>
+
+            <template #footer>
+              <Button
+                v-if="smtpForm.enabled && smtpLoaded"
+                size="sm"
+                variant="outline"
+                :disabled="savingSMTP"
+                @click="openTestEmailDialog"
+              >
+                Send test email
+              </Button>
+              <Button size="sm" :disabled="savingSMTP" @click="handleSaveSMTP">
+                <Loader2 v-if="savingSMTP" class="size-3.5 animate-spin" />
+                Save
+              </Button>
+            </template>
+          </AdminSection>
+
+          <AdminSection
+            title="Assistant"
+            description="An LLM chat assistant that acts with each user's own permissions. Changes need the user's approval."
+          >
+            <template #action>
+              <Switch
+                aria-label="Enable assistant"
+                :checked="assistantForm.enabled"
+                @update:checked="assistantForm.enabled = $event"
+              />
+            </template>
+
+            <div v-if="assistantForm.enabled" class="space-y-4">
+              <div class="grid gap-4 sm:grid-cols-[12rem_1fr]">
+                <div class="space-y-1.5">
+                  <Label for="assistant-provider">Provider</Label>
+                  <Select v-model="assistantForm.provider" :disabled="savingAssistant">
+                    <SelectTrigger id="assistant-provider" class="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="anthropic">Anthropic</SelectItem>
+                      <SelectItem value="openai">OpenAI</SelectItem>
+                      <SelectItem value="openrouter">OpenRouter</SelectItem>
+                      <SelectItem value="bedrock">AWS Bedrock</SelectItem>
+                      <SelectItem value="openai_compatible">OpenAI-compatible</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div class="space-y-1.5">
+                  <Label for="assistant-model">Model</Label>
+                  <Input
+                    id="assistant-model"
+                    v-model="assistantForm.model"
+                    :placeholder="assistantModelPlaceholders[assistantForm.provider]"
+                    :disabled="savingAssistant"
+                  />
+                </div>
+              </div>
+
+              <div v-if="assistantForm.provider === 'bedrock'" class="space-y-1.5">
+                <Label for="assistant-region">AWS region</Label>
+                <Input
+                  id="assistant-region"
+                  v-model="assistantForm.aws_region"
+                  placeholder="us-east-1"
+                  :disabled="savingAssistant"
+                />
+                <p class="text-xs text-muted-foreground">
+                  Credentials come from the server's AWS environment (IAM role or environment variables)
                 </p>
               </div>
-              <DialogFooter class="gap-2">
-                <Button type="button" variant="outline" :disabled="testingSMTP" @click="showTestEmailDialog = false">
-                  Cancel
-                </Button>
-                <Button type="submit" :disabled="testingSMTP || !testEmailTo.trim()">
-                  <Loader2 v-if="testingSMTP" class="mr-2 size-4 animate-spin" />
-                  Send
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+              <div v-if="assistantForm.provider === 'openai_compatible'" class="space-y-1.5">
+                <Label for="assistant-base-url">Base URL</Label>
+                <Input
+                  id="assistant-base-url"
+                  v-model="assistantForm.base_url"
+                  placeholder="http://localhost:11434/v1"
+                  :disabled="savingAssistant"
+                />
+                <p class="text-xs text-muted-foreground">
+                  Any endpoint that serves <code>/chat/completions</code> with tool calling, such as Ollama, vLLM or llama.cpp
+                </p>
+              </div>
+              <div v-if="assistantForm.provider !== 'bedrock'" class="space-y-1.5">
+                <Label for="assistant-key">
+                  API key<span v-if="assistantForm.provider === 'openai_compatible'" class="font-normal text-muted-foreground"> (optional)</span>
+                </Label>
+                <Input
+                  id="assistant-key"
+                  v-model="assistantForm.api_key"
+                  type="password"
+                  autocomplete="new-password"
+                  :disabled="savingAssistant"
+                />
+              </div>
+            </div>
 
-        <!-- Feedback panel (links to the dedicated management page) -->
-        <div class="mt-12">
-          <div class="mb-4">
-            <h2 class="text-xl font-semibold">Feedback</h2>
-            <p class="text-sm text-muted-foreground">
-              Review anonymous feedback sent to this instance and control whether
-              users here can send feedback to bureaucat.org.
+            <template #hint>
+              <span v-if="assistantForm.enabled">Test runs against the saved settings.</span>
+            </template>
+            <template #footer>
+              <Button
+                v-if="assistantForm.enabled"
+                size="sm"
+                variant="outline"
+                :disabled="testingAssistant || savingAssistant"
+                @click="handleTestAssistant"
+              >
+                <Loader2 v-if="testingAssistant" class="size-3.5 animate-spin" />
+                Test
+              </Button>
+              <Button size="sm" :disabled="savingAssistant" @click="handleSaveAssistant">
+                <Loader2 v-if="savingAssistant" class="size-3.5 animate-spin" />
+                Save
+              </Button>
+            </template>
+          </AdminSection>
+        </section>
+
+        <section id="data" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+          <h2 class="text-base font-semibold">Data</h2>
+
+          <AdminSection
+            title="Import from Plane"
+            description="Upload a PostgreSQL dump to import projects, tasks, users and comments."
+          >
+            <input
+              ref="fileInputRef"
+              type="file"
+              accept=".sql"
+              aria-label="Plane database dump"
+              class="block w-full cursor-pointer rounded-md border text-sm text-muted-foreground file:mr-3 file:h-9 file:cursor-pointer file:border-0 file:border-r file:bg-muted file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-muted/70"
+              @change="handleFileSelect"
+            >
+
+            <div v-if="importResult" class="overflow-hidden rounded-md border">
+              <div class="flex items-center gap-2 border-b px-3 py-2 text-sm font-medium">
+                <CheckCircle2 class="size-4 text-emerald-500" />
+                Import complete
+              </div>
+              <dl class="grid grid-cols-3 gap-px bg-border">
+                <div v-for="stat in importStats" :key="stat.label" class="bg-card px-3 py-2">
+                  <dt class="truncate text-xs text-muted-foreground">{{ stat.label }}</dt>
+                  <dd class="text-sm font-medium tabular-nums">{{ stat.value }}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <template #hint>
+              <span v-if="selectedFile">{{ selectedFile.name }} · {{ (selectedFile.size / 1024 / 1024).toFixed(1) }} MB</span>
+              <span v-else>Accepts a .sql dump file.</span>
+            </template>
+            <template #footer>
+              <Button size="sm" :disabled="!selectedFile || importing" @click="handlePlaneImport">
+                <Loader2 v-if="importing" class="size-3.5 animate-spin" />
+                <Upload v-else class="size-3.5" />
+                {{ importing ? 'Importing…' : 'Start import' }}
+              </Button>
+            </template>
+          </AdminSection>
+        </section>
+      </div>
+    </div>
+
+    <Dialog v-model:open="showTestEmailDialog">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Send test email</DialogTitle>
+          <DialogDescription>
+            Uses the saved SMTP settings. Save any changes first.
+          </DialogDescription>
+        </DialogHeader>
+        <form class="space-y-4" @submit.prevent="handleTestSMTP">
+          <div class="space-y-1.5">
+            <Label for="smtp-test-to">Recipient</Label>
+            <Input
+              id="smtp-test-to"
+              v-model="testEmailTo"
+              type="email"
+              required
+              placeholder="user@example.com"
+              :disabled="testingSMTP"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label for="smtp-test-template">Email</Label>
+            <Select v-model="testEmailTemplate" :disabled="testingSMTP">
+              <SelectTrigger id="smtp-test-template" class="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="t in testEmailTemplates" :key="t.value" :value="t.value">
+                  {{ t.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p v-if="testEmailTemplate !== 'connection'" class="text-xs text-muted-foreground">
+              Sent exactly as users receive it, with you as the actor and a placeholder task (DEMO-1).
             </p>
           </div>
-
-          <NuxtLink to="/admin/feedback" class="group block">
-            <Card class="transition-all hover:border-foreground/20 hover:shadow-lg">
-              <CardHeader>
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-3">
-                    <div class="flex size-12 items-center justify-center rounded-lg bg-pink-500/10">
-                      <MessageCircle class="size-6 text-pink-500" />
-                    </div>
-                    <div>
-                      <CardTitle>Manage feedback</CardTitle>
-                      <CardDescription>
-                        View received feedback, toggle receiving, and control
-                        outbound submissions.
-                      </CardDescription>
-                    </div>
-                  </div>
-                  <ArrowRight class="size-5 text-muted-foreground transition-transform group-hover:translate-x-1" />
-                </div>
-              </CardHeader>
-            </Card>
-          </NuxtLink>
-        </div>
-      </div>
-    </main>
-  </div>
+          <DialogFooter class="gap-2">
+            <Button type="button" size="sm" variant="outline" :disabled="testingSMTP" @click="showTestEmailDialog = false">
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" :disabled="testingSMTP || !testEmailTo.trim()">
+              <Loader2 v-if="testingSMTP" class="size-3.5 animate-spin" />
+              Send
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  </AdminPage>
 </template>

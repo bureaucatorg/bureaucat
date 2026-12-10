@@ -325,7 +325,8 @@ func (h *AdminHandler) DeleteUser(c *echo.Context) error {
 //	@Tags			Admin - Tokens
 //	@Produce		json
 //	@Param			page		query		int	false	"Page number"		default(1)
-//	@Param			per_page	query		int	false	"Items per page"	default(20)
+//	@Param			per_page	query		int		false	"Items per page"	default(20)
+//	@Param			search		query		string	false	"Search by username or email"
 //	@Success		200			{object}	PaginatedTokensResponse
 //	@Failure		500			{object}	ErrorResponse
 //	@Security		BearerAuth
@@ -343,14 +344,20 @@ func (h *AdminHandler) ListTokens(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 
+	var search pgtype.Text
+	if q := strings.TrimSpace(c.QueryParam("search")); q != "" {
+		search = pgtype.Text{String: q, Valid: true}
+	}
+
 	// Get total count
-	total, err := h.store.CountActiveRefreshTokens(ctx)
+	total, err := h.store.CountActiveRefreshTokens(ctx, search)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count tokens")
 	}
 
 	// Get paginated tokens
 	tokens, err := h.store.ListActiveRefreshTokens(ctx, store.ListActiveRefreshTokensParams{
+		Search: search,
 		Limit:  int32(perPage),
 		Offset: int32(offset),
 	})

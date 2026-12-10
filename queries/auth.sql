@@ -85,13 +85,20 @@ SELECT
 FROM refresh_tokens rt
 JOIN users u ON rt.user_id = u.id
 WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW()
+  AND (sqlc.narg('search')::text IS NULL
+    OR u.username ILIKE '%' || sqlc.narg('search')::text || '%'
+    OR u.email ILIKE '%' || sqlc.narg('search')::text || '%')
 ORDER BY rt.created_at DESC
-LIMIT $1 OFFSET $2;
+LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
 -- name: CountActiveRefreshTokens :one
 SELECT COUNT(*)
-FROM refresh_tokens
-WHERE revoked_at IS NULL AND expires_at > NOW();
+FROM refresh_tokens rt
+JOIN users u ON rt.user_id = u.id
+WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW()
+  AND (sqlc.narg('search')::text IS NULL
+    OR u.username ILIKE '%' || sqlc.narg('search')::text || '%'
+    OR u.email ILIKE '%' || sqlc.narg('search')::text || '%');
 
 -- name: GetRefreshTokenByID :one
 SELECT id, user_id, token_hash, expires_at, created_at, revoked_at

@@ -43,40 +43,37 @@ async function handleSave() {
 </script>
 
 <template>
-  <Card>
-    <CardContent class="space-y-4 pt-6">
-      <div class="flex items-center justify-between gap-4">
-        <div class="space-y-1.5">
-          <Label for="pat-limit">Limit token lifetime</Label>
-          <p class="text-sm text-muted-foreground">
-            Off by default, so users may create tokens that never expire.
-          </p>
-        </div>
-        <Switch id="pat-limit" :checked="limited" :disabled="!loaded || saving" @update:checked="(v: boolean) => (limited = v)" />
-      </div>
-      <div v-if="limited" class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <Label for="pat-max-days">Maximum lifetime (days)</Label>
-        <Input
-          id="pat-max-days"
-          v-model.number="days"
-          type="number"
-          min="1"
-          :max="MAX_DAYS"
-          class="w-full sm:w-28"
-          :disabled="!loaded || saving"
-          :aria-invalid="!valid"
-        />
-      </div>
-      <p v-if="!valid" class="text-xs text-destructive">Enter a whole number of days between 1 and {{ MAX_DAYS }}.</p>
-      <p v-else-if="tightening" class="text-xs text-amber-600 dark:text-amber-400">
-        Existing tokens that expire later than {{ days }} days from now, or never, will be shortened to expire in {{ days }} days.
-      </p>
-      <div class="flex justify-end">
-        <Button :disabled="!loaded || saving || !valid" @click="handleSave">
-          <Loader2 v-if="saving" class="mr-2 size-4 animate-spin" />
-          Save Changes
-        </Button>
-      </div>
-    </CardContent>
-  </Card>
+  <AdminSection
+    title="Personal access token lifetime"
+    description="Cap how long tokens for the API, CLI and MCP may live. Off by default, so tokens may never expire."
+  >
+    <template #action>
+      <Switch id="pat-limit" aria-label="Limit token lifetime" :checked="limited" :disabled="!loaded || saving" @update:checked="(v: boolean) => (limited = v)" />
+    </template>
+    <div v-if="limited" class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <Label for="pat-max-days" class="text-xs font-medium text-muted-foreground">Maximum lifetime (days)</Label>
+      <Input
+        id="pat-max-days"
+        v-model.number="days"
+        type="number"
+        min="1"
+        :max="MAX_DAYS"
+        class="h-8 w-full sm:w-24"
+        :disabled="!loaded || saving"
+        :aria-invalid="!valid"
+      />
+    </div>
+    <template #hint>
+      <span v-if="!valid" class="text-destructive">Enter a whole number of days between 1 and {{ MAX_DAYS }}.</span>
+      <span v-else-if="tightening" class="text-amber-600 dark:text-amber-400">
+        Existing tokens expiring later than {{ days }} days from now, or never, will be shortened to {{ days }} days.
+      </span>
+    </template>
+    <template #footer>
+      <Button size="sm" :disabled="!loaded || saving || !valid" @click="handleSave">
+        <Loader2 v-if="saving" class="size-3.5 animate-spin" />
+        Save
+      </Button>
+    </template>
+  </AdminSection>
 </template>

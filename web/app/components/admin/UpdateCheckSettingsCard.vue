@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Newspaper } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 
 const { fetchUpdateCheckSettings, updateUpdateCheckSettings } = useSettings();
@@ -33,25 +32,18 @@ async function handleToggle(value: boolean) {
 </script>
 
 <template>
-  <Card>
-    <CardContent class="pt-6">
-      <div class="flex items-center justify-between gap-4">
-        <div class="flex items-center gap-3">
-          <Newspaper class="size-5 shrink-0 text-muted-foreground" />
-          <div>
-            <Label for="update-check" class="cursor-pointer font-medium">Check for updates</Label>
-            <p class="text-sm text-muted-foreground">
-              Check for new versions and show release notes under What's new
-            </p>
-          </div>
-        </div>
-        <Switch
-          id="update-check"
-          :checked="enabled"
-          :disabled="!loaded || saving"
-          @update:checked="handleToggle"
-        />
-      </div>
-    </CardContent>
-  </Card>
+  <AdminSection
+    title="Check for updates"
+    description="Check for new versions and show release notes under What's new."
+  >
+    <template #action>
+      <Switch
+        id="update-check"
+        aria-label="Check for updates"
+        :checked="enabled"
+        :disabled="!loaded || saving"
+        @update:checked="handleToggle"
+      />
+    </template>
+  </AdminSection>
 </template>

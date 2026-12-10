@@ -21,6 +21,13 @@ export interface StatsBar {
   fill: string;
 }
 
+export interface RankItem {
+  key: string;
+  label: string;
+  prefix?: string;
+  value: number;
+}
+
 export function statsToday(): DateValue {
   return today(getLocalTimeZone());
 }

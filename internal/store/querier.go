@@ -68,7 +68,7 @@ type Querier interface {
 	CommentsCreatedPerDay(ctx context.Context, arg CommentsCreatedPerDayParams) ([]CommentsCreatedPerDayRow, error)
 	// Only links where neither task is deleted, completed or cancelled.
 	CountActiveBlockerLinks(ctx context.Context) (CountActiveBlockerLinksRow, error)
-	CountActiveRefreshTokens(ctx context.Context) (int64, error)
+	CountActiveRefreshTokens(ctx context.Context, search pgtype.Text) (int64, error)
 	CountAllProjects(ctx context.Context) (int64, error)
 	CountAllProjectsFiltered(ctx context.Context, arg CountAllProjectsFilteredParams) (int64, error)
 	CountAllWorkspaces(ctx context.Context) (int64, error)

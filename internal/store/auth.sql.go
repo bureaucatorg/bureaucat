@@ -44,12 +44,16 @@ func (q *Queries) AdminUpdateUser(ctx context.Context, arg AdminUpdateUserParams
 
 const countActiveRefreshTokens = `-- name: CountActiveRefreshTokens :one
 SELECT COUNT(*)
-FROM refresh_tokens
-WHERE revoked_at IS NULL AND expires_at > NOW()
+FROM refresh_tokens rt
+JOIN users u ON rt.user_id = u.id
+WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW()
+  AND ($1::text IS NULL
+    OR u.username ILIKE '%' || $1::text || '%'
+    OR u.email ILIKE '%' || $1::text || '%')
 `
 
-func (q *Queries) CountActiveRefreshTokens(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countActiveRefreshTokens)
+func (q *Queries) CountActiveRefreshTokens(ctx context.Context, search pgtype.Text) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveRefreshTokens, search)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -535,13 +539,17 @@ SELECT
 FROM refresh_tokens rt
 JOIN users u ON rt.user_id = u.id
 WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW()
+  AND ($1::text IS NULL
+    OR u.username ILIKE '%' || $1::text || '%'
+    OR u.email ILIKE '%' || $1::text || '%')
 ORDER BY rt.created_at DESC
-LIMIT $1 OFFSET $2
+LIMIT $3 OFFSET $2
 `
 
 type ListActiveRefreshTokensParams struct {
-	Limit  int32 `json:"limit"`
-	Offset int32 `json:"offset"`
+	Search pgtype.Text `json:"search"`
+	Offset int32       `json:"offset"`
+	Limit  int32       `json:"limit"`
 }
 
 type ListActiveRefreshTokensRow struct {
@@ -554,7 +562,7 @@ type ListActiveRefreshTokensRow struct {
 }
 
 func (q *Queries) ListActiveRefreshTokens(ctx context.Context, arg ListActiveRefreshTokensParams) ([]ListActiveRefreshTokensRow, error) {
-	rows, err := q.db.Query(ctx, listActiveRefreshTokens, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, listActiveRefreshTokens, arg.Search, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
