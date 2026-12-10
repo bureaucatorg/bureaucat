@@ -1024,6 +1024,85 @@ func (q *Queries) TopProjectsByTaskCount(ctx context.Context) ([]TopProjectsByTa
 	return items, nil
 }
 
+const topUsersByActivity = `-- name: TopUsersByActivity :many
+WITH per_user AS (
+    SELECT al.actor_id,
+           COUNT(*) FILTER (WHERE al.via = 'web') AS human,
+           COUNT(*) FILTER (WHERE al.via = 'assistant') AS assistant,
+           COUNT(*) FILTER (WHERE al.via = 'mcp') AS mcp,
+           COUNT(*) FILTER (WHERE al.via = 'pat') AS pat,
+           COUNT(*) AS total
+    FROM activity_log al
+    WHERE al.created_at >= $1::date
+      AND al.created_at < $2::date + 1
+      AND al.activity_type NOT IN ('comment_created', 'comment_updated', 'comment_deleted')
+      AND al.via IN ('web', 'assistant', 'mcp', 'pat')
+    GROUP BY al.actor_id
+),
+ranked AS (
+    SELECT p.actor_id, p.human, p.assistant, p.mcp, p.pat, u.username, u.first_name, u.last_name,
+           ROW_NUMBER() OVER (ORDER BY p.assistant + p.mcp + p.pat DESC, p.total DESC, u.username ASC) AS agent_rank,
+           ROW_NUMBER() OVER (ORDER BY p.human DESC, p.total DESC, u.username ASC) AS human_rank
+    FROM per_user p
+    JOIN users u ON u.id = p.actor_id
+)
+SELECT actor_id AS user_id, username, first_name, last_name,
+       human::int AS human_count,
+       assistant::int AS assistant_count,
+       mcp::int AS mcp_count,
+       pat::int AS pat_count
+FROM ranked
+WHERE (agent_rank <= 10 AND assistant + mcp + pat > 0)
+   OR (human_rank <= 10 AND human > 0)
+ORDER BY agent_rank
+`
+
+type TopUsersByActivityParams struct {
+	FromDate pgtype.Date `json:"from_date"`
+	ToDate   pgtype.Date `json:"to_date"`
+}
+
+type TopUsersByActivityRow struct {
+	UserID         uuid.UUID `json:"user_id"`
+	Username       string    `json:"username"`
+	FirstName      string    `json:"first_name"`
+	LastName       string    `json:"last_name"`
+	HumanCount     int32     `json:"human_count"`
+	AssistantCount int32     `json:"assistant_count"`
+	McpCount       int32     `json:"mcp_count"`
+	PatCount       int32     `json:"pat_count"`
+}
+
+// ActivityCreatedPerDay events per actor (workflow excluded): top 10 by agent activity plus top 10 by human activity.
+func (q *Queries) TopUsersByActivity(ctx context.Context, arg TopUsersByActivityParams) ([]TopUsersByActivityRow, error) {
+	rows, err := q.db.Query(ctx, topUsersByActivity, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TopUsersByActivityRow{}
+	for rows.Next() {
+		var i TopUsersByActivityRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Username,
+			&i.FirstName,
+			&i.LastName,
+			&i.HumanCount,
+			&i.AssistantCount,
+			&i.McpCount,
+			&i.PatCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const viewsCreatedPerDay = `-- name: ViewsCreatedPerDay :many
 SELECT
     d::date AS day,

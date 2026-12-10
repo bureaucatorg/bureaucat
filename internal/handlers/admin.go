@@ -824,6 +824,17 @@ type ActivityDayCount struct {
 	System int    `json:"system"`
 }
 
+// UserActivityStat is one user's activity in the stats range, human vs each agent channel.
+type UserActivityStat struct {
+	Username  string `json:"username"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Human     int    `json:"human"`
+	Assistant int    `json:"assistant"`
+	MCP       int    `json:"mcp"`
+	PAT       int    `json:"pat"`
+}
+
 // ViewDayCount is a single day bucket split by view visibility.
 type ViewDayCount struct {
 	Day     string `json:"day"`
@@ -887,10 +898,11 @@ type AdminStatsResponse struct {
 		AIUsers          int64 `json:"ai_users"`
 		AIMattermost     int64 `json:"ai_mattermost_conversations"`
 	} `json:"totals"`
-	TasksByState         []StatCount     `json:"tasks_by_state"`
-	TasksByPriority      []StatCount     `json:"tasks_by_priority"`
-	TopProjects          []ProjectStat   `json:"top_projects"`
-	ProjectsPerWorkspace []WorkspaceStat `json:"projects_per_workspace"`
+	TasksByState         []StatCount        `json:"tasks_by_state"`
+	TasksByPriority      []StatCount        `json:"tasks_by_priority"`
+	TopProjects          []ProjectStat      `json:"top_projects"`
+	ProjectsPerWorkspace []WorkspaceStat    `json:"projects_per_workspace"`
+	TopUsers             []UserActivityStat `json:"top_users"`
 	Series               struct {
 		From     string     `json:"from"`
 		To       string     `json:"to"`
@@ -1084,6 +1096,23 @@ func (h *AdminHandler) GetStats(c *echo.Context) error {
 			Human:  int(d.HumanCount),
 			Agent:  int(d.AgentCount),
 			System: int(d.SystemCount),
+		}
+	}
+
+	topUsers, err := h.store.TopUsersByActivity(ctx, store.TopUsersByActivityParams{FromDate: from, ToDate: to})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load top users by activity")
+	}
+	resp.TopUsers = make([]UserActivityStat, len(topUsers))
+	for i, u := range topUsers {
+		resp.TopUsers[i] = UserActivityStat{
+			Username:  u.Username,
+			FirstName: u.FirstName,
+			LastName:  u.LastName,
+			Human:     int(u.HumanCount),
+			Assistant: int(u.AssistantCount),
+			MCP:       int(u.McpCount),
+			PAT:       int(u.PatCount),
 		}
 	}
 

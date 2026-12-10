@@ -3,7 +3,7 @@ import { Loader2, Users, LayoutGrid, ListTodo, GitBranch, FileText, Building2, P
 import { toast } from "vue-sonner";
 import type { DateValue } from "@internationalized/date";
 import type { AdminStats } from "~/composables/useAdmin";
-import { formatBytes, statsRangeLabel, statsToday, titleCase, toIsoDay, type RankItem, type StatsBar } from "~/utils/stats";
+import { formatBytes, statsRangeLabel, statsToday, titleCase, toIsoDay, type RankItem, type SplitRankItem, type SplitRankSort, type StatsBar } from "~/utils/stats";
 
 definePageMeta({
   middleware: ["admin"],
@@ -114,6 +114,27 @@ const activityTrendSeries = [
 
 const activitySeries = computed(() => stats.value?.series.activity ?? []);
 
+const aiUserSeries = [
+  { key: "human", label: "Human", color: "var(--viz-1)" },
+  { key: "assistant", label: "Assistant", color: "var(--viz-2)" },
+  { key: "mcp", label: "MCP", color: "var(--viz-3)" },
+  { key: "pat", label: "PAT", color: "var(--viz-4)" },
+];
+
+const aiUserSorts: SplitRankSort[] = [
+  { value: "ai", label: "AI", keys: ["assistant", "mcp", "pat"], emptyText: "No AI activity in this range" },
+  { value: "human", label: "Human", keys: ["human"], emptyText: "No human activity in this range" },
+];
+
+const aiUserRanks = computed<SplitRankItem[]>(() =>
+  (stats.value?.top_users ?? []).map((u) => ({
+    key: u.username,
+    label: `${u.first_name} ${u.last_name}`.trim() || u.username,
+    prefix: u.username,
+    values: { human: u.human, assistant: u.assistant, mcp: u.mcp, pat: u.pat },
+  })),
+);
+
 const aiTrendSeries = [
   { key: "web", label: "Web", color: "var(--viz-1)" },
   { key: "mattermost", label: "Mattermost", color: "var(--viz-2)" },
@@ -207,6 +228,24 @@ const priorityBars = computed<StatsBar[]>(() =>
             :style="{ order: trendCharts.length + 3 }"
           />
         </div>
+      </div>
+
+      <!-- Top users -->
+      <div class="mt-10">
+        <div class="mb-3">
+          <h2 class="text-base font-semibold">Top users</h2>
+          <p class="text-sm text-muted-foreground">
+            Most active users, ranked by AI or human activity · {{ rangeLabel }}
+          </p>
+        </div>
+
+        <StatsSplitRankList
+          title="Activity by user"
+          :series="aiUserSeries"
+          :sorts="aiUserSorts"
+          :limit="10"
+          :items="aiUserRanks"
+        />
       </div>
 
       <!-- Breakdowns -->

@@ -81,6 +81,16 @@ interface ProjectStat {
   task_count: number;
 }
 
+export interface UserActivityStat {
+  username: string;
+  first_name: string;
+  last_name: string;
+  human: number;
+  assistant: number;
+  mcp: number;
+  pat: number;
+}
+
 interface WorkspaceStat {
   workspace_key: string;
   name: string;
@@ -133,6 +143,7 @@ export interface AdminStats {
   tasks_by_priority: StatCount[];
   top_projects: ProjectStat[];
   projects_per_workspace: WorkspaceStat[];
+  top_users: UserActivityStat[];
   series: {
     from: string;
     to: string;

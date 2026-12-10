@@ -154,6 +154,39 @@ LEFT JOIN activity_log al
 GROUP BY d
 ORDER BY d ASC;
 
+-- name: TopUsersByActivity :many
+-- ActivityCreatedPerDay events per actor (workflow excluded): top 10 by agent activity plus top 10 by human activity.
+WITH per_user AS (
+    SELECT al.actor_id,
+           COUNT(*) FILTER (WHERE al.via = 'web') AS human,
+           COUNT(*) FILTER (WHERE al.via = 'assistant') AS assistant,
+           COUNT(*) FILTER (WHERE al.via = 'mcp') AS mcp,
+           COUNT(*) FILTER (WHERE al.via = 'pat') AS pat,
+           COUNT(*) AS total
+    FROM activity_log al
+    WHERE al.created_at >= sqlc.arg('from_date')::date
+      AND al.created_at < sqlc.arg('to_date')::date + 1
+      AND al.activity_type NOT IN ('comment_created', 'comment_updated', 'comment_deleted')
+      AND al.via IN ('web', 'assistant', 'mcp', 'pat')
+    GROUP BY al.actor_id
+),
+ranked AS (
+    SELECT p.actor_id, p.human, p.assistant, p.mcp, p.pat, u.username, u.first_name, u.last_name,
+           ROW_NUMBER() OVER (ORDER BY p.assistant + p.mcp + p.pat DESC, p.total DESC, u.username ASC) AS agent_rank,
+           ROW_NUMBER() OVER (ORDER BY p.human DESC, p.total DESC, u.username ASC) AS human_rank
+    FROM per_user p
+    JOIN users u ON u.id = p.actor_id
+)
+SELECT actor_id AS user_id, username, first_name, last_name,
+       human::int AS human_count,
+       assistant::int AS assistant_count,
+       mcp::int AS mcp_count,
+       pat::int AS pat_count
+FROM ranked
+WHERE (agent_rank <= 10 AND assistant + mcp + pat > 0)
+   OR (human_rank <= 10 AND human > 0)
+ORDER BY agent_rank;
+
 -- name: AttachmentsCreatedPerDay :many
 SELECT d::date AS day, COUNT(a.id)::int AS count
 FROM generate_series(

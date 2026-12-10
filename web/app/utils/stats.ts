@@ -28,6 +28,20 @@ export interface RankItem {
   value: number;
 }
 
+export interface SplitRankItem {
+  key: string;
+  label: string;
+  prefix?: string;
+  values: Record<string, number>;
+}
+
+export interface SplitRankSort {
+  value: string;
+  label: string;
+  keys: string[];
+  emptyText: string;
+}
+
 export function statsToday(): DateValue {
   return today(getLocalTimeZone());
 }

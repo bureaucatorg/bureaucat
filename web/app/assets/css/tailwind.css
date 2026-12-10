@@ -114,6 +114,7 @@
   --viz-1: #257de0;
   --viz-2: #f47230;
   --viz-3: #00b894;
+  --viz-4: #8e5bd6;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -151,6 +152,7 @@
   --viz-1: #338ced;
   --viz-2: #e76624;
   --viz-3: #00a888;
+  --viz-4: #a074e6;
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
