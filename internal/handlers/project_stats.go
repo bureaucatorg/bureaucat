@@ -31,16 +31,18 @@ type WorkloadStat struct {
 
 // ProjectStatsDay holds every per-day series for one day.
 type ProjectStatsDay struct {
-	Day         string `json:"day"`
-	Tasks       int    `json:"tasks"`
-	Subtasks    int    `json:"subtasks"`
-	Completed   int    `json:"completed"`
-	Activity    int    `json:"activity"`
-	Comments    int    `json:"comments"`
-	Attachments int    `json:"attachments"`
-	Pages       int    `json:"pages"`
-	Cycles      int    `json:"cycles"`
-	Modules     int    `json:"modules"`
+	Day            string `json:"day"`
+	Tasks          int    `json:"tasks"`
+	Subtasks       int    `json:"subtasks"`
+	Completed      int    `json:"completed"`
+	ActivityHuman  int    `json:"activity_human"`
+	ActivityAgent  int    `json:"activity_agent"`
+	ActivitySystem int    `json:"activity_system"`
+	Comments       int    `json:"comments"`
+	Attachments    int    `json:"attachments"`
+	Pages          int    `json:"pages"`
+	Cycles         int    `json:"cycles"`
+	Modules        int    `json:"modules"`
 }
 
 // ProjectStatsResponse is the payload for the project stats tab.
@@ -152,16 +154,18 @@ func (h *ProjectHandler) GetProjectStats(c *echo.Context) error {
 	resp.Series.Days = make([]ProjectStatsDay, len(series))
 	for i, d := range series {
 		resp.Series.Days[i] = ProjectStatsDay{
-			Day:         d.Day.Time.Format(statsDateLayout),
-			Tasks:       int(d.Tasks),
-			Subtasks:    int(d.Subtasks),
-			Completed:   int(d.Completed),
-			Activity:    int(d.Activity),
-			Comments:    int(d.Comments),
-			Attachments: int(d.Attachments),
-			Pages:       int(d.Pages),
-			Cycles:      int(d.Cycles),
-			Modules:     int(d.Modules),
+			Day:            d.Day.Time.Format(statsDateLayout),
+			Tasks:          int(d.Tasks),
+			Subtasks:       int(d.Subtasks),
+			Completed:      int(d.Completed),
+			ActivityHuman:  int(d.ActivityHuman),
+			ActivityAgent:  int(d.ActivityAgent),
+			ActivitySystem: int(d.ActivitySystem),
+			Comments:       int(d.Comments),
+			Attachments:    int(d.Attachments),
+			Pages:          int(d.Pages),
+			Cycles:         int(d.Cycles),
+			Modules:        int(d.Modules),
 		}
 	}
 

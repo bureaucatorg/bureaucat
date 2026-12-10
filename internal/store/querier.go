@@ -13,7 +13,7 @@ import (
 
 type Querier interface {
 	// All activity_log events except comment lifecycle events (state changes,
-	// assignee/label edits, task lifecycle, etc.).
+	// assignee/label edits, task lifecycle, etc.), split by the channel that caused them.
 	ActivityCreatedPerDay(ctx context.Context, arg ActivityCreatedPerDayParams) ([]ActivityCreatedPerDayRow, error)
 	// Inserts unless the comment already carries max_emojis distinct emojis and this one is new.
 	AddCommentReaction(ctx context.Context, arg AddCommentReactionParams) (int64, error)

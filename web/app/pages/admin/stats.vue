@@ -88,7 +88,6 @@ const trendCharts = computed(() => {
     { key: "tasks", title: "Tasks created", color: "#6EE7B7", data: s?.tasks ?? [] },
     { key: "subtasks", title: "Subtasks created", color: "#93C5FD", data: s?.subtasks ?? [] },
     { key: "comments", title: "Comments created", color: "#F9A8D4", data: s?.comments ?? [] },
-    { key: "activity", title: "Activity created", color: "#A5B4FC", data: s?.activity ?? [] },
     { key: "attachments", title: "Attachments created", color: "#FDBA74", data: s?.attachments ?? [] },
     { key: "pages", title: "Pages created", color: "#C4B5FD", data: s?.pages ?? [] },
     { key: "cycles", title: "Cycles created", color: "#F0ABFC", data: s?.cycles ?? [] },
@@ -103,6 +102,14 @@ const viewsTrendSeries = [
 ];
 
 const viewsSeries = computed(() => stats.value?.series.views ?? []);
+
+const activityTrendSeries = [
+  { key: "human", label: "Human", color: "#A5B4FC" }, // indigo-300
+  { key: "agent", label: "Agent", color: "#F0ABFC" }, // fuchsia-300
+  { key: "system", label: "System", color: "#D1D5DB" }, // gray-300
+];
+
+const activitySeries = computed(() => stats.value?.series.activity ?? []);
 
 const aiTrendSeries = [
   { key: "web", label: "Web", color: "#F0ABFC" }, // fuchsia-300
@@ -211,7 +218,7 @@ const maxProjectTasks = computed(() =>
                 :title="chart.title"
                 :series="[{ key: 'count', label: 'Created', color: chart.color }]"
                 :data="chart.data"
-                :style="{ order: i < 2 ? i + 1 : i + 2 }"
+                :style="{ order: i < 2 ? i + 1 : i < 3 ? i + 2 : i + 3 }"
               />
 
               <!-- Views created, stacked by visibility (placed as the third trend) -->
@@ -224,11 +231,18 @@ const maxProjectTasks = computed(() =>
               />
 
               <StatsTrendChart
+                title="Activity created"
+                :series="activityTrendSeries"
+                :data="activitySeries"
+                :style="{ order: 5 }"
+              />
+
+              <StatsTrendChart
                 title="AI conversations"
                 :series="aiTrendSeries"
                 :data="aiSeries"
                 empty-text="No AI conversations yet"
-                :style="{ order: trendCharts.length + 2 }"
+                :style="{ order: trendCharts.length + 3 }"
               />
             </div>
           </div>

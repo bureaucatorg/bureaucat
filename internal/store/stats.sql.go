@@ -13,7 +13,10 @@ import (
 )
 
 const activityCreatedPerDay = `-- name: ActivityCreatedPerDay :many
-SELECT d::date AS day, COUNT(al.id)::int AS count
+SELECT d::date AS day,
+       COUNT(al.id) FILTER (WHERE al.via = 'web')::int AS human_count,
+       COUNT(al.id) FILTER (WHERE al.via IN ('assistant', 'mcp', 'pat'))::int AS agent_count,
+       COUNT(al.id) FILTER (WHERE al.via = 'workflow')::int AS system_count
 FROM generate_series(
     $1::date,
     $2::date,
@@ -32,12 +35,14 @@ type ActivityCreatedPerDayParams struct {
 }
 
 type ActivityCreatedPerDayRow struct {
-	Day   pgtype.Date `json:"day"`
-	Count int32       `json:"count"`
+	Day         pgtype.Date `json:"day"`
+	HumanCount  int32       `json:"human_count"`
+	AgentCount  int32       `json:"agent_count"`
+	SystemCount int32       `json:"system_count"`
 }
 
 // All activity_log events except comment lifecycle events (state changes,
-// assignee/label edits, task lifecycle, etc.).
+// assignee/label edits, task lifecycle, etc.), split by the channel that caused them.
 func (q *Queries) ActivityCreatedPerDay(ctx context.Context, arg ActivityCreatedPerDayParams) ([]ActivityCreatedPerDayRow, error) {
 	rows, err := q.db.Query(ctx, activityCreatedPerDay, arg.FromDate, arg.ToDate)
 	if err != nil {
@@ -47,7 +52,12 @@ func (q *Queries) ActivityCreatedPerDay(ctx context.Context, arg ActivityCreated
 	items := []ActivityCreatedPerDayRow{}
 	for rows.Next() {
 		var i ActivityCreatedPerDayRow
-		if err := rows.Scan(&i.Day, &i.Count); err != nil {
+		if err := rows.Scan(
+			&i.Day,
+			&i.HumanCount,
+			&i.AgentCount,
+			&i.SystemCount,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

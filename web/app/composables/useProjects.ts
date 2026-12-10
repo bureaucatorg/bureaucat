@@ -23,7 +23,9 @@ export interface ProjectStatsDay {
   tasks: number;
   subtasks: number;
   completed: number;
-  activity: number;
+  activity_human: number;
+  activity_agent: number;
+  activity_system: number;
   comments: number;
   attachments: number;
   pages: number;

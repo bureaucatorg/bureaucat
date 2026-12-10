@@ -138,8 +138,11 @@ ORDER BY d ASC;
 
 -- name: ActivityCreatedPerDay :many
 -- All activity_log events except comment lifecycle events (state changes,
--- assignee/label edits, task lifecycle, etc.).
-SELECT d::date AS day, COUNT(al.id)::int AS count
+-- assignee/label edits, task lifecycle, etc.), split by the channel that caused them.
+SELECT d::date AS day,
+       COUNT(al.id) FILTER (WHERE al.via = 'web')::int AS human_count,
+       COUNT(al.id) FILTER (WHERE al.via IN ('assistant', 'mcp', 'pat'))::int AS agent_count,
+       COUNT(al.id) FILTER (WHERE al.via = 'workflow')::int AS system_count
 FROM generate_series(
     sqlc.arg('from_date')::date,
     sqlc.arg('to_date')::date,

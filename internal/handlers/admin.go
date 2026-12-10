@@ -809,6 +809,14 @@ type DayCount struct {
 	Count int    `json:"count"`
 }
 
+// ActivityDayCount is a single day bucket split by who caused the activity.
+type ActivityDayCount struct {
+	Day    string `json:"day"`
+	Human  int    `json:"human"`
+	Agent  int    `json:"agent"`
+	System int    `json:"system"`
+}
+
 // ViewDayCount is a single day bucket split by view visibility.
 type ViewDayCount struct {
 	Day     string `json:"day"`
@@ -880,16 +888,16 @@ type AdminStatsResponse struct {
 		From     string     `json:"from"`
 		To       string     `json:"to"`
 		Days     int        `json:"days"`
-		Tasks       []DayCount     `json:"tasks"`
-		Subtasks    []DayCount     `json:"subtasks"`
-		Pages       []DayCount     `json:"pages"`
-		Views       []ViewDayCount `json:"views"`
-		Comments    []DayCount     `json:"comments"`
-		Activity    []DayCount     `json:"activity"`
-		Attachments []DayCount     `json:"attachments"`
-		Cycles      []DayCount     `json:"cycles"`
-		Modules     []DayCount     `json:"modules"`
-		AI          []AIDayCount   `json:"ai_conversations"`
+		Tasks       []DayCount         `json:"tasks"`
+		Subtasks    []DayCount         `json:"subtasks"`
+		Pages       []DayCount         `json:"pages"`
+		Views       []ViewDayCount     `json:"views"`
+		Comments    []DayCount         `json:"comments"`
+		Activity    []ActivityDayCount `json:"activity"`
+		Attachments []DayCount         `json:"attachments"`
+		Cycles      []DayCount         `json:"cycles"`
+		Modules     []DayCount         `json:"modules"`
+		AI          []AIDayCount       `json:"ai_conversations"`
 	} `json:"series"`
 }
 
@@ -1062,9 +1070,14 @@ func (h *AdminHandler) GetStats(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load activity series")
 	}
-	resp.Series.Activity = make([]DayCount, len(activitySeries))
+	resp.Series.Activity = make([]ActivityDayCount, len(activitySeries))
 	for i, d := range activitySeries {
-		resp.Series.Activity[i] = DayCount{Day: d.Day.Time.Format(statsDateLayout), Count: int(d.Count)}
+		resp.Series.Activity[i] = ActivityDayCount{
+			Day:    d.Day.Time.Format(statsDateLayout),
+			Human:  int(d.HumanCount),
+			Agent:  int(d.AgentCount),
+			System: int(d.SystemCount),
+		}
 	}
 
 	attachmentsSeries, err := h.store.AttachmentsCreatedPerDay(ctx, store.AttachmentsCreatedPerDayParams{FromDate: from, ToDate: to})

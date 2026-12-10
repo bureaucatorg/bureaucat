@@ -38,7 +38,10 @@ completed_days AS (
     GROUP BY 1
 ),
 activity_days AS (
-    SELECT al.created_at::date AS day, COUNT(*) AS n
+    SELECT al.created_at::date AS day,
+           COUNT(*) FILTER (WHERE al.via = 'web') AS human,
+           COUNT(*) FILTER (WHERE al.via IN ('assistant', 'mcp', 'pat')) AS agent,
+           COUNT(*) FILTER (WHERE al.via = 'workflow') AS system
     FROM activity_log al
     JOIN pt ON pt.id = al.task_id
     WHERE al.activity_type NOT IN ('comment_created', 'comment_updated', 'comment_deleted')
@@ -80,7 +83,9 @@ SELECT days.day,
        COALESCE(td.tasks, 0)::int AS tasks,
        COALESCE(td.subtasks, 0)::int AS subtasks,
        COALESCE(cd.n, 0)::int AS completed,
-       COALESCE(ad.n, 0)::int AS activity,
+       COALESCE(ad.human, 0)::int AS activity_human,
+       COALESCE(ad.agent, 0)::int AS activity_agent,
+       COALESCE(ad.system, 0)::int AS activity_system,
        COALESCE(cm.n, 0)::int AS comments,
        COALESCE(att.n, 0)::int AS attachments,
        COALESCE(pg.n, 0)::int AS pages,
@@ -105,16 +110,18 @@ type ProjectStatsSeriesParams struct {
 }
 
 type ProjectStatsSeriesRow struct {
-	Day         pgtype.Date `json:"day"`
-	Tasks       int32       `json:"tasks"`
-	Subtasks    int32       `json:"subtasks"`
-	Completed   int32       `json:"completed"`
-	Activity    int32       `json:"activity"`
-	Comments    int32       `json:"comments"`
-	Attachments int32       `json:"attachments"`
-	Pages       int32       `json:"pages"`
-	Cycles      int32       `json:"cycles"`
-	Modules     int32       `json:"modules"`
+	Day            pgtype.Date `json:"day"`
+	Tasks          int32       `json:"tasks"`
+	Subtasks       int32       `json:"subtasks"`
+	Completed      int32       `json:"completed"`
+	ActivityHuman  int32       `json:"activity_human"`
+	ActivityAgent  int32       `json:"activity_agent"`
+	ActivitySystem int32       `json:"activity_system"`
+	Comments       int32       `json:"comments"`
+	Attachments    int32       `json:"attachments"`
+	Pages          int32       `json:"pages"`
+	Cycles         int32       `json:"cycles"`
+	Modules        int32       `json:"modules"`
 }
 
 // One row per day in the range. "completed" counts top-level tasks moved into a completed state that day.
@@ -132,7 +139,9 @@ func (q *Queries) ProjectStatsSeries(ctx context.Context, arg ProjectStatsSeries
 			&i.Tasks,
 			&i.Subtasks,
 			&i.Completed,
-			&i.Activity,
+			&i.ActivityHuman,
+			&i.ActivityAgent,
+			&i.ActivitySystem,
 			&i.Comments,
 			&i.Attachments,
 			&i.Pages,

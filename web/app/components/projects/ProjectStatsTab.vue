@@ -3,7 +3,7 @@ import { Loader2, ListTodo, GitBranch, Ban, Link2, Users, FileText, Repeat, Laye
 import { toast } from "vue-sonner";
 import type { DateValue } from "@internationalized/date";
 import type { ProjectStats, ProjectStatsDay } from "~/composables/useProjects";
-import { formatBytes, statsRangeLabel, statsToday, toIsoDay, type StatsBar } from "~/utils/stats";
+import { formatBytes, statsRangeLabel, statsToday, toIsoDay, type StatsBar, type TrendSeries } from "~/utils/stats";
 
 const props = defineProps<{ projectKey: string }>();
 
@@ -57,14 +57,24 @@ const tasksSeries = [
   { key: "completed", label: "Completed", color: "#93C5FD" }, // blue-300
 ];
 
-const trendCharts: { key: keyof ProjectStatsDay; title: string; color: string }[] = [
-  { key: "subtasks", title: "Subtasks created", color: "#93C5FD" },
-  { key: "comments", title: "Comments created", color: "#F9A8D4" },
-  { key: "activity", title: "Activity created", color: "#A5B4FC" },
-  { key: "attachments", title: "Attachments created", color: "#FDBA74" },
-  { key: "pages", title: "Pages created", color: "#C4B5FD" },
-  { key: "cycles", title: "Cycles created", color: "#F0ABFC" },
-  { key: "modules", title: "Modules created", color: "#5EEAD4" },
+const created = (key: keyof ProjectStatsDay, color: string): TrendSeries[] => [{ key, label: "Created", color }];
+
+const trendCharts: { key: string; title: string; series: TrendSeries[] }[] = [
+  { key: "subtasks", title: "Subtasks created", series: created("subtasks", "#93C5FD") },
+  { key: "comments", title: "Comments created", series: created("comments", "#F9A8D4") },
+  {
+    key: "activity",
+    title: "Activity created",
+    series: [
+      { key: "activity_human", label: "Human", color: "#A5B4FC" }, // indigo-300
+      { key: "activity_agent", label: "Agent", color: "#F0ABFC" }, // fuchsia-300
+      { key: "activity_system", label: "System", color: "#D1D5DB" }, // gray-300
+    ],
+  },
+  { key: "attachments", title: "Attachments created", series: created("attachments", "#FDBA74") },
+  { key: "pages", title: "Pages created", series: created("pages", "#C4B5FD") },
+  { key: "cycles", title: "Cycles created", series: created("cycles", "#F0ABFC") },
+  { key: "modules", title: "Modules created", series: created("modules", "#5EEAD4") },
 ];
 
 const PRIORITY_LIGHT: Record<string, string> = {
@@ -127,7 +137,7 @@ const maxWorkload = computed(() =>
             v-for="chart in trendCharts"
             :key="chart.key"
             :title="chart.title"
-            :series="[{ key: chart.key, label: 'Created', color: chart.color }]"
+            :series="chart.series"
             :data="days"
           />
         </div>

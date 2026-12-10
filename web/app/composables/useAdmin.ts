@@ -92,6 +92,13 @@ interface DayCount {
   count: number;
 }
 
+interface ActivityDayCount {
+  day: string;
+  human: number;
+  agent: number;
+  system: number;
+}
+
 interface ViewDayCount {
   day: string;
   private: number;
@@ -135,7 +142,7 @@ export interface AdminStats {
     pages: DayCount[];
     views: ViewDayCount[];
     comments: DayCount[];
-    activity: DayCount[];
+    activity: ActivityDayCount[];
     attachments: DayCount[];
     cycles: DayCount[];
     modules: DayCount[];
