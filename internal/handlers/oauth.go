@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -19,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
 	"golang.org/x/oauth2"
-	"golang.org/x/oauth2/google"
 
 	"bureaucat/internal/auth"
 	"bureaucat/internal/store"
@@ -58,30 +56,17 @@ type oidcClaims struct {
 //	@Summary		Start SSO
 //	@Description	Initiates the OAuth2/OIDC flow. Redirects to the identity provider.
 //	@Tags			SSO
-//	@Param			provider	path	string	true	"SSO provider (google or zitadel)"
+//	@Param			provider	path	string	true	"SSO provider ID"
 //	@Success		307
 //	@Failure		400	{object}	ErrorResponse
 //	@Failure		500	{object}	ErrorResponse
 //	@Router			/auth/sso/{provider} [get]
 func (h *OAuthHandler) StartSSO(c *echo.Context) error {
 	provider := c.Param("provider")
-	if provider != "google" && provider != "zitadel" {
-		return echo.NewHTTPError(http.StatusBadRequest, "unsupported provider")
-	}
-
-	// Load SSO settings from DB
-	ssoConfig, err := h.loadSSOConfig(c)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "SSO not configured")
-	}
-
-	providerConfig := h.getProviderConfig(ssoConfig, provider)
-	if !providerConfig.Enabled {
+	_, _, oauth2Config, err := h.resolveProvider(c.Request().Context(), provider)
+	if errors.Is(err, errSSOProviderUnavailable) {
 		return echo.NewHTTPError(http.StatusBadRequest, "provider is not enabled")
 	}
-
-	// Build OAuth2 config
-	oauth2Config, err := h.buildOAuth2Config(c.Request().Context(), provider, providerConfig)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to configure OAuth")
 	}
@@ -110,16 +95,13 @@ func (h *OAuthHandler) StartSSO(c *echo.Context) error {
 //	@Summary		SSO callback
 //	@Description	Handles the OAuth2/OIDC callback. Redirects to frontend with auth status.
 //	@Tags			SSO
-//	@Param			provider	path	string	true	"SSO provider (google or zitadel)"
+//	@Param			provider	path	string	true	"SSO provider ID"
 //	@Param			code		query	string	false	"Authorization code"
 //	@Param			state		query	string	false	"OAuth state"
 //	@Success		307
 //	@Router			/auth/sso/{provider}/callback [get]
 func (h *OAuthHandler) CallbackSSO(c *echo.Context) error {
 	provider := c.Param("provider")
-	if provider != "google" && provider != "zitadel" {
-		return h.redirectError(c, "unsupported provider")
-	}
 
 	// Validate state
 	queryState := c.QueryParam("state")
@@ -163,21 +145,11 @@ func (h *OAuthHandler) CallbackSSO(c *echo.Context) error {
 		return h.redirectError(c, "no authorization code received")
 	}
 
-	// Load SSO settings
-	ssoConfig, err := h.loadSSOConfig(c)
-	if err != nil {
-		return h.redirectError(c, "SSO not configured")
-	}
-
-	providerConfig := h.getProviderConfig(ssoConfig, provider)
-	if !providerConfig.Enabled {
+	ctx := c.Request().Context()
+	providerConfig, oidcProvider, oauth2Config, err := h.resolveProvider(ctx, provider)
+	if errors.Is(err, errSSOProviderUnavailable) {
 		return h.redirectError(c, "provider is not enabled")
 	}
-
-	ctx := c.Request().Context()
-
-	// Build OAuth2 config
-	oauth2Config, err := h.buildOAuth2Config(ctx, provider, providerConfig)
 	if err != nil {
 		return h.redirectError(c, "failed to configure OAuth")
 	}
@@ -189,7 +161,7 @@ func (h *OAuthHandler) CallbackSSO(c *echo.Context) error {
 	}
 
 	// Extract user info from ID token
-	claims, err := h.extractClaims(ctx, provider, providerConfig, token)
+	claims, err := h.extractClaims(ctx, oidcProvider, providerConfig.ClientID, token)
 	if err != nil {
 		return h.redirectError(c, "failed to verify identity")
 	}
@@ -225,87 +197,39 @@ func (h *OAuthHandler) CallbackSSO(c *echo.Context) error {
 	return c.Redirect(http.StatusTemporaryRedirect, target)
 }
 
-// loadSSOConfig loads the SSO settings from the database.
-func (h *OAuthHandler) loadSSOConfig(c *echo.Context) (*SSOSettings, error) {
-	setting, err := h.store.GetSetting(c.Request().Context(), "sso")
+var errSSOProviderUnavailable = errors.New("sso provider unavailable")
+
+// resolveProvider loads an enabled provider by slug and discovers its OIDC endpoints.
+func (h *OAuthHandler) resolveProvider(ctx context.Context, slug string) (SSOProvider, *oidc.Provider, *oauth2.Config, error) {
+	sso, err := loadSSOSettings(ctx, h.store)
 	if err != nil {
-		return nil, err
+		return SSOProvider{}, nil, nil, err
 	}
-
-	var sso SSOSettings
-	if err := json.Unmarshal(setting.Value, &sso); err != nil {
-		return nil, err
+	p, ok := sso.find(slug)
+	if !ok || !p.Enabled {
+		return SSOProvider{}, nil, nil, errSSOProviderUnavailable
 	}
-	return &sso, nil
-}
-
-// getProviderConfig returns the config for the given provider.
-func (h *OAuthHandler) getProviderConfig(sso *SSOSettings, provider string) SSOProviderConfig {
-	switch provider {
-	case "google":
-		return sso.Google
-	case "zitadel":
-		return sso.Zitadel
-	default:
-		return SSOProviderConfig{}
+	oidcProvider, err := oidc.NewProvider(ctx, p.IssuerURL)
+	if err != nil {
+		return SSOProvider{}, nil, nil, fmt.Errorf("failed to discover OIDC provider: %w", err)
 	}
-}
-
-// buildOAuth2Config builds the OAuth2 configuration for the given provider.
-func (h *OAuthHandler) buildOAuth2Config(ctx context.Context, provider string, config SSOProviderConfig) (*oauth2.Config, error) {
-	scopes := []string{oidc.ScopeOpenID, "email", "profile"}
-
-	switch provider {
-	case "google":
-		return &oauth2.Config{
-			ClientID:     config.ClientID,
-			ClientSecret: config.ClientSecret,
-			RedirectURL:  config.RedirectURI,
-			Scopes:       scopes,
-			Endpoint:     google.Endpoint,
-		}, nil
-
-	case "zitadel":
-		oidcProvider, err := oidc.NewProvider(ctx, config.IssuerURL)
-		if err != nil {
-			return nil, fmt.Errorf("failed to discover OIDC provider: %w", err)
-		}
-		return &oauth2.Config{
-			ClientID:     config.ClientID,
-			ClientSecret: config.ClientSecret,
-			RedirectURL:  config.RedirectURI,
-			Scopes:       scopes,
-			Endpoint:     oidcProvider.Endpoint(),
-		}, nil
-
-	default:
-		return nil, fmt.Errorf("unsupported provider: %s", provider)
-	}
+	return p, oidcProvider, &oauth2.Config{
+		ClientID:     p.ClientID,
+		ClientSecret: p.ClientSecret,
+		RedirectURL:  p.RedirectURI,
+		Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
+		Endpoint:     oidcProvider.Endpoint(),
+	}, nil
 }
 
 // extractClaims verifies the ID token and extracts user claims.
-func (h *OAuthHandler) extractClaims(ctx context.Context, provider string, config SSOProviderConfig, token *oauth2.Token) (*oidcClaims, error) {
+func (h *OAuthHandler) extractClaims(ctx context.Context, oidcProvider *oidc.Provider, clientID string, token *oauth2.Token) (*oidcClaims, error) {
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok {
 		return nil, fmt.Errorf("no id_token in response")
 	}
 
-	var issuer string
-	switch provider {
-	case "google":
-		issuer = "https://accounts.google.com"
-	case "zitadel":
-		issuer = config.IssuerURL
-	default:
-		return nil, fmt.Errorf("unsupported provider")
-	}
-
-	oidcProvider, err := oidc.NewProvider(ctx, issuer)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create OIDC provider: %w", err)
-	}
-
-	verifier := oidcProvider.Verifier(&oidc.Config{ClientID: config.ClientID})
+	verifier := oidcProvider.Verifier(&oidc.Config{ClientID: clientID})
 	idToken, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
 		return nil, fmt.Errorf("failed to verify ID token: %w", err)
@@ -317,7 +241,7 @@ func (h *OAuthHandler) extractClaims(ctx context.Context, provider string, confi
 	}
 
 	// If picture is not in the ID token, try the userinfo endpoint.
-	// Zitadel and some providers only return picture via userinfo.
+	// Some providers only return picture via userinfo.
 	if claims.Picture == "" {
 		userInfo, err := oidcProvider.UserInfo(ctx, oauth2.StaticTokenSource(token))
 		if err == nil {

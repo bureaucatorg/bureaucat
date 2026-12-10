@@ -57,7 +57,7 @@
 - **Templates** with typed, required fields, optionally mandatory per project
 - **Kanban boards, cycles, modules, saved views, pages** and a graph view of people and tasks
 - **Notifications** batched every 15 minutes: in-app, email digest or Mattermost DM
-- **Single sign-on** via Google and Zitadel (OIDC), with domain allowlists
+- **Single sign-on** via any OpenID Connect provider (Google, Zitadel, Authentik, Keycloak, ...), with domain allowlists
 - **Role-based access** at system level (admin/user) and project level (guest/member/admin)
 - **API tokens, a CLI and a documented REST API** with an OpenAPI spec
 
@@ -196,7 +196,7 @@ Configure via the **Admin > Integrations** panel:
 
 - **Mattermost** - DM notifications for task assignments and @mentions. Requires a bot token and server URL.
 - **AI assistant** - Provider, model and API key. Choose "OpenAI-compatible" with a base URL to use a local model.
-- **SSO** - Google and Zitadel single sign-on. Configure client credentials in Admin > Authentication.
+- **SSO** - Single sign-on with any number of OpenID Connect providers. Add each provider's issuer URL and client credentials in Admin > Authentication.
 
 ## Project Structure
 

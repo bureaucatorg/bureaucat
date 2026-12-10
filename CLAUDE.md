@@ -73,6 +73,15 @@ GET  /api/v1/health           # Health check
 GET  /api/v1/ht/              # Detailed health check
 ```
 
+### SSO Routes (public)
+```
+GET /api/v1/settings/sso                     # Enabled providers: slug, name, brand, account_url
+GET /api/v1/auth/sso/:provider               # Start OIDC flow (provider = slug)
+GET /api/v1/auth/sso/:provider/callback      # Callback
+GET|PUT /api/v1/admin/settings/sso           # Provider list (secrets masked, kept by slug on PUT)
+```
+`internal/handlers/sso_settings.go`: any number of OIDC providers (Google is just issuer `https://accounts.google.com`), all via discovery. The slug is immutable: it's in the callback URL and in `users.auth_provider`. The legacy `{google, zitadel}` setting converts on read, keeping those slugs.
+
 ### Protected Routes (requires Bearer token)
 ```
 GET  /api/v1/me               # Get current user

@@ -13,7 +13,7 @@ import ProsePage from "../components/ProsePage.vue";
       <li>Comments with @mentions and attachments, and batched notifications in-app, by email digest or as Mattermost DMs</li>
       <li>An append-only audit log where each entry is SHA-256 hash-chained to the one before it, so tampering is detectable</li>
       <li>An AI assistant that works with cloud or local models, and an MCP server for Claude Code, Codex and other MCP clients</li>
-      <li>Single sign-on with Google and Zitadel, API tokens, a CLI and a documented REST API</li>
+      <li>Single sign-on with Google or any OpenID Connect provider, API tokens, a CLI and a documented REST API</li>
     </ul>
 
     <h2>Why it exists</h2>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Users, Key, ArrowRight, Loader2, Upload, CheckCircle2, Copy, Check, MessageCircle, BarChart3, Trash2, Network } from "lucide-vue-next";
+import { Users, Key, ArrowRight, Loader2, Upload, CheckCircle2, MessageCircle, BarChart3, Trash2, Network } from "lucide-vue-next";
 import { useEventListener } from "@vueuse/core";
 import { toast } from "vue-sonner";
-import type { SSOSettings, MattermostSettings, SMTPSettings, AssistantSettings, BrandingAsset } from "~/composables/useSettings";
+import type { MattermostSettings, SMTPSettings, AssistantSettings, BrandingAsset } from "~/composables/useSettings";
 import { ACTIVITY_TYPE_LABELS } from "~/types";
 
 definePageMeta({
@@ -11,7 +11,7 @@ definePageMeta({
 
 useSeoMeta({ title: "Admin" });
 
-const { branding, updateBranding, uploadBrandingAsset, removeBrandingAsset, signupSettings, updateSignupSettings, fetchSignupSettings, fetchDashboardMessage, updateDashboardMessage, fetchSSOSettings, updateSSOSettings, fetchMattermostSettings, updateMattermostSettings, testMattermostConnection, fetchSMTPSettings, updateSMTPSettings, testSMTPSettings, fetchAssistantSettings, updateAssistantSettings, testAssistantSettings } = useSettings();
+const { branding, updateBranding, uploadBrandingAsset, removeBrandingAsset, signupSettings, updateSignupSettings, fetchSignupSettings, fetchDashboardMessage, updateDashboardMessage, fetchMattermostSettings, updateMattermostSettings, testMattermostConnection, fetchSMTPSettings, updateSMTPSettings, testSMTPSettings, fetchAssistantSettings, updateAssistantSettings, testAssistantSettings } = useSettings();
 const { getAuthHeader, user } = useAuth();
 
 const brandingForm = ref({
@@ -171,83 +171,6 @@ async function handlePlaneImport() {
     toast.error("Network error during import");
   } finally {
     importing.value = false;
-  }
-}
-
-// SSO Settings
-const ssoForm = ref<SSOSettings>({
-  google: { enabled: false, client_id: "", client_secret: "", redirect_uri: "", allowed_domains: [] },
-  zitadel: { enabled: false, client_id: "", client_secret: "", issuer_url: "", redirect_uri: "", allowed_domains: [] },
-});
-const ssoAllowedDomains = ref({ google: "", zitadel: "" });
-
-function parseDomains(input: string): string[] {
-  return input.split(/[\s,]+/).filter(Boolean);
-}
-
-const savingSSO = ref(false);
-const ssoLoaded = ref(false);
-const copiedField = ref("");
-
-function getRedirectURI(provider: string): string {
-  if (import.meta.client) {
-    return `${window.location.origin}/api/v1/auth/sso/${provider}/callback`;
-  }
-  return `/api/v1/auth/sso/${provider}/callback`;
-}
-
-function applySSOSettings(data: SSOSettings) {
-  ssoForm.value = {
-    google: {
-      enabled: data.google?.enabled || false,
-      client_id: data.google?.client_id || "",
-      client_secret: data.google?.client_secret || "",
-      redirect_uri: data.google?.redirect_uri || "",
-      allowed_domains: data.google?.allowed_domains || [],
-    },
-    zitadel: {
-      enabled: data.zitadel?.enabled || false,
-      client_id: data.zitadel?.client_id || "",
-      client_secret: data.zitadel?.client_secret || "",
-      issuer_url: data.zitadel?.issuer_url || "",
-      redirect_uri: data.zitadel?.redirect_uri || "",
-      allowed_domains: data.zitadel?.allowed_domains || [],
-    },
-  };
-  ssoAllowedDomains.value = {
-    google: ssoForm.value.google.allowed_domains.join(", "),
-    zitadel: ssoForm.value.zitadel.allowed_domains.join(", "),
-  };
-}
-
-async function loadSSOSettings() {
-  const result = await fetchSSOSettings();
-  if (result.success && result.data) applySSOSettings(result.data);
-  ssoLoaded.value = true;
-}
-
-async function handleSaveSSO() {
-  savingSSO.value = true;
-  ssoForm.value.google.allowed_domains = parseDomains(ssoAllowedDomains.value.google);
-  ssoForm.value.zitadel.allowed_domains = parseDomains(ssoAllowedDomains.value.zitadel);
-  const result = await updateSSOSettings(ssoForm.value);
-  savingSSO.value = false;
-
-  if (result.success) {
-    if (result.data) applySSOSettings(result.data);
-    toast.success("SSO settings saved");
-  } else {
-    toast.error(result.error || "Failed to save SSO settings");
-  }
-}
-
-async function copyToClipboard(text: string, field: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    copiedField.value = field;
-    setTimeout(() => { copiedField.value = ""; }, 2000);
-  } catch {
-    toast.error("Failed to copy");
   }
 }
 
@@ -435,7 +358,6 @@ async function handleTestAssistant() {
 onMounted(() => {
   fetchSignupSettings();
   loadDashboardMessage();
-  loadSSOSettings();
   loadMattermostSettings();
   loadSMTPSettings();
   loadAssistantSettings();
@@ -650,172 +572,7 @@ const importStats = computed(() => {
 
           <NewUserDefaultsCard />
 
-          <AdminSection title="Single sign-on" description="Let users sign in through an external identity provider.">
-            <div class="divide-y rounded-md border">
-              <div class="space-y-4 p-3 sm:p-4">
-                <div class="flex items-center justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Google</p>
-                    <p class="text-xs text-muted-foreground">Sign in with a Google account</p>
-                  </div>
-                  <Switch
-                    aria-label="Enable Google SSO"
-                    :checked="ssoForm.google.enabled"
-                    @update:checked="ssoForm.google.enabled = $event"
-                  />
-                </div>
-
-                <div v-if="ssoForm.google.enabled" class="space-y-4">
-                  <div class="grid gap-4 sm:grid-cols-2">
-                    <div class="space-y-1.5">
-                      <Label for="google-client-id">Client ID</Label>
-                      <Input
-                        id="google-client-id"
-                        v-model="ssoForm.google.client_id"
-                        placeholder="xxxx.apps.googleusercontent.com"
-                        :disabled="savingSSO"
-                      />
-                    </div>
-                    <div class="space-y-1.5">
-                      <Label for="google-client-secret">Client secret</Label>
-                      <Input
-                        id="google-client-secret"
-                        v-model="ssoForm.google.client_secret"
-                        type="password"
-                        placeholder="Enter client secret"
-                        :disabled="savingSSO"
-                      />
-                    </div>
-                  </div>
-                  <div class="space-y-1.5">
-                    <Label for="google-allowed-domains">Allowed email domains</Label>
-                    <Input
-                      id="google-allowed-domains"
-                      v-model="ssoAllowedDomains.google"
-                      placeholder="example.com, example.org"
-                      :disabled="savingSSO"
-                    />
-                    <p class="text-xs text-muted-foreground">
-                      Only these domains can sign in with Google, including existing users. Leave empty to allow all.
-                    </p>
-                  </div>
-                  <div class="space-y-1.5">
-                    <Label for="google-redirect">Redirect URI</Label>
-                    <div class="flex items-center gap-2">
-                      <Input
-                        id="google-redirect"
-                        :model-value="getRedirectURI('google')"
-                        readonly
-                        class="bg-muted font-mono text-xs"
-                      />
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        aria-label="Copy redirect URI"
-                        @click="copyToClipboard(getRedirectURI('google'), 'google-redirect')"
-                      >
-                        <Check v-if="copiedField === 'google-redirect'" class="size-4 text-emerald-500" />
-                        <Copy v-else class="size-4" />
-                      </Button>
-                    </div>
-                    <p class="text-xs text-muted-foreground">
-                      Add this URI to your Google Cloud Console OAuth credentials.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div class="space-y-4 p-3 sm:p-4">
-                <div class="flex items-center justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-medium">Zitadel (OIDC)</p>
-                    <p class="text-xs text-muted-foreground">Sign in with a Zitadel identity provider</p>
-                  </div>
-                  <Switch
-                    aria-label="Enable Zitadel SSO"
-                    :checked="ssoForm.zitadel.enabled"
-                    @update:checked="ssoForm.zitadel.enabled = $event"
-                  />
-                </div>
-
-                <div v-if="ssoForm.zitadel.enabled" class="space-y-4">
-                  <div class="space-y-1.5">
-                    <Label for="zitadel-issuer">Issuer URL</Label>
-                    <Input
-                      id="zitadel-issuer"
-                      v-model="ssoForm.zitadel.issuer_url"
-                      placeholder="https://your-instance.zitadel.cloud"
-                      :disabled="savingSSO"
-                    />
-                  </div>
-                  <div class="grid gap-4 sm:grid-cols-2">
-                    <div class="space-y-1.5">
-                      <Label for="zitadel-client-id">Client ID</Label>
-                      <Input
-                        id="zitadel-client-id"
-                        v-model="ssoForm.zitadel.client_id"
-                        placeholder="Enter client ID"
-                        :disabled="savingSSO"
-                      />
-                    </div>
-                    <div class="space-y-1.5">
-                      <Label for="zitadel-client-secret">Client secret</Label>
-                      <Input
-                        id="zitadel-client-secret"
-                        v-model="ssoForm.zitadel.client_secret"
-                        type="password"
-                        placeholder="Enter client secret"
-                        :disabled="savingSSO"
-                      />
-                    </div>
-                  </div>
-                  <div class="space-y-1.5">
-                    <Label for="zitadel-allowed-domains">Allowed email domains</Label>
-                    <Input
-                      id="zitadel-allowed-domains"
-                      v-model="ssoAllowedDomains.zitadel"
-                      placeholder="example.com, example.org"
-                      :disabled="savingSSO"
-                    />
-                    <p class="text-xs text-muted-foreground">
-                      Only these domains can sign in with Zitadel, including existing users. Leave empty to allow all.
-                    </p>
-                  </div>
-                  <div class="space-y-1.5">
-                    <Label for="zitadel-redirect">Redirect URI</Label>
-                    <div class="flex items-center gap-2">
-                      <Input
-                        id="zitadel-redirect"
-                        :model-value="getRedirectURI('zitadel')"
-                        readonly
-                        class="bg-muted font-mono text-xs"
-                      />
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        aria-label="Copy redirect URI"
-                        @click="copyToClipboard(getRedirectURI('zitadel'), 'zitadel-redirect')"
-                      >
-                        <Check v-if="copiedField === 'zitadel-redirect'" class="size-4 text-emerald-500" />
-                        <Copy v-else class="size-4" />
-                      </Button>
-                    </div>
-                    <p class="text-xs text-muted-foreground">
-                      Add this URI to your Zitadel application's redirect settings.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <template #hint>Saves both providers.</template>
-            <template #footer>
-              <Button size="sm" :disabled="savingSSO" @click="handleSaveSSO">
-                <Loader2 v-if="savingSSO" class="size-3.5 animate-spin" />
-                Save
-              </Button>
-            </template>
-          </AdminSection>
+          <SSOSettingsCard />
 
           <PATSettingsCard />
         </section>

@@ -6,7 +6,7 @@ interface User {
   last_name: string;
   user_type: string;
   avatar_url?: string;
-  auth_provider?: "google" | "zitadel";
+  auth_provider?: string;
   created_at: string;
 }
 

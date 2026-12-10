@@ -9,7 +9,7 @@ const items = [
   { icon: Plug, title: "MCP server", body: "The same tools in Claude Code, Codex and other MCP clients, with a personal token." },
   { icon: Workflow, title: "Workflows", body: "Allowed transitions, who may move a task, auto-assign on entering a state." },
   { icon: ClipboardList, title: "Templates", body: "Typed, required fields that render into the description. Make them mandatory per project." },
-  { icon: KeyRound, title: "Single sign-on (SSO)", body: "Google and Zitadel alongside passwords. Limit sign-in to your email domains and deactivate users." },
+  { icon: KeyRound, title: "Single sign-on (SSO)", body: "Google or any OpenID Connect provider, alongside passwords. Limit sign-in to your email domains and deactivate users." },
   { icon: Terminal, title: "Tokens & CLI", body: "Fine-grained API tokens, per area and per project, plus a CLI." },
   { icon: BookOpen, title: "API docs", body: "Every endpoint, documented.", to: appLink("/docs") },
   { icon: Filter, title: "Saved views", body: "Filter, group and sort. Keep it private or share it." },

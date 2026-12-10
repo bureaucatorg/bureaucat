@@ -71,7 +71,7 @@ docker compose up -d`;
     <h2>3. Create the admin account</h2>
     <p>Open the app and sign up. The first account created on a fresh database becomes the admin. From the admin panel you can then set up:</p>
     <ul>
-      <li>Single sign-on with Google or Zitadel, optionally limited to your email domains</li>
+      <li>Single sign-on with Google or any OpenID Connect provider, optionally limited to your email domains</li>
       <li>SMTP for email digests, and a Mattermost bot for DM notifications</li>
       <li>Default projects and role for new users, and custom branding</li>
       <li>The AI assistant's provider, model and API key, including a local OpenAI-compatible endpoint such as Ollama</li>

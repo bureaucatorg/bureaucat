@@ -53,7 +53,7 @@ set -a; . ./.env; set +a
     <h2>Sign-in without the internet</h2>
     <ul>
       <li><strong>Passwords</strong> work out of the box</li>
-      <li><strong>Zitadel</strong> works when you host it inside the network</li>
+      <li><strong>OpenID Connect</strong> providers such as Zitadel, Authentik or Keycloak work when you host them inside the network</li>
       <li><strong>Google</strong> sign-in needs internet access, so leave it off</li>
     </ul>
 

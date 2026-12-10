@@ -17,17 +17,19 @@ export interface BrandingSettings {
 export type BrandingAsset = "logo" | "favicon";
 
 export interface SSOProviderConfig {
+  slug: string;
+  name: string;
   enabled: boolean;
+  issuer_url: string;
   client_id: string;
   client_secret: string;
-  issuer_url?: string;
   redirect_uri: string;
   allowed_domains: string[];
+  account_url: string;
 }
 
 export interface SSOSettings {
-  google: SSOProviderConfig;
-  zitadel: SSOProviderConfig;
+  providers: SSOProviderConfig[];
 }
 
 export interface NewUserDefaultProject {
@@ -42,10 +44,15 @@ export interface NewUserDefaults {
   projects: NewUserDefaultProject[];
 }
 
+export interface SSOProviderPublic {
+  slug: string;
+  name: string;
+  brand: "google" | "oidc";
+  account_url?: string;
+}
+
 export interface SSOProvidersPublic {
-  google: boolean;
-  zitadel: boolean;
-  zitadel_url?: string;
+  providers: SSOProviderPublic[];
 }
 
 export interface DashboardMessage {
@@ -113,7 +120,7 @@ const brandingLoaded = ref(false);
 const signupSettings = ref<SignupSettings>({ enabled: true });
 const signupSettingsLoaded = ref(false);
 
-const ssoProviders = ref<SSOProvidersPublic>({ google: false, zitadel: false });
+const ssoProviders = ref<SSOProvidersPublic>({ providers: [] });
 const ssoProvidersLoaded = ref(false);
 
 const feedbackPublic = ref<FeedbackPublicSettings>({
@@ -432,8 +439,8 @@ export function useSettings() {
     try {
       const response = await fetch("/api/v1/settings/sso");
       if (response.ok) {
-        const data = await response.json();
-        ssoProviders.value = data;
+        const data: SSOProvidersPublic = await response.json();
+        ssoProviders.value = { providers: data.providers ?? [] };
       }
     } catch {
       // Use defaults on error
@@ -481,11 +488,8 @@ export function useSettings() {
       }
 
       const data = await response.json();
-      // Update public providers state too
-      ssoProviders.value = {
-        google: data.google?.enabled || false,
-        zitadel: data.zitadel?.enabled || false,
-      };
+      ssoProvidersLoaded.value = false;
+      fetchSSOProviders();
       return { success: true, data };
     } catch {
       return { success: false, error: "Network error" };

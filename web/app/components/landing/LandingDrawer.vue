@@ -4,7 +4,7 @@ import { KeyRound, Terminal, BookOpen, Filter, FileText, Search, Palette, Downlo
 defineProps<{ noBs: boolean }>();
 
 const items = [
-  { icon: KeyRound, title: "Single sign-on", body: "Google and Zitadel, alongside passwords." },
+  { icon: KeyRound, title: "Single sign-on", body: "Google or any OpenID Connect provider, alongside passwords." },
   { icon: Terminal, title: "Tokens & CLI", body: "Fine-grained access tokens, per area and per project, plus a CLI." },
   { icon: BookOpen, title: "API docs", body: "Every endpoint, documented.", to: "/docs" },
   { icon: Filter, title: "Saved views", body: "Filter, group and sort. Keep it private or share it." },

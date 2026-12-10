@@ -20,7 +20,7 @@ const faqs = [
   },
   {
     q: "Can BureauCat run air-gapped?",
-    a: "Yes. Copy the binary or the container image into the isolated network, point it at PostgreSQL and local S3-compatible storage, and start it. It sends no telemetry and makes no outbound connections you have not configured. Sign in with passwords or a self-hosted Zitadel, and point the AI assistant at a local OpenAI-compatible model such as Ollama or vLLM.",
+    a: "Yes. Copy the binary or the container image into the isolated network, point it at PostgreSQL and local S3-compatible storage, and start it. It sends no telemetry and makes no outbound connections you have not configured. Sign in with passwords or a self-hosted OpenID Connect provider such as Zitadel, Authentik or Keycloak, and point the AI assistant at a local OpenAI-compatible model such as Ollama or vLLM.",
   },
   {
     q: "How do approvals work?",

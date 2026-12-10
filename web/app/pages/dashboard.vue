@@ -215,12 +215,15 @@ const { ssoProviders, fetchSSOProviders, fetchDashboardMessage } = useSettings()
 const dashboardMessage = ref("");
 const renderedDashboardMessage = computed(() => renderRichText(dashboardMessage.value));
 
+const userSSOProvider = computed(() =>
+  ssoProviders.value.providers.find((p) => p.slug === user.value?.auth_provider)
+);
+
 const tips: { id: string; show: () => boolean }[] = [
   {
     id: "avatar-sso",
     show: () => {
-      const provider = user.value?.auth_provider;
-      return !user.value?.avatar_url && !!provider && ssoProviders.value[provider];
+      return !user.value?.avatar_url && !!userSSOProvider.value;
     },
   },
 ];
@@ -275,12 +278,12 @@ onMounted(async () => {
           <span v-if="currentTip === 'avatar-sso'">
             <span class="font-semibold">Tip:</span> You can set your profile picture on
             <a
-              v-if="user?.auth_provider === 'zitadel' && ssoProviders.zitadel_url"
-              :href="`${ssoProviders.zitadel_url}/ui/console/users/me?id=general`"
+              v-if="userSSOProvider?.account_url"
+              :href="userSSOProvider.account_url"
               target="_blank"
               rel="noopener noreferrer"
               class="underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-300"
-            >Zitadel</a><span v-else-if="user?.auth_provider === 'zitadel'">Zitadel</span><span v-else>Google</span>
+            >{{ userSSOProvider.name }}</a><span v-else>{{ userSSOProvider?.name }}</span>
             to make sure it shows up on your avatar across Bureaucat.
           </span>
         </div>
