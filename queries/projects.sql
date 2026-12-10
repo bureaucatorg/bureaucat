@@ -331,8 +331,14 @@ SET title = COALESCE(sqlc.narg('title'), title),
     due_date = CASE WHEN sqlc.arg('update_due_date')::bool THEN sqlc.narg('due_date') ELSE due_date END,
     estimate = CASE WHEN sqlc.arg('update_estimate')::bool THEN sqlc.narg('estimate')::int ELSE estimate END,
     updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL
+WHERE id = sqlc.arg('id') AND project_id = sqlc.arg('project_id') AND deleted_at IS NULL
 RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at, estimate;
+
+-- name: LockTask :one
+-- Row-locks a task for the rest of the transaction; no row once it left the project.
+SELECT id FROM tasks
+WHERE id = sqlc.arg('id') AND project_id = sqlc.arg('project_id') AND deleted_at IS NULL
+FOR UPDATE;
 
 -- name: MoveTask :one
 -- Move a task to a different project, assigning a new project-local task number

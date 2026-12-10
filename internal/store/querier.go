@@ -363,6 +363,8 @@ type Querier interface {
 	LockNotificationSlot(ctx context.Context, arg LockNotificationSlotParams) error
 	// Serializes blocker writes per project so concurrent adds can't form a cycle.
 	LockProjectBlockers(ctx context.Context, projectID uuid.UUID) error
+	// Row-locks a task for the rest of the transaction; no row once it left the project.
+	LockTask(ctx context.Context, arg LockTaskParams) (uuid.UUID, error)
 	MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
 	MergeCopyModuleMembers(ctx context.Context, arg MergeCopyModuleMembersParams) (int64, error)

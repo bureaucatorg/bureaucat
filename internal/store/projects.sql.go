@@ -3227,6 +3227,25 @@ func (q *Queries) LockProjectBlockers(ctx context.Context, projectID uuid.UUID) 
 	return err
 }
 
+const lockTask = `-- name: LockTask :one
+SELECT id FROM tasks
+WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL
+FOR UPDATE
+`
+
+type LockTaskParams struct {
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"project_id"`
+}
+
+// Row-locks a task for the rest of the transaction; no row once it left the project.
+func (q *Queries) LockTask(ctx context.Context, arg LockTaskParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockTask, arg.ID, arg.ProjectID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const moveTask = `-- name: MoveTask :one
 UPDATE tasks
 SET project_id = $1,
@@ -3858,20 +3877,19 @@ func (q *Queries) UpdateProjectWorkspace(ctx context.Context, arg UpdateProjectW
 
 const updateTask = `-- name: UpdateTask :one
 UPDATE tasks
-SET title = COALESCE($2, title),
-    description = COALESCE($3, description),
-    state_id = COALESCE($4, state_id),
-    priority = COALESCE($5, priority),
-    start_date = CASE WHEN $6::bool THEN $7 ELSE start_date END,
-    due_date = CASE WHEN $8::bool THEN $9 ELSE due_date END,
-    estimate = CASE WHEN $10::bool THEN $11::int ELSE estimate END,
+SET title = COALESCE($1, title),
+    description = COALESCE($2, description),
+    state_id = COALESCE($3, state_id),
+    priority = COALESCE($4, priority),
+    start_date = CASE WHEN $5::bool THEN $6 ELSE start_date END,
+    due_date = CASE WHEN $7::bool THEN $8 ELSE due_date END,
+    estimate = CASE WHEN $9::bool THEN $10::int ELSE estimate END,
     updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL
+WHERE id = $11 AND project_id = $12 AND deleted_at IS NULL
 RETURNING id, project_id, task_number, title, description, state_id, priority, created_by, start_date, due_date, parent_task_id, created_at, updated_at, deleted_at, estimate
 `
 
 type UpdateTaskParams struct {
-	ID              uuid.UUID          `json:"id"`
 	Title           pgtype.Text        `json:"title"`
 	Description     pgtype.Text        `json:"description"`
 	StateID         pgtype.UUID        `json:"state_id"`
@@ -3882,6 +3900,8 @@ type UpdateTaskParams struct {
 	DueDate         pgtype.Timestamptz `json:"due_date"`
 	UpdateEstimate  bool               `json:"update_estimate"`
 	Estimate        pgtype.Int4        `json:"estimate"`
+	ID              uuid.UUID          `json:"id"`
+	ProjectID       uuid.UUID          `json:"project_id"`
 }
 
 type UpdateTaskRow struct {
@@ -3904,7 +3924,6 @@ type UpdateTaskRow struct {
 
 func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (UpdateTaskRow, error) {
 	row := q.db.QueryRow(ctx, updateTask,
-		arg.ID,
 		arg.Title,
 		arg.Description,
 		arg.StateID,
@@ -3915,6 +3934,8 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (UpdateT
 		arg.DueDate,
 		arg.UpdateEstimate,
 		arg.Estimate,
+		arg.ID,
+		arg.ProjectID,
 	)
 	var i UpdateTaskRow
 	err := row.Scan(

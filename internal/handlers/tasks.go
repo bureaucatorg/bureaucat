@@ -909,16 +909,18 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 
-	// Get current task
-	oldTask, err := h.store.GetTaskByProjectAndNumber(ctx, store.GetTaskByProjectAndNumberParams{
-		ProjectID:  projectID,
-		TaskNumber: int32(taskNum),
-	})
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update task")
+	}
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
+
+	oldTask, err := lockTaskByNumber(ctx, q, projectID, int32(taskNum))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "task not found")
 	}
 
-	// Parse state ID if provided
 	var stateID pgtype.UUID
 	if req.StateID != nil {
 		id, err := uuid.Parse(*req.StateID)
@@ -926,10 +928,10 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusBadRequest, "invalid state_id")
 		}
 		stateID = pgtype.UUID{Bytes: id, Valid: true}
-		if st, err := h.store.GetProjectStateByID(ctx, id); err != nil || st.ProjectID != projectID {
+		if st, err := q.GetProjectStateByID(ctx, id); err != nil || st.ProjectID != projectID {
 			return echo.NewHTTPError(http.StatusBadRequest, "state does not belong to this project")
 		}
-		if err := workflow.CheckTransition(ctx, h.store, projectID, oldTask.ID, oldTask.CreatedBy, oldTask.StateID, id, userID); err != nil {
+		if err := workflow.CheckTransition(ctx, q, projectID, oldTask.ID, oldTask.CreatedBy, oldTask.StateID, id, userID); err != nil {
 			return workflowHTTPError(err)
 		}
 	}
@@ -960,9 +962,9 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 		return err
 	}
 
-	// Update task
-	task, err := h.store.UpdateTask(ctx, store.UpdateTaskParams{
+	task, err := q.UpdateTask(ctx, store.UpdateTaskParams{
 		ID:              oldTask.ID,
+		ProjectID:       projectID,
 		Title:           stringToPgtypeText(req.Title),
 		Description:     stringToPgtypeText(req.Description),
 		StateID:         stateID,
@@ -975,6 +977,9 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 		Estimate:        intToPgtypeInt4(req.Estimate.Value),
 	})
 	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update task")
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update task")
 	}
 
@@ -2083,11 +2088,34 @@ func destEntryState(ctx context.Context, q store.Querier, projectID uuid.UUID) (
 	return &st, nil
 }
 
+var errTaskGone = errors.New("task not found")
+
+// lockTaskByNumber row-locks the task in q's transaction and returns it as read after the lock,
+// so checks run against the version the write replaces. errTaskGone if it left the project.
+func lockTaskByNumber(ctx context.Context, q *store.Queries, projectID uuid.UUID, num int32) (store.GetTaskByProjectAndNumberRow, error) {
+	params := store.GetTaskByProjectAndNumberParams{ProjectID: projectID, TaskNumber: num}
+	t, err := q.GetTaskByProjectAndNumber(ctx, params)
+	if err != nil {
+		return t, errTaskGone
+	}
+	if _, err := q.LockTask(ctx, store.LockTaskParams{ID: t.ID, ProjectID: projectID}); err != nil {
+		return t, errTaskGone
+	}
+	locked, err := q.GetTaskByProjectAndNumber(ctx, params)
+	if err != nil || locked.ID != t.ID {
+		return locked, errTaskGone
+	}
+	return locked, nil
+}
+
 // moveFailure maps a moveTaskTx error to the status and message the caller sees.
 func moveFailure(err error) (int, string) {
 	var wfErr *workflow.Error
 	if errors.As(err, &wfErr) {
 		return wfErr.Status, wfErr.Message
+	}
+	if errors.Is(err, errTaskGone) {
+		return http.StatusNotFound, "task not found"
 	}
 	return http.StatusInternalServerError, "failed to move task"
 }
@@ -2110,6 +2138,11 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 	}
 	defer tx.Rollback(ctx)
 	q := store.New(tx)
+
+	task, err = lockTaskByNumber(ctx, q, task.ProjectID, task.TaskNumber)
+	if err != nil {
+		return 0, err
+	}
 
 	entry, err := destEntryState(ctx, q, dest.ID)
 	if err != nil {
@@ -2663,7 +2696,7 @@ func (h *TaskHandler) applyWorkflowAutoAdvance(ctx context.Context, baseURL stri
 	if err != nil || !ok {
 		return
 	}
-	if _, err := h.store.UpdateTask(ctx, store.UpdateTaskParams{ID: taskID, StateID: pgtype.UUID{Bytes: to, Valid: true}}); err != nil {
+	if _, err := h.store.UpdateTask(ctx, store.UpdateTaskParams{ID: taskID, ProjectID: projectID, StateID: pgtype.UUID{Bytes: to, Valid: true}}); err != nil {
 		return
 	}
 	fromState, _ := h.store.GetProjectStateByID(ctx, stateID)
