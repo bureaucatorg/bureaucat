@@ -178,7 +178,7 @@ func (h *ReleasesHandler) fetch(ctx context.Context) (*updatesPayload, error) {
 // ListReleases serves the cached update check; any failure reads as "no update".
 func (h *ReleasesHandler) ListReleases(c *echo.Context) error {
 	if !h.loadSettings(c.Request().Context()).Enabled {
-		return c.JSON(http.StatusOK, ReleasesResponse{Releases: []Release{}})
+		return c.JSON(http.StatusOK, ReleasesResponse{CurrentVersion: buildinfo.Version, Releases: []Release{}})
 	}
 	h.mu.RLock()
 	cached := h.cached

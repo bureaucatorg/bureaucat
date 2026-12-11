@@ -387,6 +387,7 @@ const sections = [
   { id: "authentication", label: "Authentication" },
   { id: "integrations", label: "Integrations" },
   { id: "data", label: "Data" },
+  { id: "about", label: "About" },
 ] as const;
 
 const activeSection = ref<string>(sections[0].id);
@@ -942,6 +943,11 @@ const importStats = computed(() => {
               </Button>
             </template>
           </AdminSection>
+        </section>
+
+        <section id="about" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+          <h2 class="text-base font-semibold">About</h2>
+          <AboutCard />
         </section>
       </div>
     </div>
