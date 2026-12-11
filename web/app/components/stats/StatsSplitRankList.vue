@@ -12,6 +12,7 @@ const props = defineProps<{
 }>();
 
 const sortBy = ref(props.sorts[0]?.value ?? "");
+const hidden = ref(new Set<string>());
 
 const sum = (item: SplitRankItem, keys: string[]) => keys.reduce((acc, k) => acc + (item.values[k] ?? 0), 0);
 const total = (item: SplitRankItem) => sum(item, props.series.map((s) => s.key));
@@ -31,7 +32,17 @@ const orderedSeries = computed(() => {
   return [...props.series.filter((s) => keys.includes(s.key)), ...props.series.filter((s) => !keys.includes(s.key))];
 });
 
-const max = computed(() => Math.max(1, ...ranked.value.map(total)));
+const visibleSeries = computed(() => orderedSeries.value.filter((s) => !hidden.value.has(s.key)));
+const visibleTotal = (item: SplitRankItem) => sum(item, visibleSeries.value.map((s) => s.key));
+
+const max = computed(() => Math.max(1, ...ranked.value.map(visibleTotal)));
+
+function toggleSeries(key: string) {
+  const next = new Set(hidden.value);
+  if (next.has(key)) next.delete(key);
+  else if (next.size < props.series.length - 1) next.add(key);
+  hidden.value = next;
+}
 
 const pointer: { x: number; bar: HTMLElement | null } = { x: 0, bar: null };
 
@@ -48,7 +59,9 @@ function trackPointer(e: PointerEvent) {
 }
 
 function setSort(v: unknown) {
-  if (typeof v === "string" && v) sortBy.value = v;
+  if (typeof v !== "string" || !v) return;
+  sortBy.value = v;
+  hidden.value = new Set();
 }
 </script>
 
@@ -63,10 +76,19 @@ function setSort(v: unknown) {
       </ToggleGroup>
     </div>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2.5 text-xs text-muted-foreground">
-      <span v-for="s in orderedSeries" :key="s.key" class="flex items-center gap-1.5">
+      <button
+        v-for="s in orderedSeries"
+        :key="s.key"
+        type="button"
+        class="flex items-center gap-1.5 rounded-sm transition-opacity hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        :class="{ 'opacity-40 line-through': hidden.has(s.key) }"
+        :aria-pressed="!hidden.has(s.key)"
+        :title="hidden.has(s.key) ? `Show ${s.label}` : `Hide ${s.label}`"
+        @click="toggleSeries(s.key)"
+      >
         <span class="size-2 rounded-[2px]" :style="{ backgroundColor: s.color }" />
         {{ s.label }}
-      </span>
+      </button>
     </div>
     <p v-if="!ranked.length" class="flex h-48 items-center justify-center border-t text-sm text-muted-foreground">
       {{ activeSort?.emptyText }}
@@ -82,12 +104,12 @@ function setSort(v: unknown) {
                   <span v-if="item.prefix" class="ml-2 font-mono text-xs text-muted-foreground">{{ item.prefix }}</span>
                 </p>
                 <div data-bar class="mt-1.5 h-1.5 w-full rounded-full bg-muted">
-                  <div class="flex h-full overflow-hidden rounded-full" :style="{ width: `${(total(item) / max) * 100}%` }">
+                  <div class="flex h-full overflow-hidden rounded-full" :style="{ width: `${(visibleTotal(item) / max) * 100}%` }">
                     <span
-                      v-for="s in orderedSeries"
+                      v-for="s in visibleSeries"
                       :key="s.key"
                       class="h-full"
-                      :style="{ width: `${((item.values[s.key] ?? 0) / Math.max(1, total(item))) * 100}%`, backgroundColor: s.color }"
+                      :style="{ width: `${((item.values[s.key] ?? 0) / Math.max(1, visibleTotal(item))) * 100}%`, backgroundColor: s.color }"
                     />
                   </div>
                 </div>
@@ -95,7 +117,7 @@ function setSort(v: unknown) {
             </TooltipTrigger>
             <TooltipContent side="top" update-position-strategy="always">
               <div class="grid min-w-32 gap-1">
-                <div v-for="s in orderedSeries" :key="s.key" class="flex items-center gap-2">
+                <div v-for="s in visibleSeries" :key="s.key" class="flex items-center gap-2">
                   <span class="size-2 rounded-[2px]" :style="{ backgroundColor: s.color }" />
                   <span class="flex-1">{{ s.label }}</span>
                   <span class="font-medium tabular-nums">{{ (item.values[s.key] ?? 0).toLocaleString() }}</span>

@@ -155,7 +155,8 @@ GROUP BY d
 ORDER BY d ASC;
 
 -- name: TopUsersByActivity :many
--- ActivityCreatedPerDay events per actor (workflow excluded): top 10 by agent activity plus top 10 by human activity.
+-- ActivityCreatedPerDay events per actor (workflow excluded): top 10 by each of agent, human,
+-- assistant, MCP and PAT activity, so the client can rank by any of them.
 WITH per_user AS (
     SELECT al.actor_id,
            COUNT(*) FILTER (WHERE al.via = 'web') AS human,
@@ -173,7 +174,10 @@ WITH per_user AS (
 ranked AS (
     SELECT p.actor_id, p.human, p.assistant, p.mcp, p.pat, u.username, u.first_name, u.last_name,
            ROW_NUMBER() OVER (ORDER BY p.assistant + p.mcp + p.pat DESC, p.total DESC, u.username ASC) AS agent_rank,
-           ROW_NUMBER() OVER (ORDER BY p.human DESC, p.total DESC, u.username ASC) AS human_rank
+           ROW_NUMBER() OVER (ORDER BY p.human DESC, p.total DESC, u.username ASC) AS human_rank,
+           ROW_NUMBER() OVER (ORDER BY p.assistant DESC, p.total DESC, u.username ASC) AS assistant_rank,
+           ROW_NUMBER() OVER (ORDER BY p.mcp DESC, p.total DESC, u.username ASC) AS mcp_rank,
+           ROW_NUMBER() OVER (ORDER BY p.pat DESC, p.total DESC, u.username ASC) AS pat_rank
     FROM per_user p
     JOIN users u ON u.id = p.actor_id
 )
@@ -185,6 +189,9 @@ SELECT actor_id AS user_id, username, first_name, last_name,
 FROM ranked
 WHERE (agent_rank <= 10 AND assistant + mcp + pat > 0)
    OR (human_rank <= 10 AND human > 0)
+   OR (assistant_rank <= 10 AND assistant > 0)
+   OR (mcp_rank <= 10 AND mcp > 0)
+   OR (pat_rank <= 10 AND pat > 0)
 ORDER BY agent_rank;
 
 -- name: AttachmentsCreatedPerDay :many

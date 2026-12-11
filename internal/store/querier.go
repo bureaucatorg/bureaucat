@@ -447,7 +447,8 @@ type Querier interface {
 	TasksByStateType(ctx context.Context) ([]TasksByStateTypeRow, error)
 	TasksCreatedPerDay(ctx context.Context, arg TasksCreatedPerDayParams) ([]TasksCreatedPerDayRow, error)
 	TopProjectsByTaskCount(ctx context.Context) ([]TopProjectsByTaskCountRow, error)
-	// ActivityCreatedPerDay events per actor (workflow excluded): top 10 by agent activity plus top 10 by human activity.
+	// ActivityCreatedPerDay events per actor (workflow excluded): top 10 by each of agent, human,
+	// assistant, MCP and PAT activity, so the client can rank by any of them.
 	TopUsersByActivity(ctx context.Context, arg TopUsersByActivityParams) ([]TopUsersByActivityRow, error)
 	TouchAssistantConversation(ctx context.Context, arg TouchAssistantConversationParams) error
 	// When a member leaves a project, keep their shared views alive by reassigning ownership.

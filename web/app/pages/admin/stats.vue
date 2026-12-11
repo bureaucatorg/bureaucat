@@ -124,6 +124,9 @@ const aiUserSeries = [
 const aiUserSorts: SplitRankSort[] = [
   { value: "ai", label: "AI", keys: ["assistant", "mcp", "pat"], emptyText: "No AI activity in this range" },
   { value: "human", label: "Human", keys: ["human"], emptyText: "No human activity in this range" },
+  { value: "assistant", label: "Assistant", keys: ["assistant"], emptyText: "No assistant activity in this range" },
+  { value: "mcp", label: "MCP", keys: ["mcp"], emptyText: "No MCP activity in this range" },
+  { value: "pat", label: "PAT", keys: ["pat"], emptyText: "No PAT activity in this range" },
 ];
 
 const aiUserRanks = computed<SplitRankItem[]>(() =>
