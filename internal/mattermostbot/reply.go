@@ -76,22 +76,25 @@ type emitter struct {
 	r       *replier
 	users   store.Querier
 	pending []*assistant.ActionView
+	actions []*assistant.ActionView
 }
 
 func (e *emitter) Emit(ev assistant.Event) {
 	switch ev.Type {
 	case "message":
 		if strings.TrimSpace(ev.Text) != "" {
+			e.flushActions(true)
 			e.r.post(sanitize(ev.Text, e.r.appURL))
 		}
 	case "pending":
 		e.pending = append(e.pending, ev.Action)
 	case "action":
-		e.r.post(actionLine(ev.Action))
+		e.actions = append(e.actions, ev.Action)
 	}
 }
 
 func (e *emitter) flush() {
+	e.flushActions(false)
 	if len(e.pending) == 0 {
 		return
 	}
@@ -109,12 +112,26 @@ func (e *emitter) flush() {
 	e.pending = nil
 }
 
+// flushActions posts resolved actions as one post, never rejections; when the assistant's
+// reply follows (summarized), only failures are kept since the reply covers the rest.
+func (e *emitter) flushActions(summarized bool) {
+	var lines []string
+	for _, a := range e.actions {
+		if a.Status == "rejected" || (summarized && a.Status == "approved") {
+			continue
+		}
+		lines = append(lines, actionLine(a))
+	}
+	e.actions = nil
+	if len(lines) > 0 {
+		e.r.post(strings.Join(lines, "\n"))
+	}
+}
+
 func actionLine(a *assistant.ActionView) string {
 	switch a.Status {
 	case "approved":
 		return "✅ Approved: " + a.Title
-	case "rejected":
-		return "❌ Rejected: " + a.Title
 	default:
 		return fmt.Sprintf("⚠️ Failed: %s %s", a.Title, code(a.Result, 300))
 	}
