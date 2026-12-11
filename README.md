@@ -17,13 +17,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/bureaucatorg/bureaucat/releases/latest"><img src="https://img.shields.io/github/v/release/bureaucatorg/bureaucat?sort=semver" alt="Latest release" /></a>
+  <a href="https://github.com/bureaucatorg/bureaucat/releases/latest"><img src="https://img.shields.io/github/v/release/bureaucatorg/bureaucat?sort=semver&color=brightgreen" alt="Latest release" /></a>
   <a href="https://github.com/bureaucatorg/bureaucat/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/bureaucatorg/bureaucat/release.yml?label=release%20build" alt="Release build" /></a>
   <a href="https://github.com/bureaucatorg/bureaucat/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/bureaucatorg/bureaucat/test.yml?branch=main&label=tests" alt="Tests" /></a>
   <a href="https://github.com/bureaucatorg/bureaucat/pkgs/container/bureaucat"><img src="https://img.shields.io/badge/ghcr.io-bureaucatorg%2Fbureaucat-blue?logo=docker&logoColor=white" alt="Container image" /></a>
   <a href="https://github.com/bureaucatorg/bureaucat/releases"><img src="https://img.shields.io/github/downloads/bureaucatorg/bureaucat/total" alt="Downloads" /></a>
   <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/bureaucatorg/bureaucat" alt="Go version" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/bureaucatorg/bureaucat" alt="License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/bureaucatorg/bureaucat?color=brightgreen" alt="License" /></a>
   <a href="https://github.com/bureaucatorg/bureaucat/commits/main"><img src="https://img.shields.io/github/last-commit/bureaucatorg/bureaucat" alt="Last commit" /></a>
   <a href="https://github.com/bureaucatorg/bureaucat/stargazers"><img src="https://img.shields.io/github/stars/bureaucatorg/bureaucat?style=social" alt="Stars" /></a>
 </p>
