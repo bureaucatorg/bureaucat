@@ -9,6 +9,7 @@ export default defineNuxtRouteMiddleware((to) => {
   }
 
   if (Object.keys(defaults).length) {
-    return navigateTo({ path: to.path, query: { ...to.query, ...defaults } }, { replace: true });
+    // No `replace: true`: a guard redirect would overwrite the page we came from.
+    return navigateTo({ path: to.path, query: { ...to.query, ...defaults } });
   }
 });
