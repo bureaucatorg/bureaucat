@@ -11,7 +11,8 @@ watch(isAuthenticated, (authed) => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-background text-foreground">
+  <div class="isolate min-h-screen bg-background text-foreground">
+    <SnowBackground />
     <a href="#main-content" class="skip-to-main">Skip to main content</a>
     <NuxtRouteAnnouncer />
     <Sidebar v-if="isAuthenticated" />

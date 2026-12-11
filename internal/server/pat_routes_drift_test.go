@@ -11,23 +11,24 @@ import (
 // patDeniedRoutes are authenticated or public /api/v1 routes deliberately left out of the PAT permission map.
 // Admin and assistant routes reject PATs and are skipped wholesale.
 var patDeniedRoutes = map[string]bool{
-	"GET /api/v1/auth/sso/{}":          true,
-	"GET /api/v1/auth/sso/{}/callback": true,
-	"POST /api/v1/signin":              true,
-	"POST /api/v1/signup":              true,
-	"POST /api/v1/token_refresh":       true,
-	"POST /api/v1/logout":              true,
-	"GET /api/v1/health":               true,
-	"GET /api/v1/ht/":                  true,
-	"GET /api/v1/openapi.json":         true,
-	"GET /api/v1/og-image":             true,
-	"GET /api/v1/settings/branding":    true,
-	"GET /api/v1/settings/branding/{}": true,
-	"GET /api/v1/settings/feedback":    true,
-	"GET /api/v1/settings/signup":      true,
-	"GET /api/v1/settings/demo":        true,
-	"GET /api/v1/settings/sso":         true,
-	"POST /api/v1/feedback":            true,
+	"GET /api/v1/auth/sso/{}":            true,
+	"GET /api/v1/auth/sso/{}/callback":   true,
+	"POST /api/v1/signin":                true,
+	"POST /api/v1/signup":                true,
+	"POST /api/v1/token_refresh":         true,
+	"POST /api/v1/logout":                true,
+	"GET /api/v1/health":                 true,
+	"GET /api/v1/ht/":                    true,
+	"GET /api/v1/openapi.json":           true,
+	"GET /api/v1/og-image":               true,
+	"GET /api/v1/settings/branding":      true,
+	"GET /api/v1/settings/branding/{}":   true,
+	"GET /api/v1/settings/feedback":      true,
+	"GET /api/v1/settings/signup":        true,
+	"GET /api/v1/settings/festive_theme": true,
+	"GET /api/v1/settings/demo":          true,
+	"GET /api/v1/settings/sso":           true,
+	"POST /api/v1/feedback":              true,
 
 	// Token management never accepts a PAT.
 	"GET /api/v1/me/tokens":       true,
@@ -36,7 +37,7 @@ var patDeniedRoutes = map[string]bool{
 	"DELETE /api/v1/me/tokens/{}": true,
 
 	// Admin-only project moves between workspaces, outside the project group.
-	"PATCH /api/v1/projects/{}/workspace":            true,
+	"PATCH /api/v1/projects/{}/workspace":           true,
 	"GET /api/v1/projects/{}/workspace/move-impact": true,
 }
 

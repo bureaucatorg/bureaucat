@@ -554,6 +554,7 @@ const importStats = computed(() => {
 
           <SearchSettingsCard />
           <UpdateCheckSettingsCard />
+          <FestiveThemeSettingsCard />
         </section>
 
         <section id="authentication" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">

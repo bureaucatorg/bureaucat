@@ -60,6 +60,7 @@ func (s *Server) registerRoutes() {
 		api.GET("/settings/branding/:asset", s.settingsHandler.GetBrandingAsset)
 		api.GET("/settings/sso", s.settingsHandler.GetSSOProviders)
 		api.GET("/settings/signup", s.settingsHandler.GetSignupSettings)
+		api.GET("/settings/festive_theme", s.settingsHandler.GetFestiveTheme)
 	}
 	api.GET("/settings/demo", demoSettings)
 
@@ -393,6 +394,7 @@ func (s *Server) registerRoutes() {
 			admin.PUT("/settings/branding/:asset", s.settingsHandler.UploadBrandingAsset)
 			admin.DELETE("/settings/branding/:asset", s.settingsHandler.RemoveBrandingAsset)
 			admin.PUT("/settings/signup", s.settingsHandler.UpdateSignupSettings)
+			admin.PUT("/settings/festive_theme", s.settingsHandler.UpdateFestiveTheme)
 			admin.PUT("/settings/dashboard_message", s.settingsHandler.UpdateDashboardMessage)
 			admin.GET("/settings/sso", s.settingsHandler.GetSSOSettings)
 			admin.PUT("/settings/sso", s.settingsHandler.UpdateSSOSettings)

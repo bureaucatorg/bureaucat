@@ -1,4 +1,6 @@
 <script setup lang="ts">
+const { festiveActive } = useFestive();
+
 withDefaults(defineProps<{
   size?: number;
 }>(), {
@@ -10,7 +12,7 @@ withDefaults(defineProps<{
   <svg
     :width="size"
     :height="size"
-    viewBox="0 0 32 32"
+    :viewBox="festiveActive ? '-2 -4 36 36' : '0 0 32 32'"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
   >
@@ -51,5 +53,10 @@ withDefaults(defineProps<{
     <line x1="1.5" y1="20.5" x2="7.5" y2="20.5" class="stroke-amber-600" stroke-width="0.5" stroke-linecap="round" />
     <line x1="30" y1="17.5" x2="24.5" y2="19" class="stroke-amber-600" stroke-width="0.5" stroke-linecap="round" />
     <line x1="30.5" y1="20.5" x2="24.5" y2="20.5" class="stroke-amber-600" stroke-width="0.5" stroke-linecap="round" />
+    <g v-if="festiveActive" transform="translate(16 11.2) scale(1.4) translate(-16 -10.3)">
+      <path d="M12.75 7.9C13 3.7 15 2.08 17.73 1.69L18.64 2.66C18.35 4.34 19.2 6.29 19.45 7.9Z" fill="#DC2626" />
+      <rect x="11.2" y="7.8" width="9.6" height="2.5" rx="1.25" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.4" />
+      <circle cx="19" cy="1.5" r="1.25" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.4" />
+    </g>
   </svg>
 </template>

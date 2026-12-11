@@ -281,6 +281,39 @@ func (h *SettingsHandler) IsSignupEnabled(ctx context.Context) bool {
 	return signup.Enabled
 }
 
+// --- Festive Theme ---
+
+type FestiveThemeSettings struct {
+	Enabled bool `json:"enabled"`
+}
+
+// GetFestiveTheme is public so the signin page can show the theme too.
+func (h *SettingsHandler) GetFestiveTheme(c *echo.Context) error {
+	resp := FestiveThemeSettings{Enabled: true}
+	if setting, err := h.store.GetSetting(c.Request().Context(), "festive_theme"); err == nil {
+		_ = json.Unmarshal(setting.Value, &resp)
+	}
+	return c.JSON(http.StatusOK, resp)
+}
+
+func (h *SettingsHandler) UpdateFestiveTheme(c *echo.Context) error {
+	var req FestiveThemeSettings
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	value, err := json.Marshal(req)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to marshal settings")
+	}
+	if _, err := h.store.UpsertSetting(c.Request().Context(), store.UpsertSettingParams{
+		Key:   "festive_theme",
+		Value: value,
+	}); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update settings")
+	}
+	return c.JSON(http.StatusOK, req)
+}
+
 // --- Search Settings ---
 
 // GetSearchSettings returns the search typo tolerance (admin only).
