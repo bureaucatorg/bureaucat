@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Users, Key, ArrowRight, Loader2, Upload, CheckCircle2, MessageCircle, BarChart3, Trash2, Network } from "lucide-vue-next";
+import { Users, Key, ArrowRight, Loader2, Upload, CheckCircle2, BarChart3, Trash2, Network } from "lucide-vue-next";
 import { useEventListener } from "@vueuse/core";
 import { toast } from "vue-sonner";
 import type { MattermostSettings, SMTPSettings, AssistantSettings, BrandingAsset } from "~/composables/useSettings";
@@ -369,8 +369,17 @@ const adminModels = [
   { title: "Stats", description: "Metrics and activity trends", icon: BarChart3, href: "/admin/stats" },
   { title: "Graph", description: "Tasks and their assignees", icon: Network, href: "/admin/graph" },
   { title: "Deleted projects", description: "Review and restore", icon: Trash2, href: "/admin/model/deleted-projects" },
-  { title: "Feedback", description: "Received messages and sending", icon: MessageCircle, href: "/admin/feedback" },
 ];
+
+// A 6-column xl grid lets a short last row split its width evenly.
+function modelSpan(i: number): string {
+  const n = adminModels.length;
+  const lastRow = n % 3;
+  const inLastRow = lastRow > 0 && i >= n - lastRow;
+  const xl = !inLastRow ? "xl:col-span-2" : lastRow === 1 ? "xl:col-span-6" : "xl:col-span-3";
+  const sm = n % 2 === 1 && i === n - 1 ? "sm:col-span-2" : "";
+  return `${sm} ${xl}`;
+}
 
 const sections = [
   { id: "overview", label: "Overview" },
@@ -445,11 +454,12 @@ const importStats = computed(() => {
       <div class="min-w-0 space-y-12">
         <section id="overview" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
           <h2 class="text-base font-semibold">Overview</h2>
-          <div class="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-3">
+          <div class="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-6">
             <NuxtLink
-              v-for="model in adminModels"
+              v-for="(model, i) in adminModels"
               :key="model.title"
               :to="model.href"
+              :class="modelSpan(i)"
               class="group flex items-center gap-3 bg-card px-4 py-3 transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
             >
               <component :is="model.icon" class="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />

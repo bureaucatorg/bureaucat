@@ -61,7 +61,6 @@ type Server struct {
 	importHandler        *handlers.ImportHandler
 	oauthHandler         *handlers.OAuthHandler
 	patHandler           *handlers.PATHandler
-	feedbackHandler      *handlers.FeedbackHandler
 	searchHandler        *handlers.SearchHandler
 	releasesHandler      *handlers.ReleasesHandler
 	assistantHandler     *handlers.AssistantHandler
@@ -179,7 +178,6 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		srv.ogHandler = handlers.NewOGHandler(srv.store)
 		srv.importHandler = handlers.NewImportHandler(srv.pool)
 		srv.patHandler = handlers.NewPATHandler(srv.store, srv.pool)
-		srv.feedbackHandler = handlers.NewFeedbackHandler(srv.pool, srv.store)
 		srv.searchHandler = handlers.NewSearchHandler(srv.store, store.NewSearchRunner(srv.pool))
 		srv.releasesHandler = handlers.NewReleasesHandler(srv.store)
 		go srv.releasesHandler.Run(workerCtx)

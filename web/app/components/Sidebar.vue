@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { LayoutDashboard, FolderKanban, Eye, Repeat, Layers, Network, Bot, Timer, MessageCircle, Newspaper, BookOpen, Shield, Settings } from "lucide-vue-next";
+import { LayoutDashboard, FolderKanban, Eye, Repeat, Layers, Network, Bot, Timer, Newspaper, BookOpen, Shield, Settings } from "lucide-vue-next";
 
 const { user } = useAuth();
 const route = useRoute();
-const { feedbackPublic, fetchFeedbackPublicSettings } = useSettings();
 const { enabled: assistantEnabled, demo: assistantDemo, open: assistantOpen, fetchStatus: fetchAssistantStatus, setOpen: setAssistantOpen } = useAssistant();
 
 const profilePath = computed(() => (user.value ? `/profile/${user.value.id}` : "/"));
@@ -15,7 +14,6 @@ function isActive(path: string): boolean {
   return route.path === path || route.path.startsWith(`${path}/`);
 }
 
-const showFeedback = ref(false);
 const showReleases = ref(false);
 
 const SEEN_VERSION_KEY = "bureaucat:last-seen-version";
@@ -36,7 +34,6 @@ function openReleases() {
 }
 
 onMounted(() => {
-  fetchFeedbackPublicSettings();
   try {
     seenVersion.value = localStorage.getItem(SEEN_VERSION_KEY) ?? "";
   } catch {}
@@ -151,16 +148,6 @@ onMounted(() => {
         <Timer class="size-4.5" />
       </NuxtLink>
 
-      <button
-        v-if="feedbackPublic.send_to_main_enabled"
-        type="button"
-        title="Feedback"
-        aria-label="Send feedback"
-        class="flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        @click="showFeedback = true"
-      >
-        <MessageCircle class="size-4.5" />
-      </button>
 
       <button
         v-if="releasesEnabled"
@@ -207,7 +194,6 @@ onMounted(() => {
       </NuxtLink>
     </div>
 
-    <FeedbackDialog v-model:open="showFeedback" />
     <ReleasesDialog v-if="releasesEnabled" v-model:open="showReleases" />
   </aside>
 </template>

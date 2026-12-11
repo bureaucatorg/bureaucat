@@ -23,12 +23,10 @@ var patDeniedRoutes = map[string]bool{
 	"GET /api/v1/og-image":               true,
 	"GET /api/v1/settings/branding":      true,
 	"GET /api/v1/settings/branding/{}":   true,
-	"GET /api/v1/settings/feedback":      true,
 	"GET /api/v1/settings/signup":        true,
 	"GET /api/v1/settings/festive_theme": true,
 	"GET /api/v1/settings/demo":          true,
 	"GET /api/v1/settings/sso":           true,
-	"POST /api/v1/feedback":              true,
 
 	// Token management never accepts a PAT.
 	"GET /api/v1/me/tokens":       true,
