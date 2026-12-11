@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -30,6 +31,19 @@ const (
 var PATCategories = []PATCategory{
 	PATTasks, PATPages, PATCycles, PATModules, PATViews, PATProjectSettings,
 	PATProjects, PATWorkspaces, PATUploads, PATNotifications, PATProfile,
+}
+
+// PATProjectCategories are set per project on a selected-projects token; the rest stay token-wide.
+var PATProjectCategories = []PATCategory{
+	PATTasks, PATPages, PATCycles, PATModules, PATViews, PATProjectSettings,
+}
+
+// PATTokenCategories stay token-wide even on a selected-projects token.
+var PATTokenCategories = []PATCategory{PATProjects, PATWorkspaces, PATUploads, PATNotifications, PATProfile}
+
+// IsPATProjectCategory reports whether cat is set per project on a selected-projects token.
+func IsPATProjectCategory(cat PATCategory) bool {
+	return slices.Contains(PATProjectCategories, cat)
 }
 
 // PATLevel is the access a token has to a category; Write includes Read.
@@ -90,9 +104,54 @@ func ParsePATPermissions(raw map[string]string) (PATPermissions, error) {
 
 // Strings returns every category with its level, for JSON responses and storage.
 func (p PATPermissions) Strings() map[string]string {
-	out := make(map[string]string, len(PATCategories))
-	for _, cat := range PATCategories {
+	return p.stringsOf(PATCategories)
+}
+
+// ProjectStrings returns only the per-project categories with their levels.
+func (p PATPermissions) ProjectStrings() map[string]string {
+	return p.stringsOf(PATProjectCategories)
+}
+
+func (p PATPermissions) stringsOf(cats []PATCategory) map[string]string {
+	out := make(map[string]string, len(cats))
+	for _, cat := range cats {
 		out[string(cat)] = p[cat].String()
+	}
+	return out
+}
+
+// Any reports whether any of cats is above none.
+func (p PATPermissions) Any(cats []PATCategory) bool {
+	return slices.ContainsFunc(cats, func(cat PATCategory) bool { return p[cat] > PATNone })
+}
+
+// Only returns a copy holding just cats.
+func (p PATPermissions) Only(cats []PATCategory) PATPermissions {
+	out := PATPermissions{}
+	for _, cat := range cats {
+		if p[cat] > PATNone {
+			out[cat] = p[cat]
+		}
+	}
+	return out
+}
+
+// MarshalPATProjectPermissions encodes a project's permissions for personal_access_token_projects.permissions.
+func MarshalPATProjectPermissions(p PATPermissions) ([]byte, error) {
+	return json.Marshal(p.ProjectStrings())
+}
+
+// UnmarshalPATProjectPermissions decodes {"<project id>": {"tasks": "write", ...}}, keeping only per-project categories.
+func UnmarshalPATProjectPermissions(data []byte) map[uuid.UUID]PATPermissions {
+	var raw map[string]json.RawMessage
+	out := map[uuid.UUID]PATPermissions{}
+	if json.Unmarshal(data, &raw) != nil {
+		return out
+	}
+	for key, value := range raw {
+		if id, err := uuid.Parse(key); err == nil {
+			out[id] = UnmarshalPATPermissions(value).Only(PATProjectCategories)
+		}
 	}
 	return out
 }
@@ -118,20 +177,48 @@ func UnmarshalPATPermissions(data []byte) PATPermissions {
 }
 
 // PATGrant is what an authenticated Personal Access Token may reach, capped later by the user's role.
+// A selected-projects grant takes per-project categories from Projects and the rest from Permissions.
 type PATGrant struct {
 	Permissions PATPermissions
 	AllProjects bool
-	ProjectIDs  []uuid.UUID
+	Projects    map[uuid.UUID]PATPermissions
 }
 
-// Allows reports whether the grant has at least level on cat.
+// Allows reports whether the grant has at least level on cat in some project it reaches.
 func (g *PATGrant) Allows(cat PATCategory, level PATLevel) bool {
-	return g.Permissions[cat] >= level
+	if g.AllProjects || !IsPATProjectCategory(cat) {
+		return g.Permissions[cat] >= level
+	}
+	for _, perms := range g.Projects {
+		if perms[cat] >= level {
+			return true
+		}
+	}
+	return false
 }
 
 // AllowsProject reports whether the grant reaches the project.
 func (g *PATGrant) AllowsProject(id uuid.UUID) bool {
-	return g.AllProjects || slices.Contains(g.ProjectIDs, id)
+	if g.AllProjects {
+		return true
+	}
+	_, ok := g.Projects[id]
+	return ok
+}
+
+// AllowsInProject reports whether the grant has at least level on cat within the project.
+func (g *PATGrant) AllowsInProject(cat PATCategory, level PATLevel, id uuid.UUID) bool {
+	if g.AllProjects {
+		return g.Permissions[cat] >= level
+	}
+	perms, ok := g.Projects[id]
+	if !ok {
+		return false
+	}
+	if IsPATProjectCategory(cat) {
+		return perms[cat] >= level
+	}
+	return g.Permissions[cat] >= level
 }
 
 // AllowedProjectIDs returns nil when every project is allowed, else the (possibly empty) allowlist.
@@ -139,10 +226,26 @@ func (g *PATGrant) AllowedProjectIDs() []uuid.UUID {
 	if g.AllProjects {
 		return nil
 	}
-	if g.ProjectIDs == nil {
-		return []uuid.UUID{}
+	return g.projectsWhere(func(PATPermissions) bool { return true })
+}
+
+// AllowedProjectIDsFor is AllowedProjectIDs narrowed to projects where the grant can read cat.
+func (g *PATGrant) AllowedProjectIDsFor(cat PATCategory) []uuid.UUID {
+	if g.AllProjects {
+		return nil
 	}
-	return g.ProjectIDs
+	return g.projectsWhere(func(p PATPermissions) bool { return !IsPATProjectCategory(cat) || p[cat] >= PATRead })
+}
+
+func (g *PATGrant) projectsWhere(keep func(PATPermissions) bool) []uuid.UUID {
+	ids := []uuid.UUID{}
+	for id, perms := range g.Projects {
+		if keep(perms) {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	return ids
 }
 
 type patGrantKey struct{}
@@ -162,6 +265,14 @@ func PATGrantFromContext(ctx context.Context) (*PATGrant, bool) {
 func AllowedProjectIDs(ctx context.Context) []uuid.UUID {
 	if g, ok := PATGrantFromContext(ctx); ok {
 		return g.AllowedProjectIDs()
+	}
+	return nil
+}
+
+// AllowedProjectIDsFor returns the allowlist of projects whose cat the request may read: nil means no limit.
+func AllowedProjectIDsFor(ctx context.Context, cat PATCategory) []uuid.UUID {
+	if g, ok := PATGrantFromContext(ctx); ok {
+		return g.AllowedProjectIDsFor(cat)
 	}
 	return nil
 }

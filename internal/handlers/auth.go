@@ -430,7 +430,7 @@ func (h *AuthHandler) MyTasks(c *echo.Context) error {
 		Limit:             int32(perPage),
 		Offset:            int32(offset),
 		WorkspaceID:       workspaceParam,
-		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list tasks")
@@ -439,7 +439,7 @@ func (h *AuthHandler) MyTasks(c *echo.Context) error {
 	total, err := h.store.CountTasksByAssignee(ctx, store.CountTasksByAssigneeParams{
 		UserID:            userID,
 		WorkspaceID:       workspaceParam,
-		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count tasks")
@@ -756,7 +756,7 @@ func (h *AuthHandler) GetUserActivity(c *echo.Context) error {
 		ViewerID:          viewerID,
 		Limit:             int32(perPage),
 		Offset:            int32(offset),
-		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list user activity")
@@ -766,7 +766,7 @@ func (h *AuthHandler) GetUserActivity(c *echo.Context) error {
 		ActorID:           userID,
 		ViewerIsAdmin:     viewerIsAdmin,
 		ViewerID:          viewerID,
-		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count user activity")
@@ -834,7 +834,7 @@ func (h *AuthHandler) GetUserActivityGraph(c *echo.Context) error {
 		Since:             pgtype.Timestamptz{Time: since, Valid: true},
 		ViewerIsAdmin:     viewerIsAdmin,
 		ViewerID:          viewerID,
-		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list activity dates")

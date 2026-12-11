@@ -1291,7 +1291,7 @@ func graphViewer(c *echo.Context) (pgtype.UUID, error) {
 // taskGraphFilters lists filter choices; a null viewer means no membership scoping.
 func (h *AdminHandler) taskGraphFilters(c *echo.Context, viewer pgtype.UUID) error {
 	ctx := c.Request().Context()
-	allowed := auth.AllowedProjectIDs(ctx)
+	allowed := auth.AllowedProjectIDsFor(ctx, auth.PATTasks)
 
 	workspaces, err := h.store.ListGraphWorkspaceOptions(ctx, store.ListGraphWorkspaceOptionsParams{
 		ViewerID:          viewer,
@@ -1383,7 +1383,7 @@ func (h *AdminHandler) taskGraph(c *echo.Context, viewer pgtype.UUID) error {
 		StateTypes:        splitCSVParam(c.QueryParam("state_types")),
 		Usernames:         splitCSVParam(c.QueryParam("users")),
 		ViewerID:          viewer,
-		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
 	}
 	if ws := strings.TrimSpace(c.QueryParam("workspace")); ws != "" {
 		params.WorkspaceKey = pgtype.Text{String: ws, Valid: true}

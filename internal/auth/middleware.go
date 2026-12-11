@@ -102,7 +102,7 @@ func authenticateWithPAT(c *echo.Context, queries store.Querier, token string, n
 	grant := &PATGrant{
 		Permissions: UnmarshalPATPermissions(pat.Permissions),
 		AllProjects: pat.ProjectAccess != PATProjectAccessSelected,
-		ProjectIDs:  pat.ProjectIds,
+		Projects:    UnmarshalPATProjectPermissions(pat.ProjectPermissions),
 	}
 	ctx := WithPATGrant(WithVia(c.Request().Context(), ViaPAT), grant)
 	c.SetRequest(c.Request().WithContext(ctx))

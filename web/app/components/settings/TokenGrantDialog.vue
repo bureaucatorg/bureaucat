@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Check, ChevronsUpDown, Loader2, X, CalendarIcon } from "lucide-vue-next";
+import { Check, ChevronDown, ChevronsUpDown, Loader2, X, CalendarIcon } from "lucide-vue-next";
 import { getLocalTimeZone, today } from "@internationalized/date";
 import type { DateValue } from "reka-ui";
 import { useDebounceFn } from "@vueuse/core";
-import { PAT_CATEGORIES, emptyPATPermissions } from "~/composables/usePAT";
-import type { PAToken, PATLevel, PATPermissions, PATProject, PATProjectAccess } from "~/composables/usePAT";
+import { PAT_CATEGORIES, PAT_PROJECT_CATEGORIES, PAT_TOKEN_CATEGORIES, emptyPATPermissions } from "~/composables/usePAT";
+import type { PAToken, PATCategory, PATLevel, PATPermissions, PATProject, PATProjectAccess, PATProjectPermissions } from "~/composables/usePAT";
 
 const props = defineProps<{
   token: PAToken | null;
@@ -15,6 +15,7 @@ const emit = defineEmits<{ saved: [token: PAToken] }>();
 
 const { createToken, updateToken, listGrantableProjects } = usePAT();
 
+const toggleOn = "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground";
 const isEdit = computed(() => props.token !== null);
 const name = ref("");
 const expiry = ref<string>("");
@@ -23,6 +24,7 @@ const datePopoverOpen = ref(false);
 const permissions = ref<PATPermissions>(emptyPATPermissions());
 const projectAccess = ref<PATProjectAccess>("all");
 const selectedProjects = ref<PATProject[]>([]);
+const expandedProject = ref<string | null>(null);
 const saving = ref(false);
 const error = ref<string | null>(null);
 
@@ -38,10 +40,22 @@ const expiryPresets = computed(() =>
 const minDate = today(getLocalTimeZone()).add({ days: 1 });
 const maxDate = computed(() => (props.maxLifetimeDays === null ? undefined : today(getLocalTimeZone()).add({ days: props.maxLifetimeDays })));
 
-const grantedCount = computed(() => Object.values(permissions.value).filter((l) => l !== "none").length);
+const visibleCategories = computed(() => (projectAccess.value === "all" ? PAT_CATEGORIES : PAT_TOKEN_CATEGORIES));
+const grantedCount = computed(() => visibleCategories.value.filter((c) => permissions.value[c.key] !== "none").length);
+
+function emptyProjectPermissions(): PATProjectPermissions {
+  return Object.fromEntries(PAT_PROJECT_CATEGORIES.map((c) => [c.key, "none"])) as PATProjectPermissions;
+}
+function projectGranted(project: PATProject) {
+  return PAT_PROJECT_CATEGORIES.filter((c) => (project.permissions?.[c.key] ?? "none") !== "none");
+}
+
 const canSave = computed(() => {
-  if (grantedCount.value === 0) return false;
-  if (projectAccess.value === "selected" && selectedProjects.value.length === 0) return false;
+  if (projectAccess.value === "all" && grantedCount.value === 0) return false;
+  if (projectAccess.value === "selected") {
+    if (selectedProjects.value.length === 0) return false;
+    if (selectedProjects.value.some((p) => projectGranted(p).length === 0)) return false;
+  }
   if (isEdit.value) return true;
   if (!name.value.trim() || !expiry.value) return false;
   return expiry.value !== "custom" || !!customDate.value;
@@ -56,7 +70,8 @@ watch(open, (isOpen) => {
   customDate.value = undefined;
   permissions.value = t ? { ...emptyPATPermissions(), ...t.permissions } : emptyPATPermissions();
   projectAccess.value = t?.project_access ?? "all";
-  selectedProjects.value = t ? [...t.projects] : [];
+  selectedProjects.value = t ? t.projects.map((p) => ({ ...p, permissions: { ...emptyProjectPermissions(), ...p.permissions } })) : [];
+  expandedProject.value = null;
   loadProjects("");
 });
 
@@ -79,7 +94,20 @@ function isSelected(id: string) {
 function toggleProject(project: PATProject) {
   selectedProjects.value = isSelected(project.id)
     ? selectedProjects.value.filter((p) => p.id !== project.id)
-    : [...selectedProjects.value, project];
+    : [...selectedProjects.value, { ...project, permissions: emptyProjectPermissions() }];
+  if (isSelected(project.id)) expandedProject.value = project.id;
+}
+
+function setProjectLevel(project: PATProject, key: PATCategory, level: unknown) {
+  if (level === "none" || level === "read" || level === "write") project.permissions = { ...project.permissions, [key]: level as PATLevel };
+}
+
+function applyProjectPreset(project: PATProject, level: PATLevel) {
+  project.permissions = Object.fromEntries(PAT_PROJECT_CATEGORIES.map((c) => [c.key, level])) as PATProjectPermissions;
+}
+
+function toggleExpanded(id: string) {
+  expandedProject.value = expandedProject.value === id ? null : id;
 }
 
 function setLevel(key: keyof PATPermissions, level: unknown) {
@@ -87,7 +115,7 @@ function setLevel(key: keyof PATPermissions, level: unknown) {
 }
 
 function applyPreset(level: PATLevel) {
-  permissions.value = emptyPATPermissions(level);
+  for (const c of visibleCategories.value) permissions.value[c.key] = level;
 }
 
 function expiresAtValue(): string | null {
@@ -110,10 +138,16 @@ async function handleSave() {
   if (!canSave.value) return;
   saving.value = true;
   error.value = null;
+  const selected = projectAccess.value === "selected";
   const grant = {
-    permissions: permissions.value,
+    permissions: selected
+      ? ({ ...permissions.value, ...Object.fromEntries(PAT_PROJECT_CATEGORIES.map((c) => [c.key, "none"])) } as PATPermissions)
+      : permissions.value,
     project_access: projectAccess.value,
-    project_ids: projectAccess.value === "selected" ? selectedProjects.value.map((p) => p.id) : [],
+    project_ids: selected ? selectedProjects.value.map((p) => p.id) : [],
+    project_permissions: selected
+      ? Object.fromEntries(selectedProjects.value.map((p) => [p.id, p.permissions ?? emptyProjectPermissions()]))
+      : undefined,
   };
   const res = props.token
     ? await updateToken(props.token.id, grant)
@@ -195,7 +229,7 @@ async function handleSave() {
               <RadioGroupItem value="selected" class="mt-0.5" />
               <span>
                 <span class="block text-sm font-medium">Only selected projects</span>
-                <span class="block text-xs text-muted-foreground">Search, notifications and other lists are filtered to these too.</span>
+                <span class="block text-xs text-muted-foreground">Set Tasks, Pages, Cycles, Modules, Views and Project settings separately for each project.</span>
               </span>
             </label>
           </RadioGroup>
@@ -231,20 +265,73 @@ async function handleSave() {
                 </Command>
               </PopoverContent>
             </Popover>
-            <div v-if="selectedProjects.length" class="flex flex-wrap gap-1.5">
-              <Badge v-for="p in selectedProjects" :key="p.id" variant="secondary" class="gap-1 pr-1">
-                <span class="font-mono">{{ p.project_key }}</span>
-                <button type="button" class="rounded-sm hover:text-foreground" :aria-label="`Remove ${p.project_key}`" @click="toggleProject(p)">
-                  <X class="size-3" />
-                </button>
-              </Badge>
+            <div v-if="selectedProjects.length" class="divide-y rounded-md border">
+              <div v-for="p in selectedProjects" :key="p.id">
+                <div class="flex items-center gap-2 p-2 pl-3">
+                  <button
+                    type="button"
+                    class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    :aria-expanded="expandedProject === p.id"
+                    @click="toggleExpanded(p.id)"
+                  >
+                    <ChevronDown class="size-4 shrink-0 transition-transform" :class="expandedProject !== p.id && '-rotate-90'" />
+                    <span class="font-mono text-xs text-muted-foreground">{{ p.project_key }}</span>
+                    <span class="truncate text-sm">{{ p.name }}</span>
+                    <span
+                      class="ml-auto hidden shrink-0 truncate text-xs sm:block"
+                      :class="projectGranted(p).length ? 'text-muted-foreground' : 'text-destructive'"
+                    >
+                      {{
+                        projectGranted(p).length
+                          ? projectGranted(p).map((c) => `${c.label} ${p.permissions?.[c.key] === "write" ? "RW" : "R"}`).join(", ")
+                          : "No access yet"
+                      }}
+                    </span>
+                  </button>
+                  <Button type="button" variant="ghost" size="icon" class="size-8 shrink-0" :aria-label="`Remove ${p.project_key}`" @click="toggleProject(p)">
+                    <X class="size-4" />
+                  </Button>
+                </div>
+                <div v-if="expandedProject === p.id" class="space-y-2 border-t bg-muted/30 p-3">
+                  <div class="flex flex-wrap justify-end gap-1">
+                    <Button type="button" variant="ghost" size="sm" @click="applyProjectPreset(p, 'read')">All read</Button>
+                    <Button type="button" variant="ghost" size="sm" @click="applyProjectPreset(p, 'write')">All read &amp; write</Button>
+                    <Button type="button" variant="ghost" size="sm" @click="applyProjectPreset(p, 'none')">Clear</Button>
+                  </div>
+                  <div
+                    v-for="cat in PAT_PROJECT_CATEGORIES"
+                    :key="cat.key"
+                    class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <p class="text-sm">{{ cat.label }}</p>
+                    <ToggleGroup
+                      type="single"
+                      variant="outline"
+                      size="sm"
+                      class="shrink-0"
+                      :model-value="p.permissions?.[cat.key] ?? 'none'"
+                      @update:model-value="(v) => setProjectLevel(p, cat.key, v)"
+                    >
+                      <ToggleGroupItem :class="toggleOn" value="none" :aria-label="`${p.project_key} ${cat.label}: no access`">None</ToggleGroupItem>
+                      <ToggleGroupItem :class="toggleOn" value="read" :aria-label="`${p.project_key} ${cat.label}: read`">Read</ToggleGroupItem>
+                      <ToggleGroupItem :class="toggleOn" value="write" :aria-label="`${p.project_key} ${cat.label}: read and write`">Read &amp; write</ToggleGroupItem>
+                    </ToggleGroup>
+                  </div>
+                </div>
+              </div>
             </div>
+            <p v-if="selectedProjects.length" class="text-xs text-muted-foreground">
+              Every project needs at least one permission. Moving a task needs Tasks: Read &amp; write on both projects.
+            </p>
           </div>
         </div>
 
         <div class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <Label>Permissions</Label>
+            <div>
+              <Label>{{ projectAccess === "all" ? "Permissions" : "Token-wide permissions" }}</Label>
+              <p v-if="projectAccess === 'selected'" class="mt-1 text-xs text-muted-foreground">Apply regardless of project.</p>
+            </div>
             <div class="flex gap-1">
               <Button type="button" variant="ghost" size="sm" @click="applyPreset('read')">All read</Button>
               <Button type="button" variant="ghost" size="sm" @click="applyPreset('write')">All read &amp; write</Button>
@@ -253,7 +340,7 @@ async function handleSave() {
           </div>
           <div class="divide-y rounded-md border">
             <div
-              v-for="cat in PAT_CATEGORIES"
+              v-for="cat in visibleCategories"
               :key="cat.key"
               class="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"
             >
@@ -269,9 +356,9 @@ async function handleSave() {
                 :model-value="permissions[cat.key]"
                 @update:model-value="(v) => setLevel(cat.key, v)"
               >
-                <ToggleGroupItem value="none" :aria-label="`${cat.label}: no access`">None</ToggleGroupItem>
-                <ToggleGroupItem value="read" :aria-label="`${cat.label}: read`">Read</ToggleGroupItem>
-                <ToggleGroupItem value="write" :aria-label="`${cat.label}: read and write`">Read &amp; write</ToggleGroupItem>
+                <ToggleGroupItem :class="toggleOn" value="none" :aria-label="`${cat.label}: no access`">None</ToggleGroupItem>
+                <ToggleGroupItem :class="toggleOn" value="read" :aria-label="`${cat.label}: read`">Read</ToggleGroupItem>
+                <ToggleGroupItem :class="toggleOn" value="write" :aria-label="`${cat.label}: read and write`">Read &amp; write</ToggleGroupItem>
               </ToggleGroup>
             </div>
           </div>

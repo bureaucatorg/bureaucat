@@ -2,26 +2,31 @@ export type PATLevel = "none" | "read" | "write";
 export type PATProjectAccess = "all" | "selected";
 
 export const PAT_CATEGORIES = [
-  { key: "tasks", label: "Tasks", description: "Tasks, comments, attachments, subtasks, blockers, reactions, activity" },
-  { key: "pages", label: "Pages", description: "Project pages" },
-  { key: "cycles", label: "Cycles", description: "Cycles and their tasks" },
-  { key: "modules", label: "Modules", description: "Modules, their tasks and members" },
-  { key: "views", label: "Views", description: "Saved views" },
-  { key: "project_settings", label: "Project settings", description: "Members, states, labels, templates, workflow, project edits" },
-  { key: "projects", label: "Projects", description: "List, view and create projects" },
-  { key: "workspaces", label: "Workspaces", description: "Workspaces and their members" },
-  { key: "uploads", label: "Uploads", description: "Upload and download files" },
-  { key: "notifications", label: "Notifications", description: "Inbox and notification settings" },
-  { key: "profile", label: "Profile", description: "User profiles, releases, feedback. Every token can read who it belongs to." },
+  { key: "tasks", perProject: true, label: "Tasks", description: "Tasks, comments, attachments, subtasks, blockers, reactions, activity" },
+  { key: "pages", perProject: true, label: "Pages", description: "Project pages" },
+  { key: "cycles", perProject: true, label: "Cycles", description: "Cycles and their tasks" },
+  { key: "modules", perProject: true, label: "Modules", description: "Modules, their tasks and members" },
+  { key: "views", perProject: true, label: "Views", description: "Saved views" },
+  { key: "project_settings", perProject: true, label: "Project settings", description: "Members, states, labels, templates, workflow, project edits" },
+  { key: "projects", perProject: false, label: "Projects", description: "List, view and create projects" },
+  { key: "workspaces", perProject: false, label: "Workspaces", description: "Workspaces and their members" },
+  { key: "uploads", perProject: false, label: "Uploads", description: "Upload and download files" },
+  { key: "notifications", perProject: false, label: "Notifications", description: "Inbox and notification settings" },
+  { key: "profile", perProject: false, label: "Profile", description: "User profiles, releases, feedback. Every token can read who it belongs to." },
 ] as const;
 
 export type PATCategory = (typeof PAT_CATEGORIES)[number]["key"];
 export type PATPermissions = Record<PATCategory, PATLevel>;
 
+export const PAT_PROJECT_CATEGORIES = PAT_CATEGORIES.filter((c) => c.perProject);
+export const PAT_TOKEN_CATEGORIES = PAT_CATEGORIES.filter((c) => !c.perProject);
+export type PATProjectPermissions = Partial<Record<PATCategory, PATLevel>>;
+
 export interface PATProject {
   id: string;
   project_key: string;
   name: string;
+  permissions?: PATProjectPermissions;
 }
 
 export interface PAToken {
@@ -40,6 +45,7 @@ export interface PATGrant {
   permissions: PATPermissions;
   project_access: PATProjectAccess;
   project_ids: string[];
+  project_permissions?: Record<string, PATProjectPermissions>;
 }
 
 interface PATokenListResponse {

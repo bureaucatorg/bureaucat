@@ -815,7 +815,7 @@ func (h *CycleHandler) ListActiveCycles(c *echo.Context) error {
 	ctx := c.Request().Context()
 	rows, err := h.store.ListActiveCyclesForUser(ctx, store.ListActiveCyclesForUserParams{
 		UserID:            userID,
-		AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATCycles),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list active cycles")

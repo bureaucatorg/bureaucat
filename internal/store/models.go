@@ -466,8 +466,9 @@ type PersonalAccessToken struct {
 }
 
 type PersonalAccessTokenProject struct {
-	TokenID   uuid.UUID `json:"token_id"`
-	ProjectID uuid.UUID `json:"project_id"`
+	TokenID     uuid.UUID `json:"token_id"`
+	ProjectID   uuid.UUID `json:"project_id"`
+	Permissions []byte    `json:"permissions"`
 }
 
 type Project struct {

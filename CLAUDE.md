@@ -121,10 +121,10 @@ The `bureaucat api <tool>` CLI (`internal/cli/api.go`) is also generated from th
 ### Personal Access Tokens (fine-grained)
 ```
 GET|POST       /api/v1/me/tokens            # List (+ max_lifetime_days) / create; PATs rejected
-PATCH|DELETE   /api/v1/me/tokens/:tokenId   # Replace grant (permissions, project_access, project_ids) / delete
+PATCH|DELETE   /api/v1/me/tokens/:tokenId   # Replace grant (permissions, project_access, project_ids, project_permissions) / delete
 GET|PUT        /api/v1/admin/settings/pat   # max_lifetime_days (null = no limit); lowering shortens existing tokens
 ```
-A grant is none/read/write per category (`internal/auth/pat_grant.go`) plus all or selected projects. `internal/auth/pat_routes.go` maps every route to its category; `EnforcePATPermissions` refuses unmapped routes, and `pat_routes_drift_test.go` fails when a route is neither mapped nor in `patDeniedRoutes`. The grant rides in the request context: `ProjectMiddleware` 404s other projects, and cross-project queries take `allowed_project_ids` (nil = no limit). Expiry is required at creation (null only while no admin max) and can't be edited; effective access is still capped by the user's role.
+A grant is none/read/write per category (`internal/auth/pat_grant.go`) plus all or selected projects. With selected projects, Tasks/Pages/Cycles/Modules/Views/Project settings are set per project (`personal_access_token_projects.permissions`) and the other five stay token-wide; `ProjectMiddleware` checks `AllowsRouteInProject`, task moves need Tasks write on both ends, and cross-project lists filter by the matching category via `AllowedProjectIDsFor`. `internal/auth/pat_routes.go` maps every route to its category; `EnforcePATPermissions` refuses unmapped routes, and `pat_routes_drift_test.go` fails when a route is neither mapped nor in `patDeniedRoutes`. The grant rides in the request context: `ProjectMiddleware` 404s other projects, and cross-project queries take `allowed_project_ids` (nil = no limit). Expiry is required at creation (null only while no admin max) and can't be edited; effective access is still capped by the user's role.
 
 ### Workflow Routes (project-scoped)
 ```

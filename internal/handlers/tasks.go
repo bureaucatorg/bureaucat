@@ -2013,8 +2013,13 @@ func (h *TaskHandler) resolveMoveTarget(ctx context.Context, c *echo.Context, ta
 	if err != nil {
 		return store.Project{}, echo.NewHTTPError(http.StatusNotFound, "target project not found")
 	}
-	if grant, ok := auth.PATGrantFromContext(ctx); ok && !grant.AllowsProject(dest.ID) {
-		return store.Project{}, echo.NewHTTPError(http.StatusNotFound, "target project not found")
+	if grant, ok := auth.PATGrantFromContext(ctx); ok {
+		if !grant.AllowsProject(dest.ID) {
+			return store.Project{}, echo.NewHTTPError(http.StatusNotFound, "target project not found")
+		}
+		if !grant.AllowsInProject(auth.PATTasks, auth.PATWrite, dest.ID) {
+			return store.Project{}, echo.NewHTTPError(http.StatusForbidden, "token has read-only access to the target project")
+		}
 	}
 	if c.Request().Header.Get(auth.HeaderProjectID) == dest.ID.String() {
 		return store.Project{}, echo.NewHTTPError(http.StatusBadRequest, "task is already in this project")

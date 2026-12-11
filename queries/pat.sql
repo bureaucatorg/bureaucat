@@ -10,7 +10,7 @@ WHERE id = $1 AND user_id = $2;
 -- name: GetPersonalAccessTokenByHash :one
 SELECT pat.id, pat.user_id, pat.expires_at, pat.last_used_at, pat.created_at,
        pat.permissions, pat.project_access,
-       COALESCE((SELECT array_agg(tp.project_id) FROM personal_access_token_projects tp WHERE tp.token_id = pat.id), '{}')::uuid[] AS project_ids,
+       COALESCE((SELECT jsonb_object_agg(tp.project_id, tp.permissions) FROM personal_access_token_projects tp WHERE tp.token_id = pat.id), '{}')::jsonb AS project_permissions,
        u.username, u.user_type
 FROM personal_access_tokens pat
 JOIN users u ON pat.user_id = u.id
@@ -25,7 +25,7 @@ WHERE user_id = $1
 ORDER BY created_at DESC;
 
 -- name: ListPersonalAccessTokenProjectsByUser :many
-SELECT tp.token_id, p.id AS project_id, p.project_key, p.name
+SELECT tp.token_id, p.id AS project_id, p.project_key, p.name, tp.permissions
 FROM personal_access_token_projects tp
 JOIN personal_access_tokens pat ON pat.id = tp.token_id
 JOIN projects p ON p.id = tp.project_id
@@ -47,10 +47,9 @@ RETURNING id, user_id, name, expires_at, last_used_at, created_at, permissions, 
 DELETE FROM personal_access_token_projects
 WHERE token_id = $1;
 
--- name: AddPersonalAccessTokenProjects :exec
-INSERT INTO personal_access_token_projects (token_id, project_id)
-SELECT sqlc.arg('token_id')::uuid, unnest(sqlc.arg('project_ids')::uuid[])
-ON CONFLICT DO NOTHING;
+-- name: AddPersonalAccessTokenProject :exec
+INSERT INTO personal_access_token_projects (token_id, project_id, permissions)
+VALUES ($1, $2, $3);
 
 -- name: CountGrantableProjects :one
 -- Projects a token may be limited to: live ones the user belongs to (any live one for admins).

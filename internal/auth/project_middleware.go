@@ -64,8 +64,13 @@ func ProjectMiddleware(queryer store.Querier) echo.MiddlewareFunc {
 			if err != nil {
 				return echo.NewHTTPError(http.StatusNotFound, "project not found")
 			}
-			if grant, ok := PATGrantFromContext(ctx); ok && !grant.AllowsProject(project.ID) {
-				return echo.NewHTTPError(http.StatusNotFound, "project not found")
+			if grant, ok := PATGrantFromContext(ctx); ok {
+				if !grant.AllowsProject(project.ID) {
+					return echo.NewHTTPError(http.StatusNotFound, "project not found")
+				}
+				if !grant.AllowsRouteInProject(c.Request().Method, c.Path(), project.ID) {
+					return echo.NewHTTPError(http.StatusForbidden, "token lacks permission for this project")
+				}
 			}
 
 			// Admin users can access all projects with admin role

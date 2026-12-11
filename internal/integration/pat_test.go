@@ -13,9 +13,10 @@ import (
 )
 
 type patGrant struct {
-	Permissions   map[string]string `json:"permissions"`
-	ProjectAccess string            `json:"project_access"`
-	ProjectIDs    []uuid.UUID       `json:"project_ids"`
+	Permissions        map[string]string               `json:"permissions"`
+	ProjectAccess      string                          `json:"project_access"`
+	ProjectIDs         []uuid.UUID                     `json:"project_ids"`
+	ProjectPermissions map[uuid.UUID]map[string]string `json:"project_permissions,omitempty"`
 }
 
 type patToken struct {
@@ -25,7 +26,8 @@ type patToken struct {
 	ProjectAccess string            `json:"project_access"`
 	ExpiresAt     *time.Time        `json:"expires_at"`
 	Projects      []struct {
-		ID uuid.UUID `json:"id"`
+		ID          uuid.UUID         `json:"id"`
+		Permissions map[string]string `json:"permissions"`
 	} `json:"projects"`
 }
 
@@ -40,13 +42,17 @@ func selected(perms map[string]string, ids ...uuid.UUID) patGrant {
 }
 
 func tokenBody(g patGrant, expiresAt any) map[string]any {
-	return map[string]any{
+	body := map[string]any{
 		"name":           "pat " + uuid.NewString()[:8],
 		"expires_at":     expiresAt,
 		"permissions":    g.Permissions,
 		"project_access": g.ProjectAccess,
 		"project_ids":    g.ProjectIDs,
 	}
+	if g.ProjectPermissions != nil {
+		body["project_permissions"] = g.ProjectPermissions
+	}
+	return body
 }
 
 // pat creates a token for c and returns a client that authenticates with it.
@@ -159,6 +165,61 @@ func TestPATSelectedProjects(t *testing.T) {
 	alice.expect(t, http.MethodGet, "/uploads/"+foreign.String(), nil, http.StatusOK)
 }
 
+func TestPATPerProjectPermissions(t *testing.T) {
+	t.Parallel()
+	devops, kite := newProject(t), newProject(t)
+	alice := newUser(t)
+	devops.addMember(t, alice, "member")
+	kite.addMember(t, alice, "member")
+	word := "kestrel" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	inDevops := alice.createTask(t, devops, map[string]any{"title": word + " devops"})
+	inKite := alice.createTask(t, kite, map[string]any{"title": word + " kite"})
+
+	g := patGrant{
+		Permissions:   map[string]string{"projects": "read"},
+		ProjectAccess: "selected",
+		ProjectPermissions: map[uuid.UUID]map[string]string{
+			devops.ID: {"tasks": "write", "pages": "write"},
+			kite.ID:   {"cycles": "read"},
+		},
+	}
+	limited, tok := alice.pat(t, g)
+	got := map[uuid.UUID]map[string]string{}
+	for _, p := range tok.Projects {
+		got[p.ID] = p.Permissions
+	}
+	if got[devops.ID]["tasks"] != "write" || got[devops.ID]["cycles"] != "none" || got[kite.ID]["cycles"] != "read" || got[kite.ID]["tasks"] != "none" {
+		t.Errorf("token project permissions = %v", got)
+	}
+	if tok.Permissions["tasks"] != "none" || tok.Permissions["projects"] != "read" {
+		t.Errorf("token-wide permissions = %v", tok.Permissions)
+	}
+
+	limited.expect(t, http.MethodPost, devops.path("/tasks"), map[string]any{"title": "yes"}, http.StatusCreated)
+	limited.expect(t, http.MethodGet, devops.path("/cycles"), nil, http.StatusForbidden)
+	limited.expect(t, http.MethodGet, kite.path("/cycles"), nil, http.StatusOK)
+	limited.expect(t, http.MethodGet, kite.path(""), nil, http.StatusOK)
+	limited.expect(t, http.MethodGet, kite.path("/tasks/%d", inKite.TaskNumber), nil, http.StatusForbidden)
+	limited.expect(t, http.MethodPost, kite.path("/tasks"), map[string]any{"title": "nope"}, http.StatusForbidden)
+	limited.expect(t, http.MethodPost, devops.path("/tasks/%d/move", inDevops.TaskNumber), map[string]string{"target_project_key": kite.Key}, http.StatusForbidden)
+
+	if hits := numbers(limited.search(t, word, "tasks").Tasks); len(hits) != 1 || hits[0] != inDevops.TaskNumber {
+		t.Errorf("search = %v, want only the devops task", hits)
+	}
+
+	var updated patToken
+	alice.must(t, http.MethodPatch, "/me/tokens/"+tok.ID.String(), map[string]any{
+		"permissions":    g.Permissions,
+		"project_access": "selected",
+		"project_permissions": map[uuid.UUID]map[string]string{
+			devops.ID: {"tasks": "write"},
+			kite.ID:   {"tasks": "write"},
+		},
+	}, http.StatusOK, &updated)
+	limited.expect(t, http.MethodGet, kite.path("/cycles"), nil, http.StatusForbidden)
+	limited.expect(t, http.MethodPost, devops.path("/tasks/%d/move", inDevops.TaskNumber), map[string]string{"target_project_key": kite.Key}, http.StatusOK)
+}
+
 func TestPATGrantValidation(t *testing.T) {
 	t.Parallel()
 	p, other := newProject(t), newProject(t)
@@ -172,6 +233,15 @@ func TestPATGrantValidation(t *testing.T) {
 	alice.expect(t, http.MethodPost, "/me/tokens", tokenBody(allProjects(map[string]string{"admin": "write"}), inDays(7)), http.StatusBadRequest)
 	alice.expect(t, http.MethodPost, "/me/tokens", tokenBody(allProjects(map[string]string{"tasks": "admin"}), inDays(7)), http.StatusBadRequest)
 	alice.expect(t, http.MethodPost, "/me/tokens", tokenBody(patGrant{Permissions: tasks, ProjectAccess: "all", ProjectIDs: []uuid.UUID{p.ID}}, inDays(7)), http.StatusBadRequest)
+
+	perProject := func(perms map[string]string, id uuid.UUID) patGrant {
+		return patGrant{Permissions: map[string]string{}, ProjectAccess: "selected", ProjectPermissions: map[uuid.UUID]map[string]string{id: perms}}
+	}
+	alice.expect(t, http.MethodPost, "/me/tokens", tokenBody(perProject(map[string]string{"tasks": "none"}, p.ID), inDays(7)), http.StatusBadRequest)
+	alice.expect(t, http.MethodPost, "/me/tokens", tokenBody(perProject(map[string]string{"profile": "read"}, p.ID), inDays(7)), http.StatusBadRequest)
+	alice.expect(t, http.MethodPost, "/me/tokens", tokenBody(perProject(map[string]string{"tasks": "read", "pages": "none", "views": "none"}, p.ID), inDays(7)), http.StatusCreated)
+	alice.expect(t, http.MethodPost, "/me/tokens", tokenBody(perProject(tasks, other.ID), inDays(7)), http.StatusBadRequest)
+	alice.expect(t, http.MethodPost, "/me/tokens", tokenBody(patGrant{Permissions: tasks, ProjectAccess: "all", ProjectPermissions: map[uuid.UUID]map[string]string{p.ID: tasks}}, inDays(7)), http.StatusBadRequest)
 
 	missingExpiry := tokenBody(allProjects(tasks), nil)
 	delete(missingExpiry, "expires_at")

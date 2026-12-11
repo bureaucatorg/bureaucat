@@ -56,12 +56,63 @@ func TestPATGrantProjects(t *testing.T) {
 	if all.AllowedProjectIDs() != nil || !all.AllowsProject(a) {
 		t.Error("an all-projects grant must not limit projects")
 	}
-	some := &PATGrant{ProjectIDs: []uuid.UUID{a}}
+	some := &PATGrant{Projects: map[uuid.UUID]PATPermissions{a: {PATTasks: PATRead}}}
 	if !some.AllowsProject(a) || some.AllowsProject(b) {
 		t.Error("a selected grant must allow only its projects")
 	}
 	none := &PATGrant{}
 	if ids := none.AllowedProjectIDs(); ids == nil || len(ids) != 0 {
 		t.Errorf("an empty selected grant must filter to nothing, got %v", ids)
+	}
+}
+
+func TestPATGrantPerProjectPermissions(t *testing.T) {
+	devops, kite, other := uuid.New(), uuid.New(), uuid.New()
+	g := &PATGrant{
+		Permissions: PATPermissions{PATProjects: PATRead},
+		Projects: map[uuid.UUID]PATPermissions{
+			devops: {PATTasks: PATWrite, PATPages: PATWrite},
+			kite:   {PATCycles: PATRead},
+		},
+	}
+	if !g.Allows(PATTasks, PATWrite) || !g.Allows(PATCycles, PATRead) || g.Allows(PATCycles, PATWrite) || g.Allows(PATModules, PATRead) {
+		t.Error("Allows must report the best level across projects")
+	}
+	cases := []struct {
+		method, path string
+		project      uuid.UUID
+		want         bool
+	}{
+		{"POST", "/api/v1/projects/:projectKey/tasks", devops, true},
+		{"POST", "/api/v1/projects/:projectKey/pages", devops, true},
+		{"GET", "/api/v1/projects/:projectKey/cycles", devops, false},
+		{"GET", "/api/v1/projects/:projectKey/cycles", kite, true},
+		{"POST", "/api/v1/projects/:projectKey/cycles", kite, false},
+		{"GET", "/api/v1/projects/:projectKey/tasks", kite, false},
+		{"GET", "/api/v1/projects/:projectKey", kite, true},
+		{"GET", "/api/v1/projects/:projectKey/stats", kite, true},
+		{"GET", "/api/v1/projects/:projectKey/tasks", other, false},
+	}
+	for _, tc := range cases {
+		if got := g.AllowsRouteInProject(tc.method, tc.path, tc.project); got != tc.want {
+			t.Errorf("%s %s: got %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+	if ids := g.AllowedProjectIDsFor(PATTasks); len(ids) != 1 || ids[0] != devops {
+		t.Errorf("tasks allowlist = %v, want only devops", ids)
+	}
+	if ids := g.AllowedProjectIDsFor(PATCycles); len(ids) != 1 || ids[0] != kite {
+		t.Errorf("cycles allowlist = %v, want only kite", ids)
+	}
+	if ids := g.AllowedProjectIDsFor(PATNotifications); len(ids) != 2 {
+		t.Errorf("token-wide categories must allow every selected project, got %v", ids)
+	}
+}
+
+func TestUnmarshalPATProjectPermissions(t *testing.T) {
+	id := uuid.New()
+	got := UnmarshalPATProjectPermissions([]byte(`{"` + id.String() + `": {"tasks": "write", "profile": "write", "pages": "bogus"}, "not-a-uuid": {"tasks": "read"}}`))
+	if len(got) != 1 || got[id][PATTasks] != PATWrite || got[id][PATProfile] != PATNone || got[id][PATPages] != PATNone {
+		t.Errorf("got %v", got)
 	}
 }

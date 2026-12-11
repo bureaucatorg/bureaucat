@@ -133,7 +133,7 @@ func (h *SearchHandler) AdvancedSearch(c *echo.Context) error {
 		Query:      query,
 		Limit:      int32(perPage),
 		Offset:     int32((page - 1) * perPage),
-		ProjectIDs: auth.AllowedProjectIDs(c.Request().Context()),
+		ProjectIDs: auth.AllowedProjectIDsFor(c.Request().Context(), searchCategory[kind]),
 	}
 	ctx := c.Request().Context()
 	if kind == "tasks" {
@@ -176,14 +176,16 @@ func (h *SearchHandler) Search(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 	isAdmin := c.Request().Header.Get(auth.HeaderUserType) == "admin"
-	params := store.SearchParams{CallerID: userID, IsAdmin: isAdmin, Query: parsed, Limit: searchResultLimit, ProjectIDs: auth.AllowedProjectIDs(ctx)}
+	params := store.SearchParams{CallerID: userID, IsAdmin: isAdmin, Query: parsed, Limit: searchResultLimit}
 
 	if patAllows(c, auth.PATTasks) {
+		params.ProjectIDs = auth.AllowedProjectIDsFor(ctx, auth.PATTasks)
 		if resp.Tasks, _, err = h.runner.SearchTasks(ctx, params); err != nil {
 			return searchError(err)
 		}
 	}
 	if patAllows(c, auth.PATPages) {
+		params.ProjectIDs = auth.AllowedProjectIDsFor(ctx, auth.PATPages)
 		if resp.Pages, _, err = h.runner.SearchPages(ctx, params); err != nil {
 			return searchError(err)
 		}
@@ -199,7 +201,7 @@ func (h *SearchHandler) Search(c *echo.Context) error {
 		rows, err := h.store.SearchAllCycles(ctx, store.SearchAllCyclesParams{
 			Query:             q,
 			LimitCount:        searchResultLimit,
-			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+			AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATCycles),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to search cycles")
@@ -221,7 +223,7 @@ func (h *SearchHandler) Search(c *echo.Context) error {
 			UserID:            userID,
 			Query:             q,
 			LimitCount:        searchResultLimit,
-			AllowedProjectIds: auth.AllowedProjectIDs(ctx),
+			AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATCycles),
 		})
 		if err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to search cycles")

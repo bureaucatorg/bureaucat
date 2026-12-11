@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Key, Bell, Trash2, Loader2, Plus, Copy, Check, Eye, EyeOff, CalendarIcon, Clock, Plug, FileCode, Pencil } from "lucide-vue-next";
-import { PAT_CATEGORIES } from "~/composables/usePAT";
+import { PAT_CATEGORIES, PAT_PROJECT_CATEGORIES } from "~/composables/usePAT";
 import type { PAToken } from "~/composables/usePAT";
 
 definePageMeta({
@@ -71,7 +71,13 @@ function permissionSummary(token: PAToken) {
 
 function projectSummary(token: PAToken) {
   if (token.project_access === "all") return "All projects";
-  return token.projects.map((p) => p.project_key).join(", ") || "No projects";
+  if (!token.projects.length) return "No projects";
+  return token.projects
+    .map((p) => {
+      const granted = PAT_PROJECT_CATEGORIES.filter((c) => p.permissions?.[c.key] && p.permissions[c.key] !== "none");
+      return `${p.project_key}: ${granted.map((c) => `${c.label} ${p.permissions?.[c.key] === "write" ? "RW" : "R"}`).join(", ")}`;
+    })
+    .join(" · ");
 }
 
 function confirmDelete(token: PAToken) {

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -42,10 +43,13 @@ type PATSettings struct {
 	MaxLifetimeDays *int `json:"max_lifetime_days"`
 }
 
+// tokenGrantRequest: with selected projects, per-project categories come from project_permissions,
+// and a project listed only in project_ids takes them from permissions.
 type tokenGrantRequest struct {
-	Permissions   map[string]string `json:"permissions"`
-	ProjectAccess string            `json:"project_access"`
-	ProjectIDs    []uuid.UUID       `json:"project_ids"`
+	Permissions        map[string]string               `json:"permissions"`
+	ProjectAccess      string                          `json:"project_access"`
+	ProjectIDs         []uuid.UUID                     `json:"project_ids"`
+	ProjectPermissions map[uuid.UUID]map[string]string `json:"project_permissions"`
 }
 
 type createTokenRequest struct {
@@ -55,9 +59,10 @@ type createTokenRequest struct {
 }
 
 type tokenProject struct {
-	ID         uuid.UUID `json:"id"`
-	ProjectKey string    `json:"project_key"`
-	Name       string    `json:"name"`
+	ID          uuid.UUID         `json:"id"`
+	ProjectKey  string            `json:"project_key"`
+	Name        string            `json:"name"`
+	Permissions map[string]string `json:"permissions"`
 }
 
 type tokenResponse struct {
@@ -76,6 +81,7 @@ type validGrant struct {
 	permissions   []byte
 	projectAccess string
 	projectIDs    []uuid.UUID
+	projects      map[uuid.UUID][]byte
 }
 
 func timePtr(t pgtype.Timestamptz) *time.Time {
@@ -102,43 +108,77 @@ func (h *PATHandler) validateGrant(c *echo.Context, userID uuid.UUID, req tokenG
 	if err != nil {
 		return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
-	if !slices.ContainsFunc(auth.PATCategories, func(cat auth.PATCategory) bool { return perms[cat] > auth.PATNone }) {
-		return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, "grant at least one permission")
-	}
-	encoded, err := auth.MarshalPATPermissions(perms)
-	if err != nil {
-		return validGrant{}, echo.NewHTTPError(http.StatusInternalServerError, "failed to encode permissions")
-	}
 
-	ids := slices.Compact(slices.SortedFunc(slices.Values(req.ProjectIDs), func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) }))
+	grant := validGrant{projectAccess: req.ProjectAccess}
 	switch req.ProjectAccess {
 	case auth.PATProjectAccessAll:
-		if len(ids) > 0 {
-			return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, "project_ids must be empty when project_access is all")
+		if len(req.ProjectIDs) > 0 || len(req.ProjectPermissions) > 0 {
+			return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, "project_ids and project_permissions must be empty when project_access is all")
+		}
+		if !perms.Any(auth.PATCategories) {
+			return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, "grant at least one permission")
 		}
 	case auth.PATProjectAccessSelected:
+		ids := slices.Clone(req.ProjectIDs)
+		for id := range req.ProjectPermissions {
+			ids = append(ids, id)
+		}
+		slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+		ids = slices.Compact(ids)
 		if len(ids) == 0 {
 			return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, "select at least one project")
 		}
-		added := slices.DeleteFunc(slices.Clone(ids), func(id uuid.UUID) bool { return slices.Contains(kept, id) })
-		if len(added) == 0 {
-			break
+		grant.projectIDs = ids
+		grant.projects = make(map[uuid.UUID][]byte, len(ids))
+		for _, id := range ids {
+			projectPerms := perms.Only(auth.PATProjectCategories)
+			if raw, ok := req.ProjectPermissions[id]; ok {
+				if projectPerms, err = auth.ParsePATPermissions(raw); err != nil {
+					return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, err.Error())
+				}
+				if slices.ContainsFunc(slices.Collect(maps.Keys(projectPerms)), func(cat auth.PATCategory) bool { return !auth.IsPATProjectCategory(cat) }) {
+					return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, "project_permissions may only set tasks, pages, cycles, modules, views and project_settings")
+				}
+			}
+			if !projectPerms.Any(auth.PATProjectCategories) {
+				return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, "grant each selected project at least one permission")
+			}
+			if grant.projects[id], err = auth.MarshalPATProjectPermissions(projectPerms); err != nil {
+				return validGrant{}, echo.NewHTTPError(http.StatusInternalServerError, "failed to encode permissions")
+			}
 		}
-		n, err := h.store.CountGrantableProjects(c.Request().Context(), store.CountGrantableProjectsParams{
-			ProjectIds: added,
-			IsAdmin:    c.Request().Header.Get(auth.HeaderUserType) == "admin",
-			UserID:     userID,
-		})
-		if err != nil {
-			return validGrant{}, echo.NewHTTPError(http.StatusInternalServerError, "failed to check projects")
-		}
-		if int(n) != len(added) {
-			return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, "project_ids must be projects you belong to")
+		perms = perms.Only(auth.PATTokenCategories)
+		if err := h.checkGrantable(c, userID, ids, kept); err != nil {
+			return validGrant{}, err
 		}
 	default:
 		return validGrant{}, echo.NewHTTPError(http.StatusBadRequest, "project_access must be 'all' or 'selected'")
 	}
-	return validGrant{permissions: encoded, projectAccess: req.ProjectAccess, projectIDs: ids}, nil
+
+	if grant.permissions, err = auth.MarshalPATPermissions(perms); err != nil {
+		return validGrant{}, echo.NewHTTPError(http.StatusInternalServerError, "failed to encode permissions")
+	}
+	return grant, nil
+}
+
+// checkGrantable refuses projects the user can't reach, except ones already on the token.
+func (h *PATHandler) checkGrantable(c *echo.Context, userID uuid.UUID, ids, kept []uuid.UUID) error {
+	added := slices.DeleteFunc(slices.Clone(ids), func(id uuid.UUID) bool { return slices.Contains(kept, id) })
+	if len(added) == 0 {
+		return nil
+	}
+	n, err := h.store.CountGrantableProjects(c.Request().Context(), store.CountGrantableProjectsParams{
+		ProjectIds: added,
+		IsAdmin:    c.Request().Header.Get(auth.HeaderUserType) == "admin",
+		UserID:     userID,
+	})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to check projects")
+	}
+	if int(n) != len(added) {
+		return echo.NewHTTPError(http.StatusBadRequest, "project_ids must be projects you belong to")
+	}
+	return nil
 }
 
 func (h *PATHandler) parseExpiry(ctx context.Context, raw json.RawMessage) (pgtype.Timestamptz, error) {
@@ -170,15 +210,17 @@ func (h *PATHandler) parseExpiry(ctx context.Context, raw json.RawMessage) (pgty
 	return pgtype.Timestamptz{Time: t, Valid: true}, nil
 }
 
-// setProjects replaces the token's project list inside a transaction.
-func setProjects(ctx context.Context, q store.Querier, tokenID uuid.UUID, ids []uuid.UUID) error {
+// setProjects replaces the token's projects and their permissions inside a transaction.
+func setProjects(ctx context.Context, q store.Querier, tokenID uuid.UUID, g validGrant) error {
 	if err := q.DeletePersonalAccessTokenProjects(ctx, tokenID); err != nil {
 		return err
 	}
-	if len(ids) == 0 {
-		return nil
+	for _, id := range g.projectIDs {
+		if err := q.AddPersonalAccessTokenProject(ctx, store.AddPersonalAccessTokenProjectParams{TokenID: tokenID, ProjectID: id, Permissions: g.projects[id]}); err != nil {
+			return err
+		}
 	}
-	return q.AddPersonalAccessTokenProjects(ctx, store.AddPersonalAccessTokenProjectsParams{TokenID: tokenID, ProjectIds: ids})
+	return nil
 }
 
 func (h *PATHandler) projectsByToken(ctx context.Context, userID uuid.UUID) (map[uuid.UUID][]tokenProject, error) {
@@ -188,7 +230,12 @@ func (h *PATHandler) projectsByToken(ctx context.Context, userID uuid.UUID) (map
 	}
 	out := map[uuid.UUID][]tokenProject{}
 	for _, r := range rows {
-		out[r.TokenID] = append(out[r.TokenID], tokenProject{ID: r.ProjectID, ProjectKey: r.ProjectKey, Name: r.Name})
+		out[r.TokenID] = append(out[r.TokenID], tokenProject{
+			ID:          r.ProjectID,
+			ProjectKey:  r.ProjectKey,
+			Name:        r.Name,
+			Permissions: auth.UnmarshalPATPermissions(r.Permissions).ProjectStrings(),
+		})
 	}
 	return out, nil
 }
@@ -258,7 +305,7 @@ func (h *PATHandler) CreateToken(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create token")
 	}
-	if err := setProjects(ctx, q, pat.ID, grant.projectIDs); err != nil {
+	if err := setProjects(ctx, q, pat.ID, grant); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create token")
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -345,7 +392,7 @@ func (h *PATHandler) UpdateToken(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "token not found")
 	}
-	if err := setProjects(ctx, q, row.ID, grant.projectIDs); err != nil {
+	if err := setProjects(ctx, q, row.ID, grant); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update token")
 	}
 	if err := tx.Commit(ctx); err != nil {

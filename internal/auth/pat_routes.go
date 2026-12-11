@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
@@ -17,6 +18,12 @@ type PATNeed struct {
 
 func canRead(cat PATCategory) []PATNeed { return []PATNeed{{cat, PATRead}} }
 func canWrite(cat PATCategory) []PATNeed { return []PATNeed{{cat, PATWrite}} }
+
+// anyProjectRead admits a token that can read anything in the project, so it can look the project up.
+var anyProjectRead = []PATNeed{
+	{PATProjects, PATRead}, {PATTasks, PATRead}, {PATPages, PATRead}, {PATCycles, PATRead},
+	{PATModules, PATRead}, {PATViews, PATRead}, {PATProjectSettings, PATRead},
+}
 
 // patRoutes maps "METHOD /path" (params as {}) to the needs, any one of which admits a PAT; no needs admits every PAT.
 // Routes missing here are refused to PATs; TestPATRouteMapCoversRoutes keeps it complete.
@@ -56,7 +63,7 @@ var patRoutes = map[string][]PATNeed{
 
 	"GET /api/v1/projects":          canRead(PATProjects),
 	"POST /api/v1/projects":         canWrite(PATProjects),
-	"GET /api/v1/projects/{}":       canRead(PATProjects),
+	"GET /api/v1/projects/{}":       anyProjectRead,
 	"GET /api/v1/projects/{}/stats": canRead(PATProjects),
 
 	"PATCH /api/v1/projects/{}":                     canWrite(PATProjectSettings),
@@ -201,6 +208,23 @@ func (g *PATGrant) AllowsRoute(method, path string) bool {
 	}
 	for _, n := range needs {
 		if g.Allows(n.Category, n.Level) {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsRouteInProject is AllowsRoute judged on the grant's permissions within the project.
+func (g *PATGrant) AllowsRouteInProject(method, path string, projectID uuid.UUID) bool {
+	needs, ok := PATRouteNeeds(method, path)
+	if !ok || !g.AllowsProject(projectID) {
+		return false
+	}
+	if len(needs) == 0 {
+		return true
+	}
+	for _, n := range needs {
+		if g.AllowsInProject(n.Category, n.Level, projectID) {
 			return true
 		}
 	}

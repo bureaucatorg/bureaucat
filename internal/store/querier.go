@@ -22,7 +22,7 @@ type Querier interface {
 	AddModuleMembersBulk(ctx context.Context, arg AddModuleMembersBulkParams) error
 	// ==================== MODULE TASKS ====================
 	AddModuleTasksBulk(ctx context.Context, arg AddModuleTasksBulkParams) error
-	AddPersonalAccessTokenProjects(ctx context.Context, arg AddPersonalAccessTokenProjectsParams) error
+	AddPersonalAccessTokenProject(ctx context.Context, arg AddPersonalAccessTokenProjectParams) error
 	// ==================== PROJECT MEMBERS ====================
 	AddProjectMember(ctx context.Context, arg AddProjectMemberParams) (ProjectMember, error)
 	// Adds every member of the project as a member of the workspace, skipping any

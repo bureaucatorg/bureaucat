@@ -12,19 +12,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const addPersonalAccessTokenProjects = `-- name: AddPersonalAccessTokenProjects :exec
-INSERT INTO personal_access_token_projects (token_id, project_id)
-SELECT $1::uuid, unnest($2::uuid[])
-ON CONFLICT DO NOTHING
+const addPersonalAccessTokenProject = `-- name: AddPersonalAccessTokenProject :exec
+INSERT INTO personal_access_token_projects (token_id, project_id, permissions)
+VALUES ($1, $2, $3)
 `
 
-type AddPersonalAccessTokenProjectsParams struct {
-	TokenID    uuid.UUID   `json:"token_id"`
-	ProjectIds []uuid.UUID `json:"project_ids"`
+type AddPersonalAccessTokenProjectParams struct {
+	TokenID     uuid.UUID `json:"token_id"`
+	ProjectID   uuid.UUID `json:"project_id"`
+	Permissions []byte    `json:"permissions"`
 }
 
-func (q *Queries) AddPersonalAccessTokenProjects(ctx context.Context, arg AddPersonalAccessTokenProjectsParams) error {
-	_, err := q.db.Exec(ctx, addPersonalAccessTokenProjects, arg.TokenID, arg.ProjectIds)
+func (q *Queries) AddPersonalAccessTokenProject(ctx context.Context, arg AddPersonalAccessTokenProjectParams) error {
+	_, err := q.db.Exec(ctx, addPersonalAccessTokenProject, arg.TokenID, arg.ProjectID, arg.Permissions)
 	return err
 }
 
@@ -132,7 +132,7 @@ func (q *Queries) DeletePersonalAccessTokenProjects(ctx context.Context, tokenID
 const getPersonalAccessTokenByHash = `-- name: GetPersonalAccessTokenByHash :one
 SELECT pat.id, pat.user_id, pat.expires_at, pat.last_used_at, pat.created_at,
        pat.permissions, pat.project_access,
-       COALESCE((SELECT array_agg(tp.project_id) FROM personal_access_token_projects tp WHERE tp.token_id = pat.id), '{}')::uuid[] AS project_ids,
+       COALESCE((SELECT jsonb_object_agg(tp.project_id, tp.permissions) FROM personal_access_token_projects tp WHERE tp.token_id = pat.id), '{}')::jsonb AS project_permissions,
        u.username, u.user_type
 FROM personal_access_tokens pat
 JOIN users u ON pat.user_id = u.id
@@ -142,16 +142,16 @@ WHERE pat.token_hash = $1
 `
 
 type GetPersonalAccessTokenByHashRow struct {
-	ID            uuid.UUID          `json:"id"`
-	UserID        uuid.UUID          `json:"user_id"`
-	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
-	LastUsedAt    pgtype.Timestamptz `json:"last_used_at"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	Permissions   []byte             `json:"permissions"`
-	ProjectAccess string             `json:"project_access"`
-	ProjectIds    []uuid.UUID        `json:"project_ids"`
-	Username      string             `json:"username"`
-	UserType      string             `json:"user_type"`
+	ID                 uuid.UUID          `json:"id"`
+	UserID             uuid.UUID          `json:"user_id"`
+	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	LastUsedAt         pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	Permissions        []byte             `json:"permissions"`
+	ProjectAccess      string             `json:"project_access"`
+	ProjectPermissions []byte             `json:"project_permissions"`
+	Username           string             `json:"username"`
+	UserType           string             `json:"user_type"`
 }
 
 func (q *Queries) GetPersonalAccessTokenByHash(ctx context.Context, tokenHash string) (GetPersonalAccessTokenByHashRow, error) {
@@ -165,7 +165,7 @@ func (q *Queries) GetPersonalAccessTokenByHash(ctx context.Context, tokenHash st
 		&i.CreatedAt,
 		&i.Permissions,
 		&i.ProjectAccess,
-		&i.ProjectIds,
+		&i.ProjectPermissions,
 		&i.Username,
 		&i.UserType,
 	)
@@ -173,7 +173,7 @@ func (q *Queries) GetPersonalAccessTokenByHash(ctx context.Context, tokenHash st
 }
 
 const listPersonalAccessTokenProjectsByUser = `-- name: ListPersonalAccessTokenProjectsByUser :many
-SELECT tp.token_id, p.id AS project_id, p.project_key, p.name
+SELECT tp.token_id, p.id AS project_id, p.project_key, p.name, tp.permissions
 FROM personal_access_token_projects tp
 JOIN personal_access_tokens pat ON pat.id = tp.token_id
 JOIN projects p ON p.id = tp.project_id
@@ -182,10 +182,11 @@ ORDER BY p.project_key ASC
 `
 
 type ListPersonalAccessTokenProjectsByUserRow struct {
-	TokenID    uuid.UUID `json:"token_id"`
-	ProjectID  uuid.UUID `json:"project_id"`
-	ProjectKey string    `json:"project_key"`
-	Name       string    `json:"name"`
+	TokenID     uuid.UUID `json:"token_id"`
+	ProjectID   uuid.UUID `json:"project_id"`
+	ProjectKey  string    `json:"project_key"`
+	Name        string    `json:"name"`
+	Permissions []byte    `json:"permissions"`
 }
 
 func (q *Queries) ListPersonalAccessTokenProjectsByUser(ctx context.Context, userID uuid.UUID) ([]ListPersonalAccessTokenProjectsByUserRow, error) {
@@ -202,6 +203,7 @@ func (q *Queries) ListPersonalAccessTokenProjectsByUser(ctx context.Context, use
 			&i.ProjectID,
 			&i.ProjectKey,
 			&i.Name,
+			&i.Permissions,
 		); err != nil {
 			return nil, err
 		}
