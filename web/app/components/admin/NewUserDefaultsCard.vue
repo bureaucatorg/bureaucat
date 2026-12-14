@@ -111,10 +111,15 @@ onMounted(async () => {
             {{ p.workspace_name }}
           </p>
         </div>
-        <NativeSelect v-model="p.role" class="h-8 w-28" :disabled="saving" aria-label="Role">
-          <option value="member">Member</option>
-          <option value="guest">Guest</option>
-        </NativeSelect>
+        <Select v-model="p.role" :disabled="saving">
+          <SelectTrigger size="sm" class="w-28" aria-label="Role">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
+            <SelectItem value="member">Member</SelectItem>
+            <SelectItem value="guest">Guest</SelectItem>
+          </SelectContent>
+        </Select>
         <Button
           variant="ghost"
           size="icon-sm"

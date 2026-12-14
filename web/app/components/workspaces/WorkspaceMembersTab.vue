@@ -156,16 +156,23 @@ onDataChanged(() => load());
           </div>
         </NuxtLink>
         <template v-if="canManage">
-          <NativeSelect
+          <Select
             :model-value="m.role"
-            class="h-8 w-28 text-xs"
-            :aria-label="`Role of ${m.first_name} ${m.last_name}`"
             :disabled="roleSaving === m.user_id"
             @update:model-value="(v) => handleRoleChange(m, v as WorkspaceRole)"
           >
-            <NativeSelectOption value="member">Member</NativeSelectOption>
-            <NativeSelectOption value="admin">Admin</NativeSelectOption>
-          </NativeSelect>
+            <SelectTrigger
+              size="sm"
+              class="w-28 text-xs"
+              :aria-label="`Role of ${m.first_name} ${m.last_name}`"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              <SelectItem value="member">Member</SelectItem>
+              <SelectItem value="admin">Admin</SelectItem>
+            </SelectContent>
+          </Select>
           <Button
             variant="ghost"
             size="icon"

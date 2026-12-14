@@ -187,10 +187,15 @@ watch(
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div class="space-y-2">
               <Label for="detail_user_type">Role</Label>
-              <NativeSelect id="detail_user_type" v-model="form.user_type" :disabled="saving || isSelf">
-                <option value="user">User</option>
-                <option value="admin">Admin</option>
-              </NativeSelect>
+              <Select v-model="form.user_type" :disabled="saving || isSelf">
+                <SelectTrigger id="detail_user_type" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="user">User</SelectItem>
+                  <SelectItem value="admin">Admin</SelectItem>
+                </SelectContent>
+              </Select>
               <p v-if="isSelf" class="text-xs text-muted-foreground">You can't change your own role.</p>
             </div>
             <div class="flex items-center justify-between gap-4 rounded-md border px-3 py-2 sm:mt-6 sm:self-start">

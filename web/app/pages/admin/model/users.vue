@@ -459,10 +459,15 @@ onMounted(() => {
           </div>
           <div class="space-y-2">
             <Label for="user_type">User Type</Label>
-            <NativeSelect id="user_type" v-model="createForm.user_type" :disabled="createLoading">
-              <option value="user">User</option>
-              <option value="admin">Admin</option>
-            </NativeSelect>
+            <Select v-model="createForm.user_type" :disabled="createLoading">
+              <SelectTrigger id="user_type" class="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="user">User</SelectItem>
+                <SelectItem value="admin">Admin</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" @click="showCreateDialog = false" :disabled="createLoading">

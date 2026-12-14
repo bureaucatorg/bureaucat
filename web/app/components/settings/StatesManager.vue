@@ -166,11 +166,16 @@ async function handleDelete(state: ProjectState) {
             </div>
             <div class="space-y-2">
               <Label>Type</Label>
-              <NativeSelect v-model="newState.state_type" :disabled="loading">
-                <option v-for="type in stateTypes" :key="type.value" :value="type.value">
-                  {{ type.label }}
-                </option>
-              </NativeSelect>
+              <Select v-model="newState.state_type" :disabled="loading">
+                <SelectTrigger class="w-full" aria-label="State type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="type in stateTypes" :key="type.value" :value="type.value">
+                    {{ type.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div class="space-y-2">
               <Label>Color</Label>
