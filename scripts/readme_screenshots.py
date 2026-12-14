@@ -40,7 +40,7 @@ def sign_in(page, base: str, email: str, password: str) -> str:
 def capture(page, url: str, assistant: bool, run_graph: bool, mode: str, out: Path) -> None:
     page.emulate_media(color_scheme=mode, reduced_motion="reduce")
     page.evaluate(
-        "([mode, open]) => { localStorage.setItem('bureaucat-color-mode', mode); localStorage.setItem('bureaucat.workspaceSwitcherHintSeen', '1'); sessionStorage.setItem('bureaucat:assistant-open', open ? '1' : '0') }",
+        "([mode, open]) => { localStorage.setItem('bureaucat-color-mode', mode); sessionStorage.setItem('bureaucat:assistant-open', open ? '1' : '0') }",
         [mode, assistant],
     )
     page.goto(url, wait_until="networkidle")
