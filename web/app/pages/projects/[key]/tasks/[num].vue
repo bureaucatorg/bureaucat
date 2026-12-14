@@ -965,14 +965,14 @@ onDataChanged(() => loadData(true));
                 <!-- Start date -->
                 <div
                   class="py-3"
-                  :class="currentTask.start_date ? 'space-y-2' : 'flex items-center justify-between gap-2'"
+                  :class="currentTask.start_date ? 'space-y-1' : 'flex items-center justify-between gap-2'"
                 >
                   <p class="text-xs text-muted-foreground">Start date</p>
                   <Popover v-model:open="startDateOpen">
                     <PopoverTrigger as-child>
                       <Button
                         variant="ghost"
-                        class="h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent"
+                        class="h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent has-[>svg]:pl-0"
                         :class="[
                           currentTask.start_date ? 'w-full justify-start' : '',
                           !currentTask.start_date ? 'text-muted-foreground' : '',
@@ -981,7 +981,7 @@ onDataChanged(() => loadData(true));
                       >
                         <CalendarIcon class="size-3.5 opacity-70" />
                         <span>{{ currentTask.start_date ? formatDateTime(currentTask.start_date) : "Set date" }}</span>
-                        <ChevronDown class="size-3.5 opacity-50" />
+                        <ChevronDown class="ml-auto size-3.5 text-muted-foreground opacity-50" />
                       </Button>
                     </PopoverTrigger>
                     <PopoverContent class="w-auto p-0" align="end">
@@ -1024,14 +1024,14 @@ onDataChanged(() => loadData(true));
                 <!-- Due date -->
                 <div
                   class="py-3"
-                  :class="currentTask.due_date ? 'space-y-2' : 'flex items-center justify-between gap-2'"
+                  :class="currentTask.due_date ? 'space-y-1' : 'flex items-center justify-between gap-2'"
                 >
                   <p class="text-xs text-muted-foreground">Due date</p>
                   <Popover v-model:open="dueDateOpen">
                     <PopoverTrigger as-child>
                       <Button
                         variant="ghost"
-                        class="h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent"
+                        class="h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent has-[>svg]:pl-0"
                         :class="[
                           currentTask.due_date ? 'w-full justify-start' : '',
                           !currentTask.due_date ? 'text-muted-foreground' : '',
@@ -1040,7 +1040,7 @@ onDataChanged(() => loadData(true));
                       >
                         <CalendarIcon class="size-3.5 opacity-70" />
                         <span>{{ currentTask.due_date ? formatDateTime(currentTask.due_date) : "Set date" }}</span>
-                        <ChevronDown class="size-3.5 opacity-50" />
+                        <ChevronDown class="ml-auto size-3.5 text-muted-foreground opacity-50" />
                       </Button>
                     </PopoverTrigger>
                     <PopoverContent class="w-auto p-0" align="end">
