@@ -8,6 +8,7 @@ export interface Project {
   role: string;
   disabled: boolean;
   require_template: boolean;
+  is_private: boolean;
   workspace_id: string;
   created_by: string;
   created_at: string;
@@ -72,6 +73,7 @@ export interface CreateProjectRequest {
   icon_id?: string;
   cover_id?: string;
   workspace_id?: string;
+  is_private?: boolean;
 }
 
 export interface UpdateProjectRequest {
@@ -80,6 +82,7 @@ export interface UpdateProjectRequest {
   icon_id?: string;
   cover_id?: string;
   require_template?: boolean;
+  is_private?: boolean;
 }
 
 export interface AddMemberRequest {

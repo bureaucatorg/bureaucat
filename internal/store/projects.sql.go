@@ -39,26 +39,6 @@ func (q *Queries) AddProjectMember(ctx context.Context, arg AddProjectMemberPara
 	return i, err
 }
 
-const addProjectMembersToWorkspace = `-- name: AddProjectMembersToWorkspace :exec
-INSERT INTO workspace_members (workspace_id, user_id)
-SELECT $1, pm.user_id
-FROM project_members pm
-WHERE pm.project_id = $2
-ON CONFLICT (workspace_id, user_id) DO NOTHING
-`
-
-type AddProjectMembersToWorkspaceParams struct {
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	ProjectID   uuid.UUID `json:"project_id"`
-}
-
-// Adds every member of the project as a member of the workspace, skipping any
-// who are already members. Used when moving a project to keep members' access.
-func (q *Queries) AddProjectMembersToWorkspace(ctx context.Context, arg AddProjectMembersToWorkspaceParams) error {
-	_, err := q.db.Exec(ctx, addProjectMembersToWorkspace, arg.WorkspaceID, arg.ProjectID)
-	return err
-}
-
 const addTaskAssignee = `-- name: AddTaskAssignee :one
 
 INSERT INTO task_assignees (task_id, user_id, assigned_by)
@@ -282,18 +262,26 @@ JOIN project_states ps ON t.state_id = ps.id
 JOIN task_assignees ta ON t.id = ta.task_id
 WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
   AND ps.state_type NOT IN ('completed', 'cancelled')
-  AND ($2::uuid IS NULL OR p.workspace_id = $2)
-  AND ($3::uuid[] IS NULL OR p.id = ANY($3::uuid[]))
+  AND ($2::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = ta.user_id))
+  AND ($3::uuid IS NULL OR p.workspace_id = $3)
+  AND ($4::uuid[] IS NULL OR p.id = ANY($4::uuid[]))
 `
 
 type CountTasksByAssigneeParams struct {
 	UserID            uuid.UUID   `json:"user_id"`
+	IsAdmin           bool        `json:"is_admin"`
 	WorkspaceID       pgtype.UUID `json:"workspace_id"`
 	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
 }
 
 func (q *Queries) CountTasksByAssignee(ctx context.Context, arg CountTasksByAssigneeParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countTasksByAssignee, arg.UserID, arg.WorkspaceID, arg.AllowedProjectIds)
+	row := q.db.QueryRow(ctx, countTasksByAssignee,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.WorkspaceID,
+		arg.AllowedProjectIds,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -317,8 +305,8 @@ SELECT (
    WHERE al1.actor_id = $1::uuid
    AND ($2::uuid[] IS NULL OR t1.project_id = ANY($2::uuid[]))
    AND ($3::boolean OR EXISTS (
-     SELECT 1 FROM project_members pm
-     WHERE pm.project_id = t1.project_id AND pm.user_id = $4::uuid
+     SELECT 1 FROM project_access pa
+     WHERE pa.project_id = t1.project_id AND pa.user_id = $4::uuid
    )))
   +
   (SELECT COUNT(*) FROM tasks t
@@ -329,8 +317,8 @@ SELECT (
      WHERE al2.task_id = t.id AND al2.actor_id = $1::uuid AND al2.activity_type = 'task_created'
    )
    AND ($3::boolean OR EXISTS (
-     SELECT 1 FROM project_members pm
-     WHERE pm.project_id = t.project_id AND pm.user_id = $4::uuid
+     SELECT 1 FROM project_access pa
+     WHERE pa.project_id = t.project_id AND pa.user_id = $4::uuid
    )))
 )::bigint
 `
@@ -371,8 +359,8 @@ func (q *Queries) CountUserProjects(ctx context.Context, userID uuid.UUID) (int6
 const countUserProjectsFiltered = `-- name: CountUserProjectsFiltered :one
 SELECT COUNT(*)
 FROM projects p
-JOIN project_members pm ON p.id = pm.project_id
-WHERE pm.user_id = $1 AND p.deleted_at IS NULL
+JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = $1
+WHERE p.deleted_at IS NULL
   AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))
   AND ($3::uuid IS NULL OR p.workspace_id = $3)
   AND ($4::text IS NULL OR p.name ILIKE '%' || $4 || '%' OR p.project_key ILIKE '%' || $4 || '%' OR p.description ILIKE '%' || $4 || '%')
@@ -491,9 +479,9 @@ func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (C
 
 const createProject = `-- name: CreateProject :one
 
-INSERT INTO projects (project_key, name, description, icon_id, cover_id, created_by, workspace_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template
+INSERT INTO projects (project_key, name, description, icon_id, cover_id, created_by, workspace_id, is_private)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private
 `
 
 type CreateProjectParams struct {
@@ -504,6 +492,7 @@ type CreateProjectParams struct {
 	CoverID     pgtype.UUID `json:"cover_id"`
 	CreatedBy   uuid.UUID   `json:"created_by"`
 	WorkspaceID uuid.UUID   `json:"workspace_id"`
+	IsPrivate   bool        `json:"is_private"`
 }
 
 // ==================== PROJECTS ====================
@@ -516,6 +505,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		arg.CoverID,
 		arg.CreatedBy,
 		arg.WorkspaceID,
+		arg.IsPrivate,
 	)
 	var i Project
 	err := row.Scan(
@@ -532,6 +522,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Disabled,
 		&i.WorkspaceID,
 		&i.RequireTemplate,
+		&i.IsPrivate,
 	)
 	return i, err
 }
@@ -930,6 +921,25 @@ func (q *Queries) GetDefaultProjectState(ctx context.Context, projectID uuid.UUI
 	return i, err
 }
 
+const getEffectiveProjectRole = `-- name: GetEffectiveProjectRole :one
+SELECT pa.role::project_role AS role
+FROM project_access pa
+WHERE pa.project_id = $1::uuid AND pa.user_id = $2::uuid
+`
+
+type GetEffectiveProjectRoleParams struct {
+	ProjectID uuid.UUID `json:"project_id"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+// The user's role in a project behind the workspace boundary (see the project_access view).
+func (q *Queries) GetEffectiveProjectRole(ctx context.Context, arg GetEffectiveProjectRoleParams) (string, error) {
+	row := q.db.QueryRow(ctx, getEffectiveProjectRole, arg.ProjectID, arg.UserID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
+}
+
 const getLastActivityChecksum = `-- name: GetLastActivityChecksum :one
 SELECT checksum
 FROM activity_log
@@ -959,7 +969,7 @@ func (q *Queries) GetNextTaskNumber(ctx context.Context, projectID uuid.UUID) (i
 }
 
 const getProjectByID = `-- name: GetProjectByID :one
-SELECT id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template
+SELECT id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private
 FROM projects
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -981,12 +991,13 @@ func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, er
 		&i.Disabled,
 		&i.WorkspaceID,
 		&i.RequireTemplate,
+		&i.IsPrivate,
 	)
 	return i, err
 }
 
 const getProjectByKey = `-- name: GetProjectByKey :one
-SELECT id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template
+SELECT id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private
 FROM projects
 WHERE project_key = $1 AND deleted_at IS NULL
 `
@@ -1008,6 +1019,7 @@ func (q *Queries) GetProjectByKey(ctx context.Context, projectKey string) (Proje
 		&i.Disabled,
 		&i.WorkspaceID,
 		&i.RequireTemplate,
+		&i.IsPrivate,
 	)
 	return i, err
 }
@@ -1522,7 +1534,7 @@ func (q *Queries) ListAllProjects(ctx context.Context, arg ListAllProjectsParams
 }
 
 const listAllProjectsFiltered = `-- name: ListAllProjectsFiltered :many
-SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, 'admin' AS role
+SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, p.is_private, 'admin' AS role
 FROM projects p
 WHERE p.deleted_at IS NULL
   AND ($3::uuid[] IS NULL OR p.id = ANY($3::uuid[]))
@@ -1553,6 +1565,7 @@ type ListAllProjectsFilteredRow struct {
 	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
 	WorkspaceID     uuid.UUID          `json:"workspace_id"`
 	RequireTemplate bool               `json:"require_template"`
+	IsPrivate       bool               `json:"is_private"`
 	Role            string             `json:"role"`
 }
 
@@ -1584,6 +1597,7 @@ func (q *Queries) ListAllProjectsFiltered(ctx context.Context, arg ListAllProjec
 			&i.DeletedAt,
 			&i.WorkspaceID,
 			&i.RequireTemplate,
+			&i.IsPrivate,
 			&i.Role,
 		); err != nil {
 			return nil, err
@@ -1986,8 +2000,8 @@ SELECT u.id FROM users u
 WHERE u.id = ANY($1::uuid[])
   AND u.deactivated_at IS NULL
   AND (u.user_type = 'admin' OR EXISTS (
-    SELECT 1 FROM project_members pm
-    WHERE pm.project_id = $2 AND pm.user_id = u.id
+    SELECT 1 FROM project_access pa
+    WHERE pa.project_id = $2::uuid AND pa.user_id = u.id
   ))
 `
 
@@ -1996,7 +2010,7 @@ type ListProjectMentionableParams struct {
 	ProjectID uuid.UUID   `json:"project_id"`
 }
 
-// The given users who can open the project (members or global admins) and aren't deactivated.
+// The given users who can open the project (see project_access, or global admins) and aren't deactivated.
 func (q *Queries) ListProjectMentionable(ctx context.Context, arg ListProjectMentionableParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listProjectMentionable, arg.UserIds, arg.ProjectID)
 	if err != nil {
@@ -2821,8 +2835,10 @@ JOIN project_states ps ON t.state_id = ps.id
 JOIN task_assignees ta ON t.id = ta.task_id
 WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
   AND ps.state_type NOT IN ('completed', 'cancelled')
-  AND ($4::uuid IS NULL OR p.workspace_id = $4)
-  AND ($5::uuid[] IS NULL OR p.id = ANY($5::uuid[]))
+  AND ($4::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = ta.user_id))
+  AND ($5::uuid IS NULL OR p.workspace_id = $5)
+  AND ($6::uuid[] IS NULL OR p.id = ANY($6::uuid[]))
 ORDER BY t.updated_at DESC
 LIMIT $2 OFFSET $3
 `
@@ -2831,6 +2847,7 @@ type ListTasksByAssigneeParams struct {
 	UserID            uuid.UUID   `json:"user_id"`
 	Limit             int32       `json:"limit"`
 	Offset            int32       `json:"offset"`
+	IsAdmin           bool        `json:"is_admin"`
 	WorkspaceID       pgtype.UUID `json:"workspace_id"`
 	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
 }
@@ -2853,6 +2870,7 @@ func (q *Queries) ListTasksByAssignee(ctx context.Context, arg ListTasksByAssign
 		arg.UserID,
 		arg.Limit,
 		arg.Offset,
+		arg.IsAdmin,
 		arg.WorkspaceID,
 		arg.AllowedProjectIds,
 	)
@@ -2902,8 +2920,8 @@ FROM (
   WHERE al.actor_id = $1::uuid
     AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
     AND ($3::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t.project_id AND pm.user_id = $4::uuid
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = $4::uuid
     ))
 
   UNION ALL
@@ -2924,8 +2942,8 @@ FROM (
       WHERE al.task_id = t.id AND al.actor_id = $1::uuid AND al.activity_type = 'task_created'
     )
     AND ($3::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t.project_id AND pm.user_id = $4::uuid
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = $4::uuid
     ))
 ) combined
 ORDER BY created_at DESC
@@ -3012,8 +3030,8 @@ FROM (
   WHERE al.actor_id = $1::uuid AND al.created_at >= $2::timestamptz
     AND ($3::uuid[] IS NULL OR t1.project_id = ANY($3::uuid[]))
     AND ($4::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t1.project_id AND pm.user_id = $5::uuid
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t1.project_id AND pa.user_id = $5::uuid
     ))
   GROUP BY DATE(al.created_at AT TIME ZONE 'UTC')
 
@@ -3028,8 +3046,8 @@ FROM (
       WHERE al.task_id = t.id AND al.actor_id = $1::uuid AND al.activity_type = 'task_created'
     )
     AND ($4::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t.project_id AND pm.user_id = $5::uuid
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = $5::uuid
     ))
   GROUP BY DATE(t.created_at AT TIME ZONE 'UTC')
 ) combined
@@ -3140,10 +3158,11 @@ func (q *Queries) ListUserProjects(ctx context.Context, arg ListUserProjectsPara
 }
 
 const listUserProjectsFiltered = `-- name: ListUserProjectsFiltered :many
-SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, pm.role
+SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, p.is_private,
+       pa.role::project_role AS role
 FROM projects p
-JOIN project_members pm ON p.id = pm.project_id
-WHERE pm.user_id = $1 AND p.deleted_at IS NULL
+JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = $1
+WHERE p.deleted_at IS NULL
   AND ($4::uuid[] IS NULL OR p.id = ANY($4::uuid[]))
   AND ($5::uuid IS NULL OR p.workspace_id = $5)
   AND ($6::text IS NULL OR p.name ILIKE '%' || $6 || '%' OR p.project_key ILIKE '%' || $6 || '%' OR p.description ILIKE '%' || $6 || '%')
@@ -3173,6 +3192,7 @@ type ListUserProjectsFilteredRow struct {
 	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
 	WorkspaceID     uuid.UUID          `json:"workspace_id"`
 	RequireTemplate bool               `json:"require_template"`
+	IsPrivate       bool               `json:"is_private"`
 	Role            string             `json:"role"`
 }
 
@@ -3205,6 +3225,7 @@ func (q *Queries) ListUserProjectsFiltered(ctx context.Context, arg ListUserProj
 			&i.DeletedAt,
 			&i.WorkspaceID,
 			&i.RequireTemplate,
+			&i.IsPrivate,
 			&i.Role,
 		); err != nil {
 			return nil, err
@@ -3244,6 +3265,60 @@ func (q *Queries) LockTask(ctx context.Context, arg LockTaskParams) (uuid.UUID, 
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const moveProjectToWorkspace = `-- name: MoveProjectToWorkspace :one
+WITH added AS (
+    INSERT INTO workspace_members (workspace_id, user_id)
+    SELECT $1::uuid, pm.user_id
+    FROM project_members pm
+    WHERE pm.project_id = $2::uuid AND $3::boolean
+    ON CONFLICT (workspace_id, user_id) DO NOTHING
+    RETURNING workspace_members.id
+), dropped AS (
+    DELETE FROM project_members pm
+    WHERE pm.project_id = $2::uuid
+      AND NOT $3::boolean
+      AND NOT EXISTS (
+        SELECT 1 FROM workspace_members wm
+        WHERE wm.workspace_id = $1::uuid AND wm.user_id = pm.user_id
+      )
+    RETURNING pm.id
+)
+UPDATE projects mp
+SET workspace_id = $1::uuid, updated_at = NOW()
+WHERE mp.id = $2::uuid AND mp.deleted_at IS NULL
+RETURNING mp.id, mp.project_key, mp.name, mp.description, mp.icon_id, mp.cover_id, mp.created_by, mp.created_at, mp.updated_at, mp.deleted_at, mp.disabled, mp.workspace_id, mp.require_template, mp.is_private
+`
+
+type MoveProjectToWorkspaceParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	ProjectID   uuid.UUID `json:"project_id"`
+	AddMembers  bool      `json:"add_members"`
+}
+
+// Members missing from the destination workspace are added to it when
+// add_members is true, otherwise dropped from the project.
+func (q *Queries) MoveProjectToWorkspace(ctx context.Context, arg MoveProjectToWorkspaceParams) (Project, error) {
+	row := q.db.QueryRow(ctx, moveProjectToWorkspace, arg.WorkspaceID, arg.ProjectID, arg.AddMembers)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectKey,
+		&i.Name,
+		&i.Description,
+		&i.IconID,
+		&i.CoverID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Disabled,
+		&i.WorkspaceID,
+		&i.RequireTemplate,
+		&i.IsPrivate,
+	)
+	return i, err
 }
 
 const moveTask = `-- name: MoveTask :one
@@ -3482,8 +3557,8 @@ const searchUserProjects = `-- name: SearchUserProjects :many
 
 SELECT p.id, p.project_key, p.name, p.description, p.icon_id
 FROM projects p
-JOIN project_members pm ON pm.project_id = p.id
-WHERE pm.user_id = $1 AND p.deleted_at IS NULL
+JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = $1::uuid
+WHERE p.deleted_at IS NULL
   AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))
   AND (
     p.project_key ILIKE '%' || $3::text || '%'
@@ -3568,7 +3643,7 @@ const setProjectDisabled = `-- name: SetProjectDisabled :one
 UPDATE projects
 SET disabled = $1, updated_at = NOW()
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template
+RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private
 `
 
 type SetProjectDisabledParams struct {
@@ -3593,6 +3668,7 @@ func (q *Queries) SetProjectDisabled(ctx context.Context, arg SetProjectDisabled
 		&i.Disabled,
 		&i.WorkspaceID,
 		&i.RequireTemplate,
+		&i.IsPrivate,
 	)
 	return i, err
 }
@@ -3711,9 +3787,10 @@ SET name = COALESCE($2, name),
     icon_id = COALESCE($4, icon_id),
     cover_id = COALESCE($5, cover_id),
     require_template = COALESCE($6, require_template),
+    is_private = COALESCE($7, is_private),
     updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template
+RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private
 `
 
 type UpdateProjectParams struct {
@@ -3723,6 +3800,7 @@ type UpdateProjectParams struct {
 	IconID          pgtype.UUID `json:"icon_id"`
 	CoverID         pgtype.UUID `json:"cover_id"`
 	RequireTemplate pgtype.Bool `json:"require_template"`
+	IsPrivate       pgtype.Bool `json:"is_private"`
 }
 
 func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error) {
@@ -3733,6 +3811,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		arg.IconID,
 		arg.CoverID,
 		arg.RequireTemplate,
+		arg.IsPrivate,
 	)
 	var i Project
 	err := row.Scan(
@@ -3749,6 +3828,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.Disabled,
 		&i.WorkspaceID,
 		&i.RequireTemplate,
+		&i.IsPrivate,
 	)
 	return i, err
 }
@@ -3838,39 +3918,6 @@ func (q *Queries) UpdateProjectState(ctx context.Context, arg UpdateProjectState
 		&i.Position,
 		&i.IsDefault,
 		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const updateProjectWorkspace = `-- name: UpdateProjectWorkspace :one
-UPDATE projects
-SET workspace_id = $2, updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template
-`
-
-type UpdateProjectWorkspaceParams struct {
-	ID          uuid.UUID `json:"id"`
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-}
-
-func (q *Queries) UpdateProjectWorkspace(ctx context.Context, arg UpdateProjectWorkspaceParams) (Project, error) {
-	row := q.db.QueryRow(ctx, updateProjectWorkspace, arg.ID, arg.WorkspaceID)
-	var i Project
-	err := row.Scan(
-		&i.ID,
-		&i.ProjectKey,
-		&i.Name,
-		&i.Description,
-		&i.IconID,
-		&i.CoverID,
-		&i.CreatedBy,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-		&i.Disabled,
-		&i.WorkspaceID,
-		&i.RequireTemplate,
 	)
 	return i, err
 }

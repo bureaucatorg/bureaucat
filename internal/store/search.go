@@ -517,7 +517,7 @@ func accessClause(a *argBuffer, p SearchParams) string {
 	if p.IsAdmin {
 		return clause
 	}
-	return clause + " AND EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = " + a.push(p.CallerID) + ")"
+	return clause + " AND EXISTS (SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = " + a.push(p.CallerID) + ")"
 }
 
 // SearchTasks returns one page of matching tasks, best first, and the total match count.

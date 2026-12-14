@@ -284,6 +284,48 @@ func (ns NullViewVisibility) Value() (driver.Value, error) {
 	return string(ns.ViewVisibility), nil
 }
 
+type WorkspaceRole string
+
+const (
+	WorkspaceRoleMember WorkspaceRole = "member"
+	WorkspaceRoleAdmin  WorkspaceRole = "admin"
+)
+
+func (e *WorkspaceRole) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = WorkspaceRole(s)
+	case string:
+		*e = WorkspaceRole(s)
+	default:
+		return fmt.Errorf("unsupported scan type for WorkspaceRole: %T", src)
+	}
+	return nil
+}
+
+type NullWorkspaceRole struct {
+	WorkspaceRole WorkspaceRole `json:"workspace_role"`
+	Valid         bool          `json:"valid"` // Valid is true if WorkspaceRole is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullWorkspaceRole) Scan(value interface{}) error {
+	if value == nil {
+		ns.WorkspaceRole, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.WorkspaceRole.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullWorkspaceRole) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.WorkspaceRole), nil
+}
+
 type ActivityLog struct {
 	ID              uuid.UUID          `json:"id"`
 	TaskID          uuid.UUID          `json:"task_id"`
@@ -485,6 +527,13 @@ type Project struct {
 	Disabled        bool               `json:"disabled"`
 	WorkspaceID     uuid.UUID          `json:"workspace_id"`
 	RequireTemplate bool               `json:"require_template"`
+	IsPrivate       bool               `json:"is_private"`
+}
+
+type ProjectAccess struct {
+	ProjectID uuid.UUID `json:"project_id"`
+	UserID    uuid.UUID `json:"user_id"`
+	Role      string    `json:"role"`
 }
 
 type ProjectLabel struct {
@@ -700,4 +749,5 @@ type WorkspaceMember struct {
 	WorkspaceID uuid.UUID          `json:"workspace_id"`
 	UserID      uuid.UUID          `json:"user_id"`
 	JoinedAt    pgtype.Timestamptz `json:"joined_at"`
+	Role        string             `json:"role"`
 }

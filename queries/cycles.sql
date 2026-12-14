@@ -65,7 +65,7 @@ SELECT c.id, c.project_id, c.title, c.description, c.start_date, c.end_date,
        COALESCE(stats.completed_tasks, 0)::int AS completed_tasks
 FROM cycles c
 JOIN projects p ON c.project_id = p.id AND p.deleted_at IS NULL
-JOIN project_members pm ON p.id = pm.project_id AND pm.user_id = $1
+JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = $1
 LEFT JOIN LATERAL (
     SELECT COUNT(*)                                                          AS total_tasks,
            COUNT(*) FILTER (WHERE ps.state_type = 'completed')              AS completed_tasks
@@ -175,7 +175,7 @@ SELECT c.id, c.title, c.start_date, c.end_date,
        p.id AS project_id, p.project_key, p.name AS project_name
 FROM cycles c
 JOIN projects p ON c.project_id = p.id
-WHERE EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = @user_id)
+WHERE EXISTS (SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = @user_id::uuid)
   AND c.deleted_at IS NULL AND p.deleted_at IS NULL
   AND c.title ILIKE '%' || @query::text || '%'
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))

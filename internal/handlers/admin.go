@@ -441,6 +441,7 @@ type AdminUserProject struct {
 type AdminUserWorkspace struct {
 	WorkspaceKey string `json:"workspace_key"`
 	Name         string `json:"name"`
+	Role         string `json:"role"`
 }
 
 // AdminUserDetailResponse is the full view of a user shown to admins.
@@ -614,7 +615,7 @@ func (h *AdminHandler) respondUserDetail(c *echo.Context, userID uuid.UUID) erro
 
 	workspaceNames := make(map[uuid.UUID]string, len(workspaces))
 	for i, w := range workspaces {
-		resp.Workspaces[i] = AdminUserWorkspace{WorkspaceKey: w.WorkspaceKey, Name: w.Name}
+		resp.Workspaces[i] = AdminUserWorkspace{WorkspaceKey: w.WorkspaceKey, Name: w.Name, Role: w.Role}
 		workspaceNames[w.ID] = w.Name
 	}
 	for i, p := range projects {

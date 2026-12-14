@@ -244,12 +244,11 @@ export function useProjects() {
   }
 
   // Reassign a project to a different workspace. Global-admin only on the server.
-  // When addMembers is true, the project's members are also added to the
-  // destination workspace so they keep seeing the project.
+  // missingMembers adds members outside the destination to it, or drops them.
   async function moveProjectToWorkspace(
     projectKey: string,
     workspaceKey: string,
-    addMembers = false
+    missingMembers?: "add" | "drop"
   ): Promise<{ success: boolean; data?: Project; error?: string }> {
     try {
       const response = await fetch(`/api/v1/projects/${projectKey}/workspace`, {
@@ -258,7 +257,7 @@ export function useProjects() {
           "Content-Type": "application/json",
           ...getAuthHeader(),
         },
-        body: JSON.stringify({ workspace_key: workspaceKey, add_members: addMembers }),
+        body: JSON.stringify({ workspace_key: workspaceKey, missing_members: missingMembers }),
       });
 
       if (!response.ok) {

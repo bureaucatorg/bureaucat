@@ -2,11 +2,13 @@
 -- The source user is never modified and activity_log is never touched.
 
 -- name: MergeCopyWorkspaceMembers :execrows
-INSERT INTO workspace_members (workspace_id, user_id)
-SELECT workspace_id, sqlc.arg('target_id')::uuid
+INSERT INTO workspace_members (workspace_id, user_id, role)
+SELECT workspace_id, sqlc.arg('target_id')::uuid, role
 FROM workspace_members
 WHERE user_id = sqlc.arg('source_id')::uuid
-ON CONFLICT (workspace_id, user_id) DO NOTHING;
+ON CONFLICT (workspace_id, user_id) DO UPDATE
+SET role = EXCLUDED.role
+WHERE workspace_members.role < EXCLUDED.role;
 
 -- name: MergeCopyProjectMembers :execrows
 INSERT INTO project_members (project_id, user_id, role)

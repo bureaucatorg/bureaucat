@@ -30,7 +30,7 @@ export interface AdminUserDetail {
   deactivated: boolean;
   active_sessions: number;
   active_tokens: number;
-  workspaces: { workspace_key: string; name: string }[];
+  workspaces: { workspace_key: string; name: string; role: "member" | "admin" }[];
   projects: { project_key: string; name: string; role: string; workspace_name?: string }[];
   created_at: string;
   updated_at: string;

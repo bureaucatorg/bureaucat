@@ -106,11 +106,13 @@ func (q *Queries) MergeCopyTaskAssignees(ctx context.Context, arg MergeCopyTaskA
 
 const mergeCopyWorkspaceMembers = `-- name: MergeCopyWorkspaceMembers :execrows
 
-INSERT INTO workspace_members (workspace_id, user_id)
-SELECT workspace_id, $1::uuid
+INSERT INTO workspace_members (workspace_id, user_id, role)
+SELECT workspace_id, $1::uuid, role
 FROM workspace_members
 WHERE user_id = $2::uuid
-ON CONFLICT (workspace_id, user_id) DO NOTHING
+ON CONFLICT (workspace_id, user_id) DO UPDATE
+SET role = EXCLUDED.role
+WHERE workspace_members.role < EXCLUDED.role
 `
 
 type MergeCopyWorkspaceMembersParams struct {

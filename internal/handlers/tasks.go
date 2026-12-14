@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
@@ -2028,15 +2029,18 @@ func (h *TaskHandler) resolveMoveTarget(ctx context.Context, c *echo.Context, ta
 		return store.Project{}, echo.NewHTTPError(http.StatusForbidden, "target project is disabled (read-only)")
 	}
 	if c.Request().Header.Get(auth.HeaderUserType) != "admin" {
-		isMember, err := h.store.IsProjectMember(ctx, store.IsProjectMemberParams{
+		role, err := h.store.GetEffectiveProjectRole(ctx, store.GetEffectiveProjectRoleParams{
 			ProjectID: dest.ID,
 			UserID:    userID,
 		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return store.Project{}, echo.NewHTTPError(http.StatusForbidden, "not a member of the target project")
+		}
 		if err != nil {
 			return store.Project{}, echo.NewHTTPError(http.StatusInternalServerError, "failed to check membership")
 		}
-		if !isMember {
-			return store.Project{}, echo.NewHTTPError(http.StatusForbidden, "not a member of the target project")
+		if role == "guest" {
+			return store.Project{}, echo.NewHTTPError(http.StatusForbidden, "guests can't move tasks into the target project")
 		}
 	}
 	return dest, nil

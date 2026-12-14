@@ -14,25 +14,27 @@ import (
 
 const addWorkspaceMember = `-- name: AddWorkspaceMember :one
 
-INSERT INTO workspace_members (workspace_id, user_id)
-VALUES ($1, $2)
-RETURNING id, workspace_id, user_id, joined_at
+INSERT INTO workspace_members (workspace_id, user_id, role)
+VALUES ($1, $2, $3)
+RETURNING id, workspace_id, user_id, joined_at, role
 `
 
 type AddWorkspaceMemberParams struct {
 	WorkspaceID uuid.UUID `json:"workspace_id"`
 	UserID      uuid.UUID `json:"user_id"`
+	Role        string    `json:"role"`
 }
 
 // ==================== WORKSPACE MEMBERS ====================
 func (q *Queries) AddWorkspaceMember(ctx context.Context, arg AddWorkspaceMemberParams) (WorkspaceMember, error) {
-	row := q.db.QueryRow(ctx, addWorkspaceMember, arg.WorkspaceID, arg.UserID)
+	row := q.db.QueryRow(ctx, addWorkspaceMember, arg.WorkspaceID, arg.UserID, arg.Role)
 	var i WorkspaceMember
 	err := row.Scan(
 		&i.ID,
 		&i.WorkspaceID,
 		&i.UserID,
 		&i.JoinedAt,
+		&i.Role,
 	)
 	return i, err
 }
@@ -98,6 +100,41 @@ func (q *Queries) CountUserWorkspacesFiltered(ctx context.Context, arg CountUser
 	return count, err
 }
 
+const countWorkspaceMembers = `-- name: CountWorkspaceMembers :one
+SELECT COUNT(*)
+FROM workspace_members wm
+JOIN users u ON wm.user_id = u.id
+WHERE wm.workspace_id = $1::uuid
+  AND ($2::text IS NULL
+    OR u.username ILIKE '%' || $2 || '%'
+    OR u.email ILIKE '%' || $2 || '%'
+    OR (u.first_name || ' ' || u.last_name) ILIKE '%' || $2 || '%')
+`
+
+type CountWorkspaceMembersParams struct {
+	WorkspaceID uuid.UUID   `json:"workspace_id"`
+	Search      pgtype.Text `json:"search"`
+}
+
+func (q *Queries) CountWorkspaceMembers(ctx context.Context, arg CountWorkspaceMembersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countWorkspaceMembers, arg.WorkspaceID, arg.Search)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countWorkspaceProjects = `-- name: CountWorkspaceProjects :one
+SELECT COUNT(*) FROM projects
+WHERE workspace_id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) CountWorkspaceProjects(ctx context.Context, workspaceID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countWorkspaceProjects, workspaceID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createWorkspace = `-- name: CreateWorkspace :one
 
 INSERT INTO workspaces (workspace_key, name, description, created_by)
@@ -132,6 +169,22 @@ func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const ensureWorkspaceMember = `-- name: EnsureWorkspaceMember :exec
+INSERT INTO workspace_members (workspace_id, user_id)
+VALUES ($1, $2)
+ON CONFLICT (workspace_id, user_id) DO NOTHING
+`
+
+type EnsureWorkspaceMemberParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) EnsureWorkspaceMember(ctx context.Context, arg EnsureWorkspaceMemberParams) error {
+	_, err := q.db.Exec(ctx, ensureWorkspaceMember, arg.WorkspaceID, arg.UserID)
+	return err
 }
 
 const getWorkspaceByID = `-- name: GetWorkspaceByID :one
@@ -179,7 +232,7 @@ func (q *Queries) GetWorkspaceByKey(ctx context.Context, workspaceKey string) (W
 }
 
 const getWorkspaceMember = `-- name: GetWorkspaceMember :one
-SELECT wm.id, wm.workspace_id, wm.user_id, wm.joined_at,
+SELECT wm.id, wm.workspace_id, wm.user_id, wm.joined_at, wm.role,
        u.username, u.email, u.first_name, u.last_name, u.avatar_url
 FROM workspace_members wm
 JOIN users u ON wm.user_id = u.id
@@ -196,6 +249,7 @@ type GetWorkspaceMemberRow struct {
 	WorkspaceID uuid.UUID          `json:"workspace_id"`
 	UserID      uuid.UUID          `json:"user_id"`
 	JoinedAt    pgtype.Timestamptz `json:"joined_at"`
+	Role        string             `json:"role"`
 	Username    string             `json:"username"`
 	Email       string             `json:"email"`
 	FirstName   string             `json:"first_name"`
@@ -211,6 +265,7 @@ func (q *Queries) GetWorkspaceMember(ctx context.Context, arg GetWorkspaceMember
 		&i.WorkspaceID,
 		&i.UserID,
 		&i.JoinedAt,
+		&i.Role,
 		&i.Username,
 		&i.Email,
 		&i.FirstName,
@@ -218,6 +273,25 @@ func (q *Queries) GetWorkspaceMember(ctx context.Context, arg GetWorkspaceMember
 		&i.AvatarUrl,
 	)
 	return i, err
+}
+
+const getWorkspaceMemberRole = `-- name: GetWorkspaceMemberRole :one
+SELECT wm.role
+FROM workspace_members wm
+JOIN workspaces w ON w.id = wm.workspace_id AND w.deleted_at IS NULL
+WHERE wm.workspace_id = $1 AND wm.user_id = $2
+`
+
+type GetWorkspaceMemberRoleParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) GetWorkspaceMemberRole(ctx context.Context, arg GetWorkspaceMemberRoleParams) (string, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceMemberRole, arg.WorkspaceID, arg.UserID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
 }
 
 const isWorkspaceMember = `-- name: IsWorkspaceMember :one
@@ -240,7 +314,7 @@ func (q *Queries) IsWorkspaceMember(ctx context.Context, arg IsWorkspaceMemberPa
 }
 
 const listAllWorkspaces = `-- name: ListAllWorkspaces :many
-SELECT w.id, w.workspace_key, w.name, w.description, w.created_by, w.created_at, w.updated_at, w.deleted_at
+SELECT w.id, w.workspace_key, w.name, w.description, w.created_by, w.created_at, w.updated_at, w.deleted_at, 'admin'::workspace_role AS role
 FROM workspaces w
 WHERE w.deleted_at IS NULL
 ORDER BY w.name ASC
@@ -252,15 +326,27 @@ type ListAllWorkspacesParams struct {
 	Offset int32 `json:"offset"`
 }
 
-func (q *Queries) ListAllWorkspaces(ctx context.Context, arg ListAllWorkspacesParams) ([]Workspace, error) {
+type ListAllWorkspacesRow struct {
+	ID           uuid.UUID          `json:"id"`
+	WorkspaceKey string             `json:"workspace_key"`
+	Name         string             `json:"name"`
+	Description  pgtype.Text        `json:"description"`
+	CreatedBy    uuid.UUID          `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	Role         string             `json:"role"`
+}
+
+func (q *Queries) ListAllWorkspaces(ctx context.Context, arg ListAllWorkspacesParams) ([]ListAllWorkspacesRow, error) {
 	rows, err := q.db.Query(ctx, listAllWorkspaces, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Workspace{}
+	items := []ListAllWorkspacesRow{}
 	for rows.Next() {
-		var i Workspace
+		var i ListAllWorkspacesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceKey,
@@ -270,6 +356,7 @@ func (q *Queries) ListAllWorkspaces(ctx context.Context, arg ListAllWorkspacesPa
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Role,
 		); err != nil {
 			return nil, err
 		}
@@ -282,7 +369,9 @@ func (q *Queries) ListAllWorkspaces(ctx context.Context, arg ListAllWorkspacesPa
 }
 
 const listAllWorkspacesFiltered = `-- name: ListAllWorkspacesFiltered :many
-SELECT w.id, w.workspace_key, w.name, w.description, w.created_by, w.created_at, w.updated_at, w.deleted_at
+SELECT w.id, w.workspace_key, w.name, w.description, w.created_by, w.created_at, w.updated_at, w.deleted_at, 'admin'::workspace_role AS role,
+       (SELECT COUNT(*) FROM workspace_members c WHERE c.workspace_id = w.id)::bigint AS member_count,
+       (SELECT COUNT(*) FROM projects p WHERE p.workspace_id = w.id AND p.deleted_at IS NULL)::bigint AS project_count
 FROM workspaces w
 WHERE w.deleted_at IS NULL
   AND ($3::text IS NULL OR w.name ILIKE '%' || $3 || '%' OR w.workspace_key ILIKE '%' || $3 || '%' OR w.description ILIKE '%' || $3 || '%')
@@ -296,15 +385,29 @@ type ListAllWorkspacesFilteredParams struct {
 	Search pgtype.Text `json:"search"`
 }
 
-func (q *Queries) ListAllWorkspacesFiltered(ctx context.Context, arg ListAllWorkspacesFilteredParams) ([]Workspace, error) {
+type ListAllWorkspacesFilteredRow struct {
+	ID           uuid.UUID          `json:"id"`
+	WorkspaceKey string             `json:"workspace_key"`
+	Name         string             `json:"name"`
+	Description  pgtype.Text        `json:"description"`
+	CreatedBy    uuid.UUID          `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	Role         string             `json:"role"`
+	MemberCount  int64              `json:"member_count"`
+	ProjectCount int64              `json:"project_count"`
+}
+
+func (q *Queries) ListAllWorkspacesFiltered(ctx context.Context, arg ListAllWorkspacesFilteredParams) ([]ListAllWorkspacesFilteredRow, error) {
 	rows, err := q.db.Query(ctx, listAllWorkspacesFiltered, arg.Limit, arg.Offset, arg.Search)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Workspace{}
+	items := []ListAllWorkspacesFilteredRow{}
 	for rows.Next() {
-		var i Workspace
+		var i ListAllWorkspacesFilteredRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceKey,
@@ -314,6 +417,9 @@ func (q *Queries) ListAllWorkspacesFiltered(ctx context.Context, arg ListAllWork
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Role,
+			&i.MemberCount,
+			&i.ProjectCount,
 		); err != nil {
 			return nil, err
 		}
@@ -326,7 +432,7 @@ func (q *Queries) ListAllWorkspacesFiltered(ctx context.Context, arg ListAllWork
 }
 
 const listUserWorkspaces = `-- name: ListUserWorkspaces :many
-SELECT w.id, w.workspace_key, w.name, w.description, w.created_by, w.created_at, w.updated_at, w.deleted_at
+SELECT w.id, w.workspace_key, w.name, w.description, w.created_by, w.created_at, w.updated_at, w.deleted_at, wm.role
 FROM workspaces w
 JOIN workspace_members wm ON w.id = wm.workspace_id
 WHERE wm.user_id = $1 AND w.deleted_at IS NULL
@@ -340,15 +446,27 @@ type ListUserWorkspacesParams struct {
 	Offset int32     `json:"offset"`
 }
 
-func (q *Queries) ListUserWorkspaces(ctx context.Context, arg ListUserWorkspacesParams) ([]Workspace, error) {
+type ListUserWorkspacesRow struct {
+	ID           uuid.UUID          `json:"id"`
+	WorkspaceKey string             `json:"workspace_key"`
+	Name         string             `json:"name"`
+	Description  pgtype.Text        `json:"description"`
+	CreatedBy    uuid.UUID          `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	Role         string             `json:"role"`
+}
+
+func (q *Queries) ListUserWorkspaces(ctx context.Context, arg ListUserWorkspacesParams) ([]ListUserWorkspacesRow, error) {
 	rows, err := q.db.Query(ctx, listUserWorkspaces, arg.UserID, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Workspace{}
+	items := []ListUserWorkspacesRow{}
 	for rows.Next() {
-		var i Workspace
+		var i ListUserWorkspacesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceKey,
@@ -358,6 +476,7 @@ func (q *Queries) ListUserWorkspaces(ctx context.Context, arg ListUserWorkspaces
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Role,
 		); err != nil {
 			return nil, err
 		}
@@ -370,7 +489,11 @@ func (q *Queries) ListUserWorkspaces(ctx context.Context, arg ListUserWorkspaces
 }
 
 const listUserWorkspacesFiltered = `-- name: ListUserWorkspacesFiltered :many
-SELECT w.id, w.workspace_key, w.name, w.description, w.created_by, w.created_at, w.updated_at, w.deleted_at
+SELECT w.id, w.workspace_key, w.name, w.description, w.created_by, w.created_at, w.updated_at, w.deleted_at, wm.role,
+       (SELECT COUNT(*) FROM workspace_members c WHERE c.workspace_id = w.id)::bigint AS member_count,
+       (SELECT COUNT(*) FROM projects p
+        JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = wm.user_id
+        WHERE p.workspace_id = w.id AND p.deleted_at IS NULL)::bigint AS project_count
 FROM workspaces w
 JOIN workspace_members wm ON w.id = wm.workspace_id
 WHERE wm.user_id = $1 AND w.deleted_at IS NULL
@@ -386,7 +509,22 @@ type ListUserWorkspacesFilteredParams struct {
 	Search pgtype.Text `json:"search"`
 }
 
-func (q *Queries) ListUserWorkspacesFiltered(ctx context.Context, arg ListUserWorkspacesFilteredParams) ([]Workspace, error) {
+type ListUserWorkspacesFilteredRow struct {
+	ID           uuid.UUID          `json:"id"`
+	WorkspaceKey string             `json:"workspace_key"`
+	Name         string             `json:"name"`
+	Description  pgtype.Text        `json:"description"`
+	CreatedBy    uuid.UUID          `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	Role         string             `json:"role"`
+	MemberCount  int64              `json:"member_count"`
+	ProjectCount int64              `json:"project_count"`
+}
+
+// project_count counts only the projects the user can open.
+func (q *Queries) ListUserWorkspacesFiltered(ctx context.Context, arg ListUserWorkspacesFilteredParams) ([]ListUserWorkspacesFilteredRow, error) {
 	rows, err := q.db.Query(ctx, listUserWorkspacesFiltered,
 		arg.UserID,
 		arg.Limit,
@@ -397,9 +535,9 @@ func (q *Queries) ListUserWorkspacesFiltered(ctx context.Context, arg ListUserWo
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Workspace{}
+	items := []ListUserWorkspacesFilteredRow{}
 	for rows.Next() {
-		var i Workspace
+		var i ListUserWorkspacesFilteredRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceKey,
@@ -409,6 +547,9 @@ func (q *Queries) ListUserWorkspacesFiltered(ctx context.Context, arg ListUserWo
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Role,
+			&i.MemberCount,
+			&i.ProjectCount,
 		); err != nil {
 			return nil, err
 		}
@@ -420,20 +561,74 @@ func (q *Queries) ListUserWorkspacesFiltered(ctx context.Context, arg ListUserWo
 	return items, nil
 }
 
+const listWorkspaceMemberProjects = `-- name: ListWorkspaceMemberProjects :many
+SELECT p.project_key, p.name, pm.role
+FROM project_members pm
+JOIN projects p ON p.id = pm.project_id
+WHERE p.workspace_id = $1 AND pm.user_id = $2 AND p.deleted_at IS NULL
+ORDER BY p.name ASC
+`
+
+type ListWorkspaceMemberProjectsParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+}
+
+type ListWorkspaceMemberProjectsRow struct {
+	ProjectKey string `json:"project_key"`
+	Name       string `json:"name"`
+	Role       string `json:"role"`
+}
+
+// Live projects in the workspace the user is a member of: what removing them
+// from the workspace would take away.
+func (q *Queries) ListWorkspaceMemberProjects(ctx context.Context, arg ListWorkspaceMemberProjectsParams) ([]ListWorkspaceMemberProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceMemberProjects, arg.WorkspaceID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorkspaceMemberProjectsRow{}
+	for rows.Next() {
+		var i ListWorkspaceMemberProjectsRow
+		if err := rows.Scan(&i.ProjectKey, &i.Name, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkspaceMembers = `-- name: ListWorkspaceMembers :many
-SELECT wm.id, wm.workspace_id, wm.user_id, wm.joined_at,
+SELECT wm.id, wm.workspace_id, wm.user_id, wm.joined_at, wm.role,
        u.username, u.email, u.first_name, u.last_name, u.avatar_url
 FROM workspace_members wm
 JOIN users u ON wm.user_id = u.id
-WHERE wm.workspace_id = $1
-ORDER BY wm.joined_at ASC
+WHERE wm.workspace_id = $1::uuid
+  AND ($2::text IS NULL
+    OR u.username ILIKE '%' || $2 || '%'
+    OR u.email ILIKE '%' || $2 || '%'
+    OR (u.first_name || ' ' || u.last_name) ILIKE '%' || $2 || '%')
+ORDER BY wm.role DESC, u.first_name ASC, u.last_name ASC, u.username ASC
+LIMIT $4::int OFFSET $3::int
 `
+
+type ListWorkspaceMembersParams struct {
+	WorkspaceID uuid.UUID   `json:"workspace_id"`
+	Search      pgtype.Text `json:"search"`
+	PageOffset  int32       `json:"page_offset"`
+	PageSize    pgtype.Int4 `json:"page_size"`
+}
 
 type ListWorkspaceMembersRow struct {
 	ID          uuid.UUID          `json:"id"`
 	WorkspaceID uuid.UUID          `json:"workspace_id"`
 	UserID      uuid.UUID          `json:"user_id"`
 	JoinedAt    pgtype.Timestamptz `json:"joined_at"`
+	Role        string             `json:"role"`
 	Username    string             `json:"username"`
 	Email       string             `json:"email"`
 	FirstName   string             `json:"first_name"`
@@ -441,8 +636,14 @@ type ListWorkspaceMembersRow struct {
 	AvatarUrl   pgtype.Text        `json:"avatar_url"`
 }
 
-func (q *Queries) ListWorkspaceMembers(ctx context.Context, workspaceID uuid.UUID) ([]ListWorkspaceMembersRow, error) {
-	rows, err := q.db.Query(ctx, listWorkspaceMembers, workspaceID)
+// Admins first, then by name. A NULL page_size returns every match.
+func (q *Queries) ListWorkspaceMembers(ctx context.Context, arg ListWorkspaceMembersParams) ([]ListWorkspaceMembersRow, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceMembers,
+		arg.WorkspaceID,
+		arg.Search,
+		arg.PageOffset,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -455,6 +656,7 @@ func (q *Queries) ListWorkspaceMembers(ctx context.Context, workspaceID uuid.UUI
 			&i.WorkspaceID,
 			&i.UserID,
 			&i.JoinedAt,
+			&i.Role,
 			&i.Username,
 			&i.Email,
 			&i.FirstName,
@@ -471,9 +673,18 @@ func (q *Queries) ListWorkspaceMembers(ctx context.Context, workspaceID uuid.UUI
 	return items, nil
 }
 
-const removeWorkspaceMember = `-- name: RemoveWorkspaceMember :exec
-DELETE FROM workspace_members
-WHERE workspace_id = $1 AND user_id = $2
+const removeWorkspaceMember = `-- name: RemoveWorkspaceMember :execrows
+WITH dropped AS (
+    DELETE FROM project_members pm
+    USING projects p
+    WHERE pm.project_id = p.id
+      AND p.workspace_id = $1::uuid
+      AND pm.user_id = $2::uuid
+    RETURNING pm.id
+)
+DELETE FROM workspace_members wm
+WHERE wm.workspace_id = $1::uuid
+  AND wm.user_id = $2::uuid
 `
 
 type RemoveWorkspaceMemberParams struct {
@@ -481,9 +692,134 @@ type RemoveWorkspaceMemberParams struct {
 	UserID      uuid.UUID `json:"user_id"`
 }
 
-func (q *Queries) RemoveWorkspaceMember(ctx context.Context, arg RemoveWorkspaceMemberParams) error {
-	_, err := q.db.Exec(ctx, removeWorkspaceMember, arg.WorkspaceID, arg.UserID)
-	return err
+// Also drops the user's memberships in the workspace's projects (deleted ones
+// included), so project members always stay a subset of workspace members.
+func (q *Queries) RemoveWorkspaceMember(ctx context.Context, arg RemoveWorkspaceMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeWorkspaceMember, arg.WorkspaceID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const searchUsersOutsideWorkspace = `-- name: SearchUsersOutsideWorkspace :many
+SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.user_type, u.avatar_url, u.created_at
+FROM users u
+WHERE u.deactivated_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM workspace_members wm
+    WHERE wm.workspace_id = $1::uuid AND wm.user_id = u.id)
+  AND (u.username ILIKE '%' || $2::text || '%'
+    OR u.email ILIKE '%' || $2::text || '%'
+    OR (u.first_name || ' ' || u.last_name) ILIKE '%' || $2::text || '%')
+ORDER BY u.username ASC
+LIMIT 20
+`
+
+type SearchUsersOutsideWorkspaceParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Query       string    `json:"query"`
+}
+
+type SearchUsersOutsideWorkspaceRow struct {
+	ID        uuid.UUID          `json:"id"`
+	Username  string             `json:"username"`
+	Email     string             `json:"email"`
+	FirstName string             `json:"first_name"`
+	LastName  string             `json:"last_name"`
+	UserType  string             `json:"user_type"`
+	AvatarUrl pgtype.Text        `json:"avatar_url"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+// Active users matching the query who aren't in the workspace yet: the pool a workspace admin adds from.
+func (q *Queries) SearchUsersOutsideWorkspace(ctx context.Context, arg SearchUsersOutsideWorkspaceParams) ([]SearchUsersOutsideWorkspaceRow, error) {
+	rows, err := q.db.Query(ctx, searchUsersOutsideWorkspace, arg.WorkspaceID, arg.Query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchUsersOutsideWorkspaceRow{}
+	for rows.Next() {
+		var i SearchUsersOutsideWorkspaceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Email,
+			&i.FirstName,
+			&i.LastName,
+			&i.UserType,
+			&i.AvatarUrl,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchWorkspaceMemberUsers = `-- name: SearchWorkspaceMemberUsers :many
+SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.user_type, u.avatar_url, u.created_at
+FROM users u
+JOIN workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = $1
+WHERE u.deactivated_at IS NULL
+  AND (u.username ILIKE '%' || $2::text || '%'
+    OR u.email ILIKE '%' || $2::text || '%'
+    OR u.first_name ILIKE '%' || $2::text || '%'
+    OR u.last_name ILIKE '%' || $2::text || '%'
+    OR (u.first_name || ' ' || u.last_name) ILIKE '%' || $2::text || '%')
+ORDER BY u.username ASC
+LIMIT 20
+`
+
+type SearchWorkspaceMemberUsersParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Query       string    `json:"query"`
+}
+
+type SearchWorkspaceMemberUsersRow struct {
+	ID        uuid.UUID          `json:"id"`
+	Username  string             `json:"username"`
+	Email     string             `json:"email"`
+	FirstName string             `json:"first_name"`
+	LastName  string             `json:"last_name"`
+	UserType  string             `json:"user_type"`
+	AvatarUrl pgtype.Text        `json:"avatar_url"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+// Workspace members matching the query: the pool a project admin can add from.
+func (q *Queries) SearchWorkspaceMemberUsers(ctx context.Context, arg SearchWorkspaceMemberUsersParams) ([]SearchWorkspaceMemberUsersRow, error) {
+	rows, err := q.db.Query(ctx, searchWorkspaceMemberUsers, arg.WorkspaceID, arg.Query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchWorkspaceMemberUsersRow{}
+	for rows.Next() {
+		var i SearchWorkspaceMemberUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Email,
+			&i.FirstName,
+			&i.LastName,
+			&i.UserType,
+			&i.AvatarUrl,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const softDeleteWorkspace = `-- name: SoftDeleteWorkspace :exec
@@ -526,6 +862,26 @@ func (q *Queries) UpdateWorkspace(ctx context.Context, arg UpdateWorkspaceParams
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const updateWorkspaceMemberRole = `-- name: UpdateWorkspaceMemberRole :execrows
+UPDATE workspace_members
+SET role = $3
+WHERE workspace_id = $1 AND user_id = $2
+`
+
+type UpdateWorkspaceMemberRoleParams struct {
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Role        string    `json:"role"`
+}
+
+func (q *Queries) UpdateWorkspaceMemberRole(ctx context.Context, arg UpdateWorkspaceMemberRoleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateWorkspaceMemberRole, arg.WorkspaceID, arg.UserID, arg.Role)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const workspaceKeyExists = `-- name: WorkspaceKeyExists :one

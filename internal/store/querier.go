@@ -25,9 +25,6 @@ type Querier interface {
 	AddPersonalAccessTokenProject(ctx context.Context, arg AddPersonalAccessTokenProjectParams) error
 	// ==================== PROJECT MEMBERS ====================
 	AddProjectMember(ctx context.Context, arg AddProjectMemberParams) (ProjectMember, error)
-	// Adds every member of the project as a member of the workspace, skipping any
-	// who are already members. Used when moving a project to keep members' access.
-	AddProjectMembersToWorkspace(ctx context.Context, arg AddProjectMembersToWorkspaceParams) error
 	// ==================== TASK ASSIGNEES ====================
 	AddTaskAssignee(ctx context.Context, arg AddTaskAssigneeParams) (TaskAssignee, error)
 	AddTaskBlocker(ctx context.Context, arg AddTaskBlockerParams) (int64, error)
@@ -102,6 +99,8 @@ type Querier interface {
 	CountUsers(ctx context.Context) (int64, error)
 	CountVisitedStates(ctx context.Context, arg CountVisitedStatesParams) (int64, error)
 	CountWorkflowEnforcedProjects(ctx context.Context) (int64, error)
+	CountWorkspaceMembers(ctx context.Context, arg CountWorkspaceMembersParams) (int64, error)
+	CountWorkspaceProjects(ctx context.Context, workspaceID uuid.UUID) (int64, error)
 	CountWorkspaces(ctx context.Context) (int64, error)
 	// ==================== ACTIVITY LOG ====================
 	CreateActivityLog(ctx context.Context, arg CreateActivityLogParams) (ActivityLog, error)
@@ -161,6 +160,7 @@ type Querier interface {
 	DeleteWorkflowTransitions(ctx context.Context, projectID uuid.UUID) error
 	// Turns a subtask back into a top-level task, only if it belongs to parent_id.
 	DetachSubtask(ctx context.Context, arg DetachSubtaskParams) (int64, error)
+	EnsureWorkspaceMember(ctx context.Context, arg EnsureWorkspaceMemberParams) error
 	// ==================== TASK FOLLOWERS ====================
 	FollowTask(ctx context.Context, arg FollowTaskParams) error
 	GetAdminUserDetail(ctx context.Context, id uuid.UUID) (GetAdminUserDetailRow, error)
@@ -175,6 +175,8 @@ type Querier interface {
 	GetCycleMetrics(ctx context.Context, cycleID uuid.UUID) (GetCycleMetricsRow, error)
 	GetCycleStateBreakdown(ctx context.Context, cycleID uuid.UUID) ([]GetCycleStateBreakdownRow, error)
 	GetDefaultProjectState(ctx context.Context, projectID uuid.UUID) (ProjectState, error)
+	// The user's role in a project behind the workspace boundary (see the project_access view).
+	GetEffectiveProjectRole(ctx context.Context, arg GetEffectiveProjectRoleParams) (string, error)
 	GetLastActivityChecksum(ctx context.Context, taskID uuid.UUID) (string, error)
 	// COALESCE the joined user fields because LEFT JOIN on nullable lead_id would
 	// otherwise trip sqlc's (column-nullability-based) assumption that the fields
@@ -227,6 +229,7 @@ type Querier interface {
 	GetWorkspaceByID(ctx context.Context, id uuid.UUID) (Workspace, error)
 	GetWorkspaceByKey(ctx context.Context, workspaceKey string) (Workspace, error)
 	GetWorkspaceMember(ctx context.Context, arg GetWorkspaceMemberParams) (GetWorkspaceMemberRow, error)
+	GetWorkspaceMemberRole(ctx context.Context, arg GetWorkspaceMemberRoleParams) (string, error)
 	HasCommentReaction(ctx context.Context, arg HasCommentReactionParams) (bool, error)
 	HasTaskLabel(ctx context.Context, arg HasTaskLabelParams) (bool, error)
 	HasTaskReaction(ctx context.Context, arg HasTaskReactionParams) (bool, error)
@@ -244,8 +247,8 @@ type Querier interface {
 	ListActiveRefreshTokens(ctx context.Context, arg ListActiveRefreshTokensParams) ([]ListActiveRefreshTokensRow, error)
 	ListAllProjects(ctx context.Context, arg ListAllProjectsParams) ([]ListAllProjectsRow, error)
 	ListAllProjectsFiltered(ctx context.Context, arg ListAllProjectsFilteredParams) ([]ListAllProjectsFilteredRow, error)
-	ListAllWorkspaces(ctx context.Context, arg ListAllWorkspacesParams) ([]Workspace, error)
-	ListAllWorkspacesFiltered(ctx context.Context, arg ListAllWorkspacesFilteredParams) ([]Workspace, error)
+	ListAllWorkspaces(ctx context.Context, arg ListAllWorkspacesParams) ([]ListAllWorkspacesRow, error)
+	ListAllWorkspacesFiltered(ctx context.Context, arg ListAllWorkspacesFilteredParams) ([]ListAllWorkspacesFilteredRow, error)
 	// Filtered list and count are now built dynamically by internal/store/tasks_filter.go
 	// from a FilterTree. The projection here is documented for reference by that runner.
 	ListAssigneesForTasks(ctx context.Context, taskIds []uuid.UUID) ([]ListAssigneesForTasksRow, error)
@@ -288,7 +291,7 @@ type Querier interface {
 	// Project members who are NOT members of the given workspace. Used to preview
 	// who would lose visibility of the project when it moves to that workspace.
 	ListProjectMembersMissingFromWorkspace(ctx context.Context, arg ListProjectMembersMissingFromWorkspaceParams) ([]ListProjectMembersMissingFromWorkspaceRow, error)
-	// The given users who can open the project (members or global admins) and aren't deactivated.
+	// The given users who can open the project (see project_access, or global admins) and aren't deactivated.
 	ListProjectMentionable(ctx context.Context, arg ListProjectMentionableParams) ([]uuid.UUID, error)
 	ListProjectModules(ctx context.Context, arg ListProjectModulesParams) ([]ListProjectModulesRow, error)
 	// Optional case-insensitive search over the title and the page's visible text
@@ -348,8 +351,9 @@ type Querier interface {
 	ListUserActivityDates(ctx context.Context, arg ListUserActivityDatesParams) ([]ListUserActivityDatesRow, error)
 	ListUserProjects(ctx context.Context, arg ListUserProjectsParams) ([]ListUserProjectsRow, error)
 	ListUserProjectsFiltered(ctx context.Context, arg ListUserProjectsFilteredParams) ([]ListUserProjectsFilteredRow, error)
-	ListUserWorkspaces(ctx context.Context, arg ListUserWorkspacesParams) ([]Workspace, error)
-	ListUserWorkspacesFiltered(ctx context.Context, arg ListUserWorkspacesFilteredParams) ([]Workspace, error)
+	ListUserWorkspaces(ctx context.Context, arg ListUserWorkspacesParams) ([]ListUserWorkspacesRow, error)
+	// project_count counts only the projects the user can open.
+	ListUserWorkspacesFiltered(ctx context.Context, arg ListUserWorkspacesFilteredParams) ([]ListUserWorkspacesFilteredRow, error)
 	ListUsersByEmailInsensitive(ctx context.Context, lower string) ([]ListUsersByEmailInsensitiveRow, error)
 	ListUsersPaginated(ctx context.Context, arg ListUsersPaginatedParams) ([]ListUsersPaginatedRow, error)
 	ListWorkflowStateActions(ctx context.Context, projectID uuid.UUID) ([]WorkflowStateAction, error)
@@ -357,7 +361,11 @@ type Querier interface {
 	ListWorkflowTransitionMovers(ctx context.Context, projectID uuid.UUID) ([]WorkflowTransitionMover, error)
 	ListWorkflowTransitionRequirements(ctx context.Context, projectID uuid.UUID) ([]WorkflowTransitionRequirement, error)
 	ListWorkflowTransitions(ctx context.Context, projectID uuid.UUID) ([]WorkflowTransition, error)
-	ListWorkspaceMembers(ctx context.Context, workspaceID uuid.UUID) ([]ListWorkspaceMembersRow, error)
+	// Live projects in the workspace the user is a member of: what removing them
+	// from the workspace would take away.
+	ListWorkspaceMemberProjects(ctx context.Context, arg ListWorkspaceMemberProjectsParams) ([]ListWorkspaceMemberProjectsRow, error)
+	// Admins first, then by name. A NULL page_size returns every match.
+	ListWorkspaceMembers(ctx context.Context, arg ListWorkspaceMembersParams) ([]ListWorkspaceMembersRow, error)
 	// ==================== NOTIFICATIONS ====================
 	// Serializes find-or-create per (recipient, task) so concurrent activity can't create duplicate rows.
 	LockNotificationSlot(ctx context.Context, arg LockNotificationSlotParams) error
@@ -376,6 +384,9 @@ type Querier interface {
 	MergeCopyWorkspaceMembers(ctx context.Context, arg MergeCopyWorkspaceMembersParams) (int64, error)
 	MergeFollowSourceTasks(ctx context.Context, arg MergeFollowSourceTasksParams) (int64, error)
 	ModulesCreatedPerDay(ctx context.Context, arg ModulesCreatedPerDayParams) ([]ModulesCreatedPerDayRow, error)
+	// Members missing from the destination workspace are added to it when
+	// add_members is true, otherwise dropped from the project.
+	MoveProjectToWorkspace(ctx context.Context, arg MoveProjectToWorkspaceParams) (Project, error)
 	// Move a task to a different project, assigning a new project-local task number
 	// and state. Cycle/module links and labels are handled separately by the caller.
 	MoveTask(ctx context.Context, arg MoveTaskParams) (MoveTaskRow, error)
@@ -403,7 +414,9 @@ type Querier interface {
 	RemoveTaskFromCycle(ctx context.Context, arg RemoveTaskFromCycleParams) error
 	RemoveTaskLabel(ctx context.Context, arg RemoveTaskLabelParams) error
 	RemoveTaskReaction(ctx context.Context, arg RemoveTaskReactionParams) error
-	RemoveWorkspaceMember(ctx context.Context, arg RemoveWorkspaceMemberParams) error
+	// Also drops the user's memberships in the workspace's projects (deleted ones
+	// included), so project members always stay a subset of workspace members.
+	RemoveWorkspaceMember(ctx context.Context, arg RemoveWorkspaceMemberParams) (int64, error)
 	RenameAssistantConversation(ctx context.Context, arg RenameAssistantConversationParams) (int64, error)
 	// Pass a JSON array of {id, new_position} objects.
 	ReorderProjectViews(ctx context.Context, arg ReorderProjectViewsParams) error
@@ -421,7 +434,11 @@ type Querier interface {
 	// ==================== GLOBAL SEARCH ====================
 	// Matches projects by key, name, or description across projects the user is a member of.
 	SearchUserProjects(ctx context.Context, arg SearchUserProjectsParams) ([]SearchUserProjectsRow, error)
+	// Active users matching the query who aren't in the workspace yet: the pool a workspace admin adds from.
+	SearchUsersOutsideWorkspace(ctx context.Context, arg SearchUsersOutsideWorkspaceParams) ([]SearchUsersOutsideWorkspaceRow, error)
 	SearchUsersPaginated(ctx context.Context, arg SearchUsersPaginatedParams) ([]SearchUsersPaginatedRow, error)
+	// Workspace members matching the query: the pool a project admin can add from.
+	SearchWorkspaceMemberUsers(ctx context.Context, arg SearchWorkspaceMemberUsersParams) ([]SearchWorkspaceMemberUsersRow, error)
 	// Marks exactly one state as default for the project, clearing any previous
 	// default. Atomic in a single statement (no transaction needed).
 	SetDefaultProjectState(ctx context.Context, arg SetDefaultProjectStateParams) error
@@ -467,7 +484,6 @@ type Querier interface {
 	UpdateProjectMemberRole(ctx context.Context, arg UpdateProjectMemberRoleParams) error
 	UpdateProjectState(ctx context.Context, arg UpdateProjectStateParams) (ProjectState, error)
 	UpdateProjectView(ctx context.Context, arg UpdateProjectViewParams) (UpdateProjectViewRow, error)
-	UpdateProjectWorkspace(ctx context.Context, arg UpdateProjectWorkspaceParams) (Project, error)
 	UpdateTask(ctx context.Context, arg UpdateTaskParams) (UpdateTaskRow, error)
 	UpdateTaskTemplate(ctx context.Context, arg UpdateTaskTemplateParams) (TaskTemplate, error)
 	UpdateUserAvatarURL(ctx context.Context, arg UpdateUserAvatarURLParams) error
@@ -475,6 +491,7 @@ type Querier interface {
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
 	UpdateUserType(ctx context.Context, arg UpdateUserTypeParams) error
 	UpdateWorkspace(ctx context.Context, arg UpdateWorkspaceParams) (Workspace, error)
+	UpdateWorkspaceMemberRole(ctx context.Context, arg UpdateWorkspaceMemberRoleParams) (int64, error)
 	// Whether a project-limited token may read an upload: its own, or attached, embedded or used as an icon/cover in one of the projects.
 	UploadVisibleInProjects(ctx context.Context, arg UploadVisibleInProjectsParams) (pgtype.Bool, error)
 	UpsertProjectWorkflow(ctx context.Context, projectID uuid.UUID) error

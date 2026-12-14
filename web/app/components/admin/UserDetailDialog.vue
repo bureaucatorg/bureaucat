@@ -228,7 +228,7 @@ watch(
           <p v-if="detail.workspaces.length === 0" class="text-sm text-muted-foreground">None</p>
           <div v-else class="flex flex-wrap gap-1.5">
             <Badge v-for="w in detail.workspaces" :key="w.workspace_key" variant="secondary">
-              {{ w.name }}
+              {{ w.name }}<span v-if="w.role === 'admin'" class="ml-1 text-muted-foreground">· admin</span>
             </Badge>
           </div>
         </div>

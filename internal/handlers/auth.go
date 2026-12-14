@@ -424,6 +424,7 @@ func (h *AuthHandler) MyTasks(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
+	isAdmin := c.Request().Header.Get(auth.HeaderUserType) == "admin"
 
 	tasks, err := h.store.ListTasksByAssignee(ctx, store.ListTasksByAssigneeParams{
 		UserID:            userID,
@@ -431,6 +432,7 @@ func (h *AuthHandler) MyTasks(c *echo.Context) error {
 		Offset:            int32(offset),
 		WorkspaceID:       workspaceParam,
 		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
+		IsAdmin:           isAdmin,
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list tasks")
@@ -440,6 +442,7 @@ func (h *AuthHandler) MyTasks(c *echo.Context) error {
 		UserID:            userID,
 		WorkspaceID:       workspaceParam,
 		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
+		IsAdmin:           isAdmin,
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to count tasks")

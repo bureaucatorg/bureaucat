@@ -18,6 +18,8 @@ sql:
             go_type: "string"
           - db_type: "project_role"
             go_type: "string"
+          - db_type: "workspace_role"
+            go_type: "string"
           - db_type: "state_type"
             go_type: "string"
           - db_type: "activity_type"

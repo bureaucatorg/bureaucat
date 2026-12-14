@@ -73,14 +73,14 @@ func ProjectMiddleware(queryer store.Querier) echo.MiddlewareFunc {
 				}
 			}
 
-			// Admin users can access all projects with admin role
+			// Global admins get admin everywhere; others need workspace membership
+			// plus a project role, or a workspace admin role.
 			userType := c.Request().Header.Get(HeaderUserType)
 			var role string
 			if userType == "admin" {
 				role = "admin"
 			} else {
-				// Check if user is a member of the project
-				role, err = queryer.GetProjectMemberRole(ctx, store.GetProjectMemberRoleParams{
+				role, err = queryer.GetEffectiveProjectRole(ctx, store.GetEffectiveProjectRoleParams{
 					ProjectID: project.ID,
 					UserID:    userID,
 				})

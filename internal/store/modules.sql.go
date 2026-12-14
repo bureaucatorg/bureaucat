@@ -367,7 +367,7 @@ SELECT m.id, m.project_id, m.title, m.description, m.status,
        COALESCE(lu.email,      '')::text AS lead_email
 FROM modules m
 JOIN projects p ON m.project_id = p.id AND p.deleted_at IS NULL
-JOIN project_members pm ON p.id = pm.project_id AND pm.user_id = $1
+JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = $1
 LEFT JOIN users lu ON m.lead_id = lu.id
 LEFT JOIN LATERAL (
     SELECT COUNT(*)::int                                         AS total_tasks,

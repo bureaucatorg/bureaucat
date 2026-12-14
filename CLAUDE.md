@@ -126,6 +126,17 @@ GET|PUT        /api/v1/admin/settings/pat   # max_lifetime_days (null = no limit
 ```
 A grant is none/read/write per category (`internal/auth/pat_grant.go`) plus all or selected projects. With selected projects, Tasks/Pages/Cycles/Modules/Views/Project settings are set per project (`personal_access_token_projects.permissions`) and the other five stay token-wide; `ProjectMiddleware` checks `AllowsRouteInProject`, task moves need Tasks write on both ends, and cross-project lists filter by the matching category via `AllowedProjectIDsFor`. `internal/auth/pat_routes.go` maps every route to its category; `EnforcePATPermissions` refuses unmapped routes, and `pat_routes_drift_test.go` fails when a route is neither mapped nor in `patDeniedRoutes`. The grant rides in the request context: `ProjectMiddleware` 404s other projects, and cross-project queries take `allowed_project_ids` (nil = no limit). Expiry is required at creation (null only while no admin max) and can't be edited; effective access is still capped by the user's role.
 
+### Workspace Routes
+```
+GET|POST       /api/v1/workspaces                               # List (own, with caller's role) / create (global admin)
+GET|PATCH|DELETE /api/v1/workspaces/:key                        # Get / edit (workspace admin) / delete empty workspace (global admin)
+GET|POST       /api/v1/workspaces/:key/members                  # List (admins first; search, page/per_page, X-Total-Count) / add with role member|admin (workspace admin)
+PATCH|DELETE   /api/v1/workspaces/:key/members/:userId          # Change role / remove, also from its projects (workspace admin)
+GET            /api/v1/workspaces/:key/members/:userId/projects # Project memberships a removal would delete
+PATCH          /api/v1/projects/:key/workspace                  # Move project (global admin), missing_members=add|drop
+```
+Workspace membership is the access boundary. The `project_access` view (migration 0057) is the one definition of who can open a project: workspace admins are project admins, other workspace members keep their project role or are guests (read-only) on projects that aren't `is_private`. `ProjectMiddleware` (`GetEffectiveProjectRole`) and every cross-project list/search/dashboard read it; `project_members` stays for explicit membership (member lists, assignees, leads). Projects created before 0057 start private; new ones default to open. Project members are always workspace members: project member search/add only take workspace members, removal from a workspace deletes its project memberships, project creators are added to the workspace. Only workspace admins (and global admins) create projects. No default workspace; URLs stay flat and the switcher follows the open project or workspace. Pages: `/workspaces` (paginated directory, every user sees their own) and `/workspaces/:key` (Projects, Members, Settings tabs).
+
 ### Workflow Routes (project-scoped)
 ```
 GET    /api/v1/projects/:key/workflow          # Graph config + enabled (any project role)

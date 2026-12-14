@@ -67,6 +67,18 @@ useHead({
   title: computed(() => currentProject.value?.name ?? projectKey.value),
 });
 
+// Keep the sidebar switcher on the workspace of the project being viewed.
+const { workspaces: allWorkspaces, currentWorkspace, setCurrentWorkspace } = useWorkspaces();
+watch(
+  [() => currentProject.value?.workspace_id, allWorkspaces],
+  ([wsId]) => {
+    if (!wsId || currentWorkspace.value?.id === wsId) return;
+    const ws = allWorkspaces.value.find((w) => w.id === wsId);
+    if (ws) setCurrentWorkspace(ws);
+  },
+  { immediate: true }
+);
+
 const {
   tasks,
   loading: tasksLoading,

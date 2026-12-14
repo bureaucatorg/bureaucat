@@ -140,24 +140,27 @@ func (s *Server) registerRoutes() {
 			protected.POST("/uploads", s.uploadHandler.Upload)
 		}
 
-		// Workspace routes (authenticated). Workspaces house projects; membership
-		// governs visibility, and management is gated to global admins.
+		// Workspace routes (authenticated). Workspace membership is the access
+		// boundary for its projects; create/delete stay with global admins.
 		if s.workspaceHandler != nil {
 			protected.GET("/workspaces", s.workspaceHandler.ListWorkspaces)
 			protected.POST("/workspaces", s.workspaceHandler.CreateWorkspace, auth.AdminMiddleware())
 
 			// Workspace-specific routes (requires workspace membership; admins bypass)
 			workspaceGroup := protected.Group("/workspaces/:workspaceKey", auth.WorkspaceMiddleware(s.store))
+			wsAdmin := auth.WorkspaceAdminMiddleware()
 
 			workspaceGroup.GET("", s.workspaceHandler.GetWorkspace)
-			workspaceGroup.PATCH("", s.workspaceHandler.UpdateWorkspace, auth.AdminMiddleware())
+			workspaceGroup.PATCH("", s.workspaceHandler.UpdateWorkspace, wsAdmin)
 			workspaceGroup.DELETE("", s.workspaceHandler.DeleteWorkspace, auth.AdminMiddleware())
 
 			// Workspace members
 			workspaceGroup.GET("/members", s.workspaceHandler.ListMembers)
-			workspaceGroup.GET("/members/search", s.workspaceHandler.SearchUsers, auth.AdminMiddleware())
-			workspaceGroup.POST("/members", s.workspaceHandler.AddMember, auth.AdminMiddleware())
-			workspaceGroup.DELETE("/members/:userId", s.workspaceHandler.RemoveMember, auth.AdminMiddleware())
+			workspaceGroup.GET("/members/search", s.workspaceHandler.SearchUsers, wsAdmin)
+			workspaceGroup.POST("/members", s.workspaceHandler.AddMember, wsAdmin)
+			workspaceGroup.PATCH("/members/:userId", s.workspaceHandler.UpdateMemberRole, wsAdmin)
+			workspaceGroup.GET("/members/:userId/projects", s.workspaceHandler.ListMemberProjects, wsAdmin)
+			workspaceGroup.DELETE("/members/:userId", s.workspaceHandler.RemoveMember, wsAdmin)
 		}
 
 		// Project routes (authenticated)

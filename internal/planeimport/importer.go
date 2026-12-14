@@ -147,6 +147,18 @@ func Import(ctx context.Context, pool *pgxpool.Pool, adminUserID uuid.UUID, dump
 	}
 	log.Printf("Comments phase complete: %d created", result.CommentsCreated)
 
+	// Project members must also be members of the workspace.
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO workspace_members (workspace_id, user_id)
+		 SELECT DISTINCT p.workspace_id, pm.user_id
+		 FROM project_members pm JOIN projects p ON p.id = pm.project_id
+		 WHERE p.workspace_id = $1
+		 ON CONFLICT (workspace_id, user_id) DO NOTHING`,
+		workspaceID,
+	); err != nil {
+		return nil, fmt.Errorf("adding project members to workspace: %w", err)
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit transaction: %w", err)
 	}
@@ -367,6 +379,7 @@ func bulkImportProjects(ctx context.Context, tx pgx.Tx, planeProjects []map[stri
 		key     string
 		name    string
 		desc    string
+		private bool
 	}
 
 	var projects []newProject
@@ -407,6 +420,7 @@ func bulkImportProjects(ctx context.Context, tx pgx.Tx, planeProjects []map[stri
 			key:     uniqueKey,
 			name:    pp["name"],
 			desc:    pp["description"],
+			private: pp["network"] != "2", // Plane: 2 = public, 0 = secret
 		})
 		log.Printf("Created project: %s (%s)", pp["name"], uniqueKey)
 	}
@@ -422,12 +436,12 @@ func bulkImportProjects(ctx context.Context, tx pgx.Tx, planeProjects []map[stri
 		if p.desc != "" {
 			desc = &p.desc
 		}
-		projectRows[i] = []interface{}{p.id, p.key, p.name, desc, nil, nil, adminUserID, workspaceID}
+		projectRows[i] = []interface{}{p.id, p.key, p.name, desc, nil, nil, adminUserID, workspaceID, p.private}
 	}
 
 	_, err := tx.CopyFrom(ctx,
 		pgx.Identifier{"projects"},
-		[]string{"id", "project_key", "name", "description", "icon_id", "cover_id", "created_by", "workspace_id"},
+		[]string{"id", "project_key", "name", "description", "icon_id", "cover_id", "created_by", "workspace_id", "is_private"},
 		pgx.CopyFromRows(projectRows),
 	)
 	if err != nil {

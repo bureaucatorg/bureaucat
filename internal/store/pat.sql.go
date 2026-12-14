@@ -48,7 +48,7 @@ FROM projects p
 WHERE p.id = ANY($1::uuid[])
   AND p.deleted_at IS NULL
   AND ($2::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $3::uuid))
+      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = $3::uuid))
 `
 
 type CountGrantableProjectsParams struct {

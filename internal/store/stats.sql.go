@@ -442,7 +442,7 @@ JOIN workspaces w ON p.workspace_id = w.id
 WHERE p.deleted_at IS NULL AND w.deleted_at IS NULL
   AND ($1::uuid[] IS NULL OR p.id = ANY($1::uuid[]))
   AND ($2::uuid IS NULL OR EXISTS (
-      SELECT 1 FROM project_members vm WHERE vm.project_id = p.id AND vm.user_id = $2::uuid))
+      SELECT 1 FROM project_access vm WHERE vm.project_id = p.id AND vm.user_id = $2::uuid))
 ORDER BY p.project_key ASC
 `
 
@@ -482,7 +482,7 @@ SELECT u.username, u.email, u.first_name, u.last_name
 FROM users u
 WHERE ($1::uuid IS NULL OR EXISTS (
     SELECT 1 FROM project_members um
-    JOIN project_members vm ON vm.project_id = um.project_id
+    JOIN project_access vm ON vm.project_id = um.project_id
     JOIN projects p ON p.id = um.project_id AND p.deleted_at IS NULL
     WHERE um.user_id = u.id AND vm.user_id = $1::uuid))
   AND ($2::uuid[] IS NULL OR EXISTS (
@@ -536,7 +536,7 @@ WHERE w.deleted_at IS NULL
       SELECT 1 FROM projects ap WHERE ap.workspace_id = w.id AND ap.id = ANY($1::uuid[])))
   AND ($2::uuid IS NULL OR EXISTS (
       SELECT 1 FROM projects p
-      JOIN project_members vm ON vm.project_id = p.id
+      JOIN project_access vm ON vm.project_id = p.id
       WHERE p.workspace_id = w.id AND p.deleted_at IS NULL AND vm.user_id = $2::uuid))
 ORDER BY w.name ASC
 `
@@ -600,7 +600,7 @@ WHERE t.deleted_at IS NULL
            SELECT 1 FROM task_assignees fa JOIN users fu ON fa.user_id = fu.id
            WHERE fa.task_id = t.id AND fu.username = ANY($5::text[])))
   AND ($6::uuid IS NULL OR EXISTS (
-      SELECT 1 FROM project_members vm WHERE vm.project_id = p.id AND vm.user_id = $6::uuid))
+      SELECT 1 FROM project_access vm WHERE vm.project_id = p.id AND vm.user_id = $6::uuid))
 ORDER BY p.project_key ASC, t.task_number ASC
 `
 

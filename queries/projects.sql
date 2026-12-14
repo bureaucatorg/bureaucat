@@ -1,17 +1,17 @@
 -- ==================== PROJECTS ====================
 
 -- name: CreateProject :one
-INSERT INTO projects (project_key, name, description, icon_id, cover_id, created_by, workspace_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template;
+INSERT INTO projects (project_key, name, description, icon_id, cover_id, created_by, workspace_id, is_private)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private;
 
 -- name: GetProjectByID :one
-SELECT id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template
+SELECT id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private
 FROM projects
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetProjectByKey :one
-SELECT id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template
+SELECT id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private
 FROM projects
 WHERE project_key = $1 AND deleted_at IS NULL;
 
@@ -19,7 +19,7 @@ WHERE project_key = $1 AND deleted_at IS NULL;
 UPDATE projects
 SET disabled = sqlc.arg('disabled'), updated_at = NOW()
 WHERE id = sqlc.arg('id') AND deleted_at IS NULL
-RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template;
+RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private;
 
 -- name: UpdateProject :one
 UPDATE projects
@@ -28,15 +28,10 @@ SET name = COALESCE(sqlc.narg('name'), name),
     icon_id = COALESCE(sqlc.narg('icon_id'), icon_id),
     cover_id = COALESCE(sqlc.narg('cover_id'), cover_id),
     require_template = COALESCE(sqlc.narg('require_template'), require_template),
+    is_private = COALESCE(sqlc.narg('is_private'), is_private),
     updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template;
-
--- name: UpdateProjectWorkspace :one
-UPDATE projects
-SET workspace_id = $2, updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template;
+RETURNING id, project_key, name, description, icon_id, cover_id, created_by, created_at, updated_at, deleted_at, disabled, workspace_id, require_template, is_private;
 
 -- name: ListProjectMembersMissingFromWorkspace :many
 -- Project members who are NOT members of the given workspace. Used to preview
@@ -51,14 +46,36 @@ WHERE pm.project_id = $1
   )
 ORDER BY u.first_name ASC, u.last_name ASC;
 
--- name: AddProjectMembersToWorkspace :exec
--- Adds every member of the project as a member of the workspace, skipping any
--- who are already members. Used when moving a project to keep members' access.
-INSERT INTO workspace_members (workspace_id, user_id)
-SELECT $1, pm.user_id
-FROM project_members pm
-WHERE pm.project_id = $2
-ON CONFLICT (workspace_id, user_id) DO NOTHING;
+-- name: MoveProjectToWorkspace :one
+-- Members missing from the destination workspace are added to it when
+-- add_members is true, otherwise dropped from the project.
+WITH added AS (
+    INSERT INTO workspace_members (workspace_id, user_id)
+    SELECT sqlc.arg('workspace_id')::uuid, pm.user_id
+    FROM project_members pm
+    WHERE pm.project_id = sqlc.arg('project_id')::uuid AND sqlc.arg('add_members')::boolean
+    ON CONFLICT (workspace_id, user_id) DO NOTHING
+    RETURNING workspace_members.id
+), dropped AS (
+    DELETE FROM project_members pm
+    WHERE pm.project_id = sqlc.arg('project_id')::uuid
+      AND NOT sqlc.arg('add_members')::boolean
+      AND NOT EXISTS (
+        SELECT 1 FROM workspace_members wm
+        WHERE wm.workspace_id = sqlc.arg('workspace_id')::uuid AND wm.user_id = pm.user_id
+      )
+    RETURNING pm.id
+)
+UPDATE projects mp
+SET workspace_id = sqlc.arg('workspace_id')::uuid, updated_at = NOW()
+WHERE mp.id = sqlc.arg('project_id')::uuid AND mp.deleted_at IS NULL
+RETURNING mp.id, mp.project_key, mp.name, mp.description, mp.icon_id, mp.cover_id, mp.created_by, mp.created_at, mp.updated_at, mp.deleted_at, mp.disabled, mp.workspace_id, mp.require_template, mp.is_private;
+
+-- name: GetEffectiveProjectRole :one
+-- The user's role in a project behind the workspace boundary (see the project_access view).
+SELECT pa.role::project_role AS role
+FROM project_access pa
+WHERE pa.project_id = sqlc.arg('project_id')::uuid AND pa.user_id = sqlc.arg('user_id')::uuid;
 
 -- name: SoftDeleteProject :exec
 UPDATE projects
@@ -111,10 +128,11 @@ FROM projects p
 WHERE p.deleted_at IS NULL;
 
 -- name: ListUserProjectsFiltered :many
-SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, pm.role
+SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, p.is_private,
+       pa.role::project_role AS role
 FROM projects p
-JOIN project_members pm ON p.id = pm.project_id
-WHERE pm.user_id = $1 AND p.deleted_at IS NULL
+JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = $1
+WHERE p.deleted_at IS NULL
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
   AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
   AND (sqlc.narg('search')::text IS NULL OR p.name ILIKE '%' || sqlc.narg('search') || '%' OR p.project_key ILIKE '%' || sqlc.narg('search') || '%' OR p.description ILIKE '%' || sqlc.narg('search') || '%')
@@ -124,14 +142,14 @@ LIMIT $2 OFFSET $3;
 -- name: CountUserProjectsFiltered :one
 SELECT COUNT(*)
 FROM projects p
-JOIN project_members pm ON p.id = pm.project_id
-WHERE pm.user_id = $1 AND p.deleted_at IS NULL
+JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = $1
+WHERE p.deleted_at IS NULL
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
   AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
   AND (sqlc.narg('search')::text IS NULL OR p.name ILIKE '%' || sqlc.narg('search') || '%' OR p.project_key ILIKE '%' || sqlc.narg('search') || '%' OR p.description ILIKE '%' || sqlc.narg('search') || '%');
 
 -- name: ListAllProjectsFiltered :many
-SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, 'admin' AS role
+SELECT p.id, p.project_key, p.name, p.description, p.icon_id, p.cover_id, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.workspace_id, p.require_template, p.is_private, 'admin' AS role
 FROM projects p
 WHERE p.deleted_at IS NULL
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
@@ -486,6 +504,8 @@ JOIN project_states ps ON t.state_id = ps.id
 JOIN task_assignees ta ON t.id = ta.task_id
 WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
   AND ps.state_type NOT IN ('completed', 'cancelled')
+  AND (sqlc.arg('is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = ta.user_id))
   AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
 ORDER BY t.updated_at DESC
@@ -499,6 +519,8 @@ JOIN project_states ps ON t.state_id = ps.id
 JOIN task_assignees ta ON t.id = ta.task_id
 WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
   AND ps.state_type NOT IN ('completed', 'cancelled')
+  AND (sqlc.arg('is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = ta.user_id))
   AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]));
 
@@ -508,8 +530,8 @@ WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
 -- Matches projects by key, name, or description across projects the user is a member of.
 SELECT p.id, p.project_key, p.name, p.description, p.icon_id
 FROM projects p
-JOIN project_members pm ON pm.project_id = p.id
-WHERE pm.user_id = @user_id AND p.deleted_at IS NULL
+JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = @user_id::uuid
+WHERE p.deleted_at IS NULL
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
   AND (
     p.project_key ILIKE '%' || @query::text || '%'
@@ -574,13 +596,13 @@ VALUES ($1, $2)
 ON CONFLICT (task_id, user_id) DO NOTHING;
 
 -- name: ListProjectMentionable :many
--- The given users who can open the project (members or global admins) and aren't deactivated.
+-- The given users who can open the project (see project_access, or global admins) and aren't deactivated.
 SELECT u.id FROM users u
 WHERE u.id = ANY(sqlc.arg('user_ids')::uuid[])
   AND u.deactivated_at IS NULL
   AND (u.user_type = 'admin' OR EXISTS (
-    SELECT 1 FROM project_members pm
-    WHERE pm.project_id = sqlc.arg('project_id') AND pm.user_id = u.id
+    SELECT 1 FROM project_access pa
+    WHERE pa.project_id = sqlc.arg('project_id')::uuid AND pa.user_id = u.id
   ));
 
 -- name: UnfollowTask :exec
@@ -813,8 +835,8 @@ FROM (
   WHERE al.actor_id = sqlc.arg('actor_id')::uuid
     AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
     AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid
     ))
 
   UNION ALL
@@ -835,8 +857,8 @@ FROM (
       WHERE al.task_id = t.id AND al.actor_id = sqlc.arg('actor_id')::uuid AND al.activity_type = 'task_created'
     )
     AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid
     ))
 ) combined
 ORDER BY created_at DESC
@@ -849,8 +871,8 @@ SELECT (
    WHERE al1.actor_id = sqlc.arg('actor_id')::uuid
    AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t1.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
    AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
-     SELECT 1 FROM project_members pm
-     WHERE pm.project_id = t1.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+     SELECT 1 FROM project_access pa
+     WHERE pa.project_id = t1.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid
    )))
   +
   (SELECT COUNT(*) FROM tasks t
@@ -861,8 +883,8 @@ SELECT (
      WHERE al2.task_id = t.id AND al2.actor_id = sqlc.arg('actor_id')::uuid AND al2.activity_type = 'task_created'
    )
    AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
-     SELECT 1 FROM project_members pm
-     WHERE pm.project_id = t.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+     SELECT 1 FROM project_access pa
+     WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid
    )))
 )::bigint;
 
@@ -875,8 +897,8 @@ FROM (
   WHERE al.actor_id = sqlc.arg('actor_id')::uuid AND al.created_at >= sqlc.arg('since')::timestamptz
     AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t1.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
     AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t1.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t1.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid
     ))
   GROUP BY DATE(al.created_at AT TIME ZONE 'UTC')
 
@@ -891,8 +913,8 @@ FROM (
       WHERE al.task_id = t.id AND al.actor_id = sqlc.arg('actor_id')::uuid AND al.activity_type = 'task_created'
     )
     AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm
-      WHERE pm.project_id = t.project_id AND pm.user_id = sqlc.arg('viewer_id')::uuid
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid
     ))
   GROUP BY DATE(t.created_at AT TIME ZONE 'UTC')
 ) combined

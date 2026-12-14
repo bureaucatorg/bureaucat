@@ -58,7 +58,7 @@ FROM projects p
 WHERE p.id = ANY(sqlc.arg('project_ids')::uuid[])
   AND p.deleted_at IS NULL
   AND (sqlc.arg('is_admin')::boolean OR EXISTS (
-      SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = sqlc.arg('user_id')::uuid));
+      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = sqlc.arg('user_id')::uuid));
 
 -- name: CapPersonalAccessTokenExpiry :execrows
 UPDATE personal_access_tokens

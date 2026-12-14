@@ -59,6 +59,8 @@ var nonCatalogRoutes = map[string]bool{
 	"DELETE /api/v1/workspaces/{}":                                   true,
 	"POST /api/v1/workspaces/{}/members":                             true,
 	"DELETE /api/v1/workspaces/{}/members/{}":                        true,
+	"PATCH /api/v1/workspaces/{}/members/{}":                         true,
+	"GET /api/v1/workspaces/{}/members/{}/projects":                  true,
 	"GET /api/v1/workspaces/{}/members/search":                       true,
 	"PATCH /api/v1/projects/{}/disabled":                             true,
 	"PATCH /api/v1/projects/{}/workspace":                            true,

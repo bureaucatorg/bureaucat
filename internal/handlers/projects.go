@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -39,6 +40,7 @@ type ProjectResponse struct {
 	Role            string    `json:"role,omitempty"`
 	Disabled        bool      `json:"disabled"`
 	RequireTemplate bool      `json:"require_template"`
+	IsPrivate       bool      `json:"is_private"`
 	WorkspaceID     uuid.UUID `json:"workspace_id"`
 	CreatedBy       uuid.UUID `json:"created_by"`
 	CreatedAt       time.Time `json:"created_at"`
@@ -53,6 +55,7 @@ type CreateProjectRequest struct {
 	IconID      *string `json:"icon_id"`
 	CoverID     *string `json:"cover_id"`
 	WorkspaceID string  `json:"workspace_id"`
+	IsPrivate   bool    `json:"is_private"`
 }
 
 // UpdateProjectRequest represents the request to update a project.
@@ -62,6 +65,7 @@ type UpdateProjectRequest struct {
 	IconID          *string `json:"icon_id"`
 	CoverID         *string `json:"cover_id"`
 	RequireTemplate *bool   `json:"require_template"`
+	IsPrivate       *bool   `json:"is_private"`
 }
 
 // PaginatedProjectsResponse represents a paginated list of projects.
@@ -174,6 +178,7 @@ func (h *ProjectHandler) ListProjects(c *echo.Context) error {
 				CoverURL:        pgtypeUUIDToURL(p.CoverID),
 				Role:            p.Role,
 				RequireTemplate: p.RequireTemplate,
+				IsPrivate:       p.IsPrivate,
 				WorkspaceID:     p.WorkspaceID,
 				CreatedBy:       p.CreatedBy,
 				CreatedAt:       p.CreatedAt.Time,
@@ -212,6 +217,7 @@ func (h *ProjectHandler) ListProjects(c *echo.Context) error {
 				CoverURL:        pgtypeUUIDToURL(p.CoverID),
 				Role:            p.Role,
 				RequireTemplate: p.RequireTemplate,
+				IsPrivate:       p.IsPrivate,
 				WorkspaceID:     p.WorkspaceID,
 				CreatedBy:       p.CreatedBy,
 				CreatedAt:       p.CreatedAt.Time,
@@ -298,18 +304,25 @@ func (h *ProjectHandler) CreateProject(c *echo.Context) error {
 	if _, err := h.store.GetWorkspaceByID(ctx, workspaceID); err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "workspace not found")
 	}
-	// Global admins may create in any workspace; others must be a member.
+	// Global admins may create in any workspace; others must be its admin.
 	if c.Request().Header.Get(auth.HeaderUserType) != "admin" {
-		isMember, err := h.store.IsWorkspaceMember(ctx, store.IsWorkspaceMemberParams{
+		role, err := h.store.GetWorkspaceMemberRole(ctx, store.GetWorkspaceMemberRoleParams{
 			WorkspaceID: workspaceID,
 			UserID:      userID,
 		})
-		if err != nil {
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to check workspace membership")
 		}
-		if !isMember {
-			return echo.NewHTTPError(http.StatusForbidden, "not a member of the target workspace")
+		if role != "admin" {
+			return echo.NewHTTPError(http.StatusForbidden, "only workspace admins can create projects")
 		}
+	}
+	// Project members must be workspace members, the creator included.
+	if err := h.store.EnsureWorkspaceMember(ctx, store.EnsureWorkspaceMemberParams{
+		WorkspaceID: workspaceID,
+		UserID:      userID,
+	}); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add creator to workspace")
 	}
 
 	// Parse optional UUIDs
@@ -325,6 +338,7 @@ func (h *ProjectHandler) CreateProject(c *echo.Context) error {
 		CoverID:     coverID,
 		CreatedBy:   userID,
 		WorkspaceID: workspaceID,
+		IsPrivate:   req.IsPrivate,
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create project")
@@ -365,6 +379,7 @@ func (h *ProjectHandler) CreateProject(c *echo.Context) error {
 		CoverURL:        pgtypeUUIDToURL(project.CoverID),
 		Role:            "admin",
 		RequireTemplate: project.RequireTemplate,
+		IsPrivate:       project.IsPrivate,
 		WorkspaceID:     project.WorkspaceID,
 		CreatedBy:       project.CreatedBy,
 		CreatedAt:       project.CreatedAt.Time,
@@ -409,6 +424,7 @@ func (h *ProjectHandler) GetProject(c *echo.Context) error {
 		Role:            role,
 		Disabled:        project.Disabled,
 		RequireTemplate: project.RequireTemplate,
+		IsPrivate:       project.IsPrivate,
 		WorkspaceID:     project.WorkspaceID,
 		CreatedBy:       project.CreatedBy,
 		CreatedAt:       project.CreatedAt.Time,
@@ -454,9 +470,12 @@ func (h *ProjectHandler) UpdateProject(c *echo.Context) error {
 		}
 	}
 
-	var requireTemplate pgtype.Bool
+	var requireTemplate, isPrivate pgtype.Bool
 	if req.RequireTemplate != nil {
 		requireTemplate = pgtype.Bool{Bool: *req.RequireTemplate, Valid: true}
+	}
+	if req.IsPrivate != nil {
+		isPrivate = pgtype.Bool{Bool: *req.IsPrivate, Valid: true}
 	}
 
 	project, err := h.store.UpdateProject(ctx, store.UpdateProjectParams{
@@ -466,6 +485,7 @@ func (h *ProjectHandler) UpdateProject(c *echo.Context) error {
 		IconID:          stringToPgtypeUUID(req.IconID),
 		CoverID:         stringToPgtypeUUID(req.CoverID),
 		RequireTemplate: requireTemplate,
+		IsPrivate:       isPrivate,
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update project")
@@ -481,6 +501,7 @@ func (h *ProjectHandler) UpdateProject(c *echo.Context) error {
 		Role:            c.Request().Header.Get(auth.HeaderProjectRole),
 		Disabled:        project.Disabled,
 		RequireTemplate: project.RequireTemplate,
+		IsPrivate:       project.IsPrivate,
 		WorkspaceID:     project.WorkspaceID,
 		CreatedBy:       project.CreatedBy,
 		CreatedAt:       project.CreatedAt.Time,
@@ -491,14 +512,14 @@ func (h *ProjectHandler) UpdateProject(c *echo.Context) error {
 // MoveProjectToWorkspaceRequest reassigns a project to a different workspace.
 type MoveProjectToWorkspaceRequest struct {
 	WorkspaceKey string `json:"workspace_key"`
-	// AddMembers, when true, also adds the project's members to the destination
-	// workspace so they keep seeing the project in that workspace's list.
-	AddMembers bool `json:"add_members"`
+	// MissingMembers decides what happens to project members who aren't in the
+	// destination workspace: "add" them to it or "drop" them from the project.
+	// Required when there are any.
+	MissingMembers string `json:"missing_members"`
 }
 
-// MoveProjectImpactResponse previews the effect of moving a project: the members
-// who would lose visibility in the destination workspace because they are not
-// members of it.
+// MoveProjectImpactResponse previews the effect of moving a project: the project
+// members who are not in the destination workspace.
 type MoveProjectImpactResponse struct {
 	Members []MoveImpactMember `json:"members"`
 	Count   int                `json:"count"`
@@ -514,8 +535,8 @@ type MoveImpactMember struct {
 	AvatarURL *string   `json:"avatar_url,omitempty"`
 }
 
-// GetMoveProjectImpact returns the members who would lose visibility of the
-// project if it were moved to the given workspace. Global-admin only.
+// GetMoveProjectImpact returns the project members who are not in the given
+// workspace. Global-admin only.
 //
 //	@Summary		Preview project move impact
 //	@Description	Lists project members not in the destination workspace. Admin only.
@@ -581,10 +602,9 @@ func (h *ProjectHandler) GetMoveProjectImpact(c *echo.Context) error {
 // MoveProjectToWorkspace reassigns a project to another workspace. Global-admin
 // only (registered outside the project group, so it resolves the project itself
 // and is not subject to project membership or the disabled read-only guard).
-// Intended for one-time data migrations.
 //
 //	@Summary		Move project to workspace
-//	@Description	Reassign a project to another workspace by key. Admin only.
+//	@Description	Reassign a project to another workspace by key; missing_members (add|drop) handles members outside it. Admin only.
 //	@Tags			Projects
 //	@Accept			json
 //	@Produce		json
@@ -610,6 +630,9 @@ func (h *ProjectHandler) MoveProjectToWorkspace(c *echo.Context) error {
 	if req.WorkspaceKey == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "workspace_key is required")
 	}
+	if req.MissingMembers != "" && req.MissingMembers != "add" && req.MissingMembers != "drop" {
+		return echo.NewHTTPError(http.StatusBadRequest, "missing_members must be 'add' or 'drop'")
+	}
 
 	ctx := c.Request().Context()
 
@@ -623,23 +646,27 @@ func (h *ProjectHandler) MoveProjectToWorkspace(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "workspace not found")
 	}
 
-	updated, err := h.store.UpdateProjectWorkspace(ctx, store.UpdateProjectWorkspaceParams{
-		ID:          project.ID,
+	if req.MissingMembers == "" {
+		missing, err := h.store.ListProjectMembersMissingFromWorkspace(ctx, store.ListProjectMembersMissingFromWorkspaceParams{
+			ProjectID:   project.ID,
+			WorkspaceID: workspace.ID,
+		})
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to compute move impact")
+		}
+		if len(missing) > 0 {
+			return echo.NewHTTPError(http.StatusBadRequest,
+				fmt.Sprintf("%d project member(s) are not in workspace %s; set missing_members to 'add' or 'drop'", len(missing), workspace.WorkspaceKey))
+		}
+	}
+
+	updated, err := h.store.MoveProjectToWorkspace(ctx, store.MoveProjectToWorkspaceParams{
+		ProjectID:   project.ID,
 		WorkspaceID: workspace.ID,
+		AddMembers:  req.MissingMembers == "add",
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to move project")
-	}
-
-	// Optionally add the project's members to the destination workspace so they
-	// keep seeing the project in that workspace's project list.
-	if req.AddMembers {
-		if err := h.store.AddProjectMembersToWorkspace(ctx, store.AddProjectMembersToWorkspaceParams{
-			WorkspaceID: workspace.ID,
-			ProjectID:   project.ID,
-		}); err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "project moved but failed to add members to workspace")
-		}
 	}
 
 	return c.JSON(http.StatusOK, ProjectResponse{
@@ -651,6 +678,7 @@ func (h *ProjectHandler) MoveProjectToWorkspace(c *echo.Context) error {
 		CoverURL:        pgtypeUUIDToURL(updated.CoverID),
 		Disabled:        updated.Disabled,
 		RequireTemplate: updated.RequireTemplate,
+		IsPrivate:       updated.IsPrivate,
 		WorkspaceID:     updated.WorkspaceID,
 		CreatedBy:       updated.CreatedBy,
 		CreatedAt:       updated.CreatedAt.Time,
@@ -710,6 +738,7 @@ func (h *ProjectHandler) SetProjectDisabled(c *echo.Context) error {
 		Role:            c.Request().Header.Get(auth.HeaderProjectRole),
 		Disabled:        project.Disabled,
 		RequireTemplate: project.RequireTemplate,
+		IsPrivate:       project.IsPrivate,
 		WorkspaceID:     project.WorkspaceID,
 		CreatedBy:       project.CreatedBy,
 		CreatedAt:       project.CreatedAt.Time,
@@ -814,12 +843,11 @@ func (h *ProjectHandler) ListMembers(c *echo.Context) error {
 	return c.JSON(http.StatusOK, memberResponses)
 }
 
-// SearchUsers searches the user directory so a project admin can pick someone to
-// add as a member. Gated by project admin role (not global admin), so project
-// admins who are not workspace admins can still add members.
+// SearchUsers searches the project's workspace members so a project admin can
+// pick someone to add. Outsiders must be added to the workspace first.
 //
 //	@Summary		Search users for membership
-//	@Description	Search users by name/username/email. Requires project admin role.
+//	@Description	Search workspace members by name/username/email. Requires project admin role.
 //	@Tags			Project Members
 //	@Produce		json
 //	@Param			projectKey	path	string	true	"Project key"
@@ -836,10 +864,18 @@ func (h *ProjectHandler) SearchUsers(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 
-	results, err := h.store.SearchUsersPaginated(ctx, store.SearchUsersPaginatedParams{
-		Column1: pgtype.Text{String: query, Valid: true},
-		Limit:   20,
-		Offset:  0,
+	projectID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderProjectID))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "invalid project ID in context")
+	}
+	project, err := h.store.GetProjectByID(ctx, projectID)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "project not found")
+	}
+
+	results, err := h.store.SearchWorkspaceMemberUsers(ctx, store.SearchWorkspaceMemberUsersParams{
+		WorkspaceID: project.WorkspaceID,
+		Query:       query,
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to search users")
@@ -899,6 +935,21 @@ func (h *ProjectHandler) AddMember(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
+
+	project, err := h.store.GetProjectByID(ctx, projectID)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "project not found")
+	}
+	inWorkspace, err := h.store.IsWorkspaceMember(ctx, store.IsWorkspaceMemberParams{
+		WorkspaceID: project.WorkspaceID,
+		UserID:      userID,
+	})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to check workspace membership")
+	}
+	if !inWorkspace {
+		return echo.NewHTTPError(http.StatusBadRequest, "user is not a member of this project's workspace")
+	}
 
 	// Check if user is already a member
 	isMember, err := h.store.IsProjectMember(ctx, store.IsProjectMemberParams{

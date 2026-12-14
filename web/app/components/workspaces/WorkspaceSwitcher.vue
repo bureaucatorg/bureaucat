@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronsUpDown, Plus, Settings2, Building2 } from "lucide-vue-next";
+import { Check, ChevronsUpDown, Plus, LayoutGrid, Building2 } from "lucide-vue-next";
 import type { Workspace } from "~/types";
 
 const { user } = useAuth();
@@ -98,19 +98,17 @@ async function selectWorkspace(ws: Workspace) {
           />
         </DropdownMenuItem>
 
-        <template v-if="isAdmin">
-          <DropdownMenuSeparator />
-          <DropdownMenuItem class="cursor-pointer" @click="showCreate = true">
-            <Plus class="mr-2 size-4" />
-            <span>Create workspace</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem as-child>
-            <NuxtLink to="/workspaces" class="flex cursor-pointer items-center">
-              <Settings2 class="mr-2 size-4" />
-              <span>Manage workspaces</span>
-            </NuxtLink>
-          </DropdownMenuItem>
-        </template>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem v-if="isAdmin" class="cursor-pointer" @click="showCreate = true">
+          <Plus class="mr-2 size-4" />
+          <span>Create workspace</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem as-child>
+          <NuxtLink to="/workspaces" class="flex cursor-pointer items-center">
+            <LayoutGrid class="mr-2 size-4" />
+            <span>All workspaces</span>
+          </NuxtLink>
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
 

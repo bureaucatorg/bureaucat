@@ -2,8 +2,10 @@
 import { Loader2, UserPlus } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 
+// Pass projectKey to add project members, or workspaceKey to add workspace members.
 const props = defineProps<{
-  projectKey: string;
+  projectKey?: string;
+  workspaceKey?: string;
   existingMemberIds: string[];
 }>();
 
@@ -13,7 +15,21 @@ const emit = defineEmits<{
   added: [];
 }>();
 
-const { addMember, searchUsers: searchUsersApi } = useProjects();
+const projects = useProjects();
+const workspaces = useWorkspaces();
+const forWorkspace = computed(() => !!props.workspaceKey);
+
+function searchUsersApi(query: string) {
+  return props.workspaceKey
+    ? workspaces.searchUsers(props.workspaceKey, query)
+    : projects.searchUsers(props.projectKey!, query);
+}
+
+function addMember(userId: string, role: string) {
+  return props.workspaceKey
+    ? workspaces.addMember(props.workspaceKey, { user_id: userId, role: role as "member" | "admin" })
+    : projects.addMember(props.projectKey!, { user_id: userId, role });
+}
 
 type DirectoryUser = {
   id: string;
@@ -31,11 +47,18 @@ const searchResults = ref<DirectoryUser[]>([]);
 const selectedUsers = ref<DirectoryUser[]>([]);
 const selectedRole = ref("member");
 
-const roles = [
-  { value: "guest", label: "Guest", description: "Read-only access" },
-  { value: "member", label: "Member", description: "Can create and edit tasks" },
-  { value: "admin", label: "Admin", description: "Full project control" },
-];
+const roles = computed(() =>
+  forWorkspace.value
+    ? [
+        { value: "member", label: "Member", description: "Can be added to this workspace's projects" },
+        { value: "admin", label: "Admin", description: "Manages members, settings and every project here" },
+      ]
+    : [
+        { value: "guest", label: "Guest", description: "Read-only access" },
+        { value: "member", label: "Member", description: "Can create and edit tasks" },
+        { value: "admin", label: "Admin", description: "Full project control" },
+      ]
+);
 
 // The dropdown pool: search hits minus existing members and already-queued users.
 const availableUsers = computed(() => {
@@ -61,7 +84,7 @@ function onSearch(query: string) {
   }
   searchLoading.value = true;
   searchTimeout = setTimeout(async () => {
-    const result = await searchUsersApi(props.projectKey, q);
+    const result = await searchUsersApi(q);
     searchLoading.value = false;
     searchResults.value = result.success && result.data ? result.data : [];
   }, 300);
@@ -96,9 +119,7 @@ async function handleSubmit() {
   error.value = null;
 
   const results = await Promise.all(
-    selectedUsers.value.map((u) =>
-      addMember(props.projectKey, { user_id: u.id, role: selectedRole.value })
-    )
+    selectedUsers.value.map((u) => addMember(u.id, selectedRole.value))
   );
 
   loading.value = false;
@@ -133,9 +154,13 @@ async function handleSubmit() {
     <DialogContent class="sm:max-w-md">
       <DialogHeader>
         <DialogTitle>Add Members</DialogTitle>
-        <DialogDescription>
-          Search for users to add to this project. Select as many as you like,
+        <DialogDescription v-if="forWorkspace">
+          Search for users to add to this workspace. Select as many as you like,
           then add them all at once.
+        </DialogDescription>
+        <DialogDescription v-else>
+          Search this project's workspace members. Anyone else must be added to
+          the workspace first by a workspace admin.
         </DialogDescription>
       </DialogHeader>
       <form class="space-y-4" @submit.prevent="handleSubmit">
@@ -157,7 +182,7 @@ async function handleSubmit() {
               server-search
               :loading="searchLoading"
               placeholder="Search by name, username or email..."
-              empty-text="No users found"
+              :empty-text="forWorkspace ? 'No users found' : 'No workspace members found'"
               :disabled="loading"
               @search="onSearch"
               @add="addToken"

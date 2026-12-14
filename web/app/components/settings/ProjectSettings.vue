@@ -19,6 +19,7 @@ const { workspaces, listWorkspaces } = useWorkspaces();
 
 const loading = ref(false);
 const togglingDisabled = ref(false);
+const togglingPrivate = ref(false);
 const movingWorkspace = ref(false);
 
 // Only global admins may reassign a project's workspace (server-enforced).
@@ -47,12 +48,12 @@ onMounted(() => {
   if (workspaces.value.length === 0) listWorkspaces();
 });
 
-// Move confirmation dialog state. Opening the dialog previews which members
-// would lose visibility of the project in the destination workspace.
+// Move confirmation dialog state. Opening the dialog previews which project
+// members aren't in the destination workspace; the admin adds or drops them.
 const showMoveDialog = ref(false);
 const loadingImpact = ref(false);
 const impactMembers = ref<MoveImpactMember[]>([]);
-const addMembers = ref(true);
+const missingMembers = ref<"add" | "drop">("add");
 
 // The workspace selected in the <select>, resolved to a full object.
 const pendingTarget = computed(() =>
@@ -65,7 +66,7 @@ async function openMoveDialog() {
   showMoveDialog.value = true;
   loadingImpact.value = true;
   impactMembers.value = [];
-  addMembers.value = true;
+  missingMembers.value = "add";
 
   const result = await getMoveProjectImpact(
     props.project.project_key,
@@ -84,24 +85,25 @@ async function confirmMove() {
   const target = pendingTarget.value;
   if (!target) return;
 
-  // Only pass the flag when there are members to add and the admin opted in.
-  const shouldAddMembers = impactMembers.value.length > 0 && addMembers.value;
+  const affected = impactMembers.value.length;
 
   movingWorkspace.value = true;
   const result = await moveProjectToWorkspace(
     props.project.project_key,
     target.workspace_key,
-    shouldAddMembers
+    affected > 0 ? missingMembers.value : undefined
   );
   movingWorkspace.value = false;
   showMoveDialog.value = false;
 
   if (result.success) {
-    const added = shouldAddMembers ? impactMembers.value.length : 0;
+    const who = `${affected} member${affected === 1 ? "" : "s"}`;
     toast.success(
-      added > 0
-        ? `Moved to "${target.name}" and added ${added} member${added === 1 ? "" : "s"}`
-        : `Moved to "${target.name}"`
+      affected === 0
+        ? `Moved to "${target.name}"`
+        : missingMembers.value === "add"
+          ? `Moved to "${target.name}" and added ${who} to it`
+          : `Moved to "${target.name}" and removed ${who} from the project`
     );
     emit("refresh");
   } else {
@@ -117,6 +119,19 @@ async function handleToggleDisabled(disabled: boolean) {
 
   if (result.success) {
     toast.success(disabled ? "Project disabled" : "Project enabled");
+    emit("refresh");
+  } else {
+    toast.error(result.error || "Failed to update project");
+  }
+}
+
+async function handleTogglePrivate(isPrivate: boolean) {
+  togglingPrivate.value = true;
+  const result = await updateProject(props.project.project_key, { is_private: isPrivate });
+  togglingPrivate.value = false;
+
+  if (result.success) {
+    toast.success(isPrivate ? "Project is now private" : "Project is now open to the workspace");
     emit("refresh");
   } else {
     toast.error(result.error || "Failed to update project");
@@ -254,9 +269,8 @@ const hasChanges = computed(() => {
                 </Button>
               </div>
               <p class="text-xs text-muted-foreground">
-                Moving only changes which workspace the project lives in; project
-                membership is unchanged. Members who aren't in the target workspace
-                won't see it in that workspace's project list.
+                Only members of the target workspace can access the project after
+                the move; you'll choose what happens to members who aren't.
               </p>
             </div>
 
@@ -266,7 +280,7 @@ const hasChanges = computed(() => {
                 <DialogHeader>
                   <DialogTitle>Move to "{{ pendingTarget?.name }}"</DialogTitle>
                   <DialogDescription>
-                    Project membership and roles are unchanged by the move.
+                    Only members of "{{ pendingTarget?.name }}" can access its projects.
                   </DialogDescription>
                 </DialogHeader>
 
@@ -285,9 +299,8 @@ const hasChanges = computed(() => {
                     <template v-else>
                       <p class="text-sm">
                         <span class="font-medium">{{ impactMembers.length }}</span>
-                        member{{ impactMembers.length === 1 ? "" : "s" }} aren't in
-                        "{{ pendingTarget?.name }}" and would lose sight of this project
-                        in that workspace's list.
+                        project member{{ impactMembers.length === 1 ? " isn't" : "s aren't" }} in
+                        "{{ pendingTarget?.name }}".
                       </p>
 
                       <div class="max-h-48 overflow-y-auto rounded-md border">
@@ -303,13 +316,21 @@ const hasChanges = computed(() => {
                         </ul>
                       </div>
 
-                      <label class="flex items-start gap-2 text-sm">
-                        <Checkbox v-model="addMembers" class="mt-0.5" />
-                        <span>
-                          Also add {{ impactMembers.length === 1 ? "this member" : "these members" }}
-                          to "{{ pendingTarget?.name }}" so they keep access.
-                        </span>
-                      </label>
+                      <RadioGroup v-model="missingMembers" class="gap-3">
+                        <div class="flex items-start gap-2">
+                          <RadioGroupItem id="move-add" value="add" class="mt-0.5" />
+                          <Label for="move-add" class="font-normal leading-snug">
+                            Add them to
+                            "{{ pendingTarget?.name }}" so they keep access
+                          </Label>
+                        </div>
+                        <div class="flex items-start gap-2">
+                          <RadioGroupItem id="move-drop" value="drop" class="mt-0.5" />
+                          <Label for="move-drop" class="font-normal leading-snug">
+                            Remove them from this project
+                          </Label>
+                        </div>
+                      </RadioGroup>
                     </template>
                   </template>
                 </div>
@@ -337,6 +358,34 @@ const hasChanges = computed(() => {
               <span class="text-sm font-medium">{{ currentWorkspace?.name || "—" }}</span>
             </div>
           </template>
+        </CardContent>
+      </Card>
+    </div>
+
+    <!-- Access -->
+    <div v-if="isAdmin" class="space-y-4">
+      <div>
+        <h3 class="font-semibold">Access</h3>
+        <p class="text-sm text-muted-foreground">
+          Who outside the member list can see this project
+        </p>
+      </div>
+
+      <Card>
+        <CardContent class="flex items-center justify-between gap-4 pt-6">
+          <div class="space-y-1">
+            <Label>Private project</Label>
+            <p class="text-sm text-muted-foreground">
+              When off, everyone in "{{ currentWorkspace?.name || "the workspace" }}" can
+              read it as a guest. When on, only project members and workspace admins can.
+            </p>
+          </div>
+          <Switch
+            :checked="project.is_private"
+            :disabled="togglingPrivate"
+            aria-label="Private project"
+            @update:checked="handleTogglePrivate"
+          />
         </CardContent>
       </Card>
     </div>

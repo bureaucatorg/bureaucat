@@ -118,24 +118,27 @@ var catalog = []Tool{
 		Params: []Param{pPage, pPerPage, pSearch}},
 	{Name: "get_workspace", Title: "Get workspace", Description: "Get a workspace by key.", Method: http.MethodGet, Path: "/workspaces/{workspace_key}",
 		Params: []Param{pathStr("workspace_key", "Workspace key")}},
-	{Name: "list_workspace_members", Title: "List workspace members", Description: "Members of a workspace (use user_id for user UUIDs).", Method: http.MethodGet, Path: "/workspaces/{workspace_key}/members",
-		Params: []Param{pathStr("workspace_key", "Workspace key")}},
+	{Name: "list_workspace_members", Title: "List workspace members", Description: "Members of a workspace with their role (member/admin), admins first; only they can join its projects (use user_id for user UUIDs). All matches unless page is set.", Method: http.MethodGet, Path: "/workspaces/{workspace_key}/members",
+		Params: []Param{pathStr("workspace_key", "Workspace key"), query("search", "string", "Filter by name, username or email"),
+			pPage, query("per_page", "integer", "Results per page, 1-100, default 50")}},
 
 	// Projects
 	{Name: "list_projects", Title: "List projects", Description: "Projects the user can access.", Method: http.MethodGet, Path: "/projects",
 		Params: []Param{pPage, pPerPage, pSearch, query("workspace_id", "string", "Optional workspace UUID")}},
 	{Name: "get_project", Title: "Get project", Description: "Get a project, including the user's role in it and whether new tasks must use a template (require_template).", Method: http.MethodGet, Path: pp, Params: []Param{pProject}},
 	{Name: "get_project_stats", Title: "Get project stats", Description: "Task counts, state buckets and per-member load for a project.", Method: http.MethodGet, Path: pp + "/stats", Params: []Param{pProject}},
-	{Name: "create_project", Title: "Create project", Description: "Create a project with default states.", Method: http.MethodPost, Path: "/projects", Confirm: true,
+	{Name: "create_project", Title: "Create project", Description: "Create a project with default states (workspace admins only).", Method: http.MethodPost, Path: "/projects", Confirm: true,
 		Params: []Param{
 			body("project_key", "string", "2-10 chars, A-Z/0-9").req(),
 			body("name", "string", "Project name").req(),
 			body("description", "string", "Description"),
 			body("workspace_id", "string", "Workspace UUID").req(),
+			body("is_private", "boolean", "true to make it invite-only; otherwise every workspace member can read it as a guest"),
 		}},
-	{Name: "update_project", Title: "Update project", Description: "Update project name/description, or require a template for new top-level tasks (project admin).", Method: http.MethodPatch, Path: pp, Confirm: true,
+	{Name: "update_project", Title: "Update project", Description: "Update project name/description, privacy, or require a template for new top-level tasks (project admin).", Method: http.MethodPatch, Path: pp, Confirm: true,
 		Params: []Param{pProject, body("name", "string", "New name"), body("description", "string", "New description"),
-			body("require_template", "boolean", "true to require a template for new top-level tasks (needs at least one template)")}},
+			body("require_template", "boolean", "true to require a template for new top-level tasks (needs at least one template)"),
+			body("is_private", "boolean", "true: invite-only; false: every workspace member can read it as a guest")}},
 	{Name: "delete_project", Title: "Delete project", Description: "Delete a project (project admin).", Method: http.MethodDelete, Path: pp, Confirm: true, Params: []Param{pProject}},
 
 	// Project members

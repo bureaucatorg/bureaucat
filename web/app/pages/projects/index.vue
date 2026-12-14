@@ -17,7 +17,7 @@ function copyLink() {
 }
 
 const { projects, loading, listProjects, total, page, totalPages } = useProjects();
-const { currentWorkspace } = useWorkspaces();
+const { currentWorkspace, workspaces, canManageCurrent } = useWorkspaces();
 // Shares the dashboard's "all workspaces" preference (same localStorage key).
 const { showAllWorkspaces } = useDashboardScope();
 
@@ -88,7 +88,7 @@ onDataChanged(() => fetchProjects(page.value));
               Manage your projects and track approvals
             </p>
           </div>
-          <Button @click="showCreateDialog = true">
+          <Button v-if="canManageCurrent" @click="showCreateDialog = true">
             <Plus class="mr-2 size-4" />
             Create Project
           </Button>
@@ -131,10 +131,16 @@ onDataChanged(() => fetchProjects(page.value));
             <FolderKanban class="size-8 text-muted-foreground" />
           </div>
           <h3 class="mt-4 text-lg font-semibold">No projects yet</h3>
-          <p class="mt-2 text-sm text-muted-foreground">
+          <p v-if="workspaces.length === 0" class="mt-2 text-sm text-muted-foreground">
+            You're not in any workspace yet. Ask an admin to add you to one.
+          </p>
+          <p v-else-if="canManageCurrent" class="mt-2 text-sm text-muted-foreground">
             Create your first project to get started
           </p>
-          <Button class="mt-4" @click="showCreateDialog = true">
+          <p v-else class="mt-2 text-sm text-muted-foreground">
+            Ask a workspace admin to add you to a project.
+          </p>
+          <Button v-if="canManageCurrent" class="mt-4" @click="showCreateDialog = true">
             <Plus class="mr-2 size-4" />
             Create Project
           </Button>

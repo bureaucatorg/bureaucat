@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Users, Key, ArrowRight, Loader2, Upload, CheckCircle2, BarChart3, Trash2, Network } from "lucide-vue-next";
+import { Users, Key, ArrowRight, Loader2, Upload, CheckCircle2, BarChart3, Trash2, Network, Building2 } from "lucide-vue-next";
 import { useEventListener } from "@vueuse/core";
 import { toast } from "vue-sonner";
 import type { MattermostSettings, SMTPSettings, AssistantSettings, BrandingAsset } from "~/composables/useSettings";
@@ -365,6 +365,7 @@ onMounted(() => {
 
 const adminModels = [
   { title: "Users", description: "Accounts, roles and access", icon: Users, href: "/admin/model/users" },
+  { title: "Workspaces", description: "Members, admins and projects", icon: Building2, href: "/workspaces" },
   { title: "Sessions", description: "Active sign-in tokens", icon: Key, href: "/admin/model/tokens" },
   { title: "Stats", description: "Metrics and activity trends", icon: BarChart3, href: "/admin/stats" },
   { title: "Graph", description: "Tasks and their assignees", icon: Network, href: "/admin/graph" },

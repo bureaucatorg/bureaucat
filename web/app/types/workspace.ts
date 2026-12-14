@@ -1,3 +1,5 @@
+export type WorkspaceRole = "member" | "admin";
+
 export interface Workspace {
   id: string;
   workspace_key: string;
@@ -6,6 +8,11 @@ export interface Workspace {
   created_by: string;
   created_at: string;
   updated_at: string;
+  // The current user's role; global admins always get "admin".
+  role?: WorkspaceRole;
+  // Only in lists; project_count covers the projects the user can open.
+  member_count?: number;
+  project_count?: number;
 }
 
 export interface PaginatedWorkspacesResponse {
@@ -16,7 +23,6 @@ export interface PaginatedWorkspacesResponse {
   total_pages: number;
 }
 
-// Workspace membership carries no role — it governs visibility only.
 export interface WorkspaceMember {
   id: string;
   user_id: string;
@@ -25,7 +31,15 @@ export interface WorkspaceMember {
   first_name: string;
   last_name: string;
   avatar_url?: string;
+  role: WorkspaceRole;
   joined_at: string;
+}
+
+// A project membership that removing the user from the workspace deletes.
+export interface WorkspaceMemberProject {
+  project_key: string;
+  name: string;
+  role: string;
 }
 
 export interface CreateWorkspaceRequest {
@@ -41,4 +55,5 @@ export interface UpdateWorkspaceRequest {
 
 export interface AddWorkspaceMemberRequest {
   user_id: string;
+  role?: WorkspaceRole;
 }

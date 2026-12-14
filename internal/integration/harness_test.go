@@ -155,9 +155,10 @@ func signin(t *testing.T, identifier string) *client {
 }
 
 type project struct {
-	ID          uuid.UUID `json:"id"`
-	Key         string    `json:"project_key"`
-	WorkspaceID uuid.UUID `json:"workspace_id"`
+	ID           uuid.UUID `json:"id"`
+	Key          string    `json:"project_key"`
+	WorkspaceID  uuid.UUID `json:"workspace_id"`
+	WorkspaceKey string    `json:"-"`
 }
 
 // newProject creates a workspace and project owned by the global admin.
@@ -165,24 +166,46 @@ func newProject(t *testing.T) project {
 	t.Helper()
 	n := next()
 	var ws struct {
-		ID uuid.UUID `json:"id"`
+		ID  uuid.UUID `json:"id"`
+		Key string    `json:"workspace_key"`
 	}
 	env.admin.must(t, http.MethodPost, "/workspaces", map[string]string{
 		"workspace_key": fmt.Sprintf("W%d", n),
 		"name":          "Workspace " + t.Name(),
 	}, http.StatusCreated, &ws)
+	return newProjectIn(t, ws.Key, ws.ID)
+}
+
+// newProjectIn creates a project owned by the global admin in an existing workspace.
+func newProjectIn(t *testing.T, workspaceKey string, workspaceID uuid.UUID) project {
+	t.Helper()
 	var p project
 	env.admin.must(t, http.MethodPost, "/projects", map[string]string{
-		"project_key":  fmt.Sprintf("P%d", n),
+		"project_key":  fmt.Sprintf("P%d", next()),
 		"name":         "Project " + t.Name(),
-		"workspace_id": ws.ID.String(),
+		"workspace_id": workspaceID.String(),
 	}, http.StatusCreated, &p)
+	p.WorkspaceKey = workspaceKey
 	return p
 }
 
-// addMember gives c the role ("guest", "member" or "admin") on p.
+// joinWorkspace adds c to the workspace with the given role, if not already in it.
+func joinWorkspace(t *testing.T, workspaceKey string, c *client, role string) {
+	t.Helper()
+	status, body := env.admin.call(http.MethodPost, "/workspaces/"+workspaceKey+"/members", map[string]string{
+		"user_id": c.User.ID.String(),
+		"role":    role,
+	})
+	if status != http.StatusCreated && status != http.StatusConflict {
+		t.Fatalf("join workspace %s: %d %s", workspaceKey, status, body)
+	}
+}
+
+// addMember gives c the role ("guest", "member" or "admin") on p, joining its
+// workspace first.
 func (p project) addMember(t *testing.T, c *client, role string) {
 	t.Helper()
+	joinWorkspace(t, p.WorkspaceKey, c, "member")
 	env.admin.must(t, http.MethodPost, "/projects/"+p.Key+"/members", map[string]string{
 		"user_id": c.User.ID.String(),
 		"role":    role,

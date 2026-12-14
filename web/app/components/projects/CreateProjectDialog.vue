@@ -4,6 +4,9 @@ import { toast } from "vue-sonner";
 
 const open = defineModel<boolean>("open", { default: false });
 
+// Defaults to the active workspace when not given.
+const props = defineProps<{ workspaceId?: string }>();
+
 const emit = defineEmits<{
   created: [];
 }>();
@@ -16,6 +19,7 @@ const form = ref({
   project_key: "",
   name: "",
   description: "",
+  is_private: false,
 });
 
 function resetForm() {
@@ -23,6 +27,7 @@ function resetForm() {
     project_key: "",
     name: "",
     description: "",
+    is_private: false,
   };
   error.value = null;
 }
@@ -41,6 +46,8 @@ async function handleSubmit() {
     project_key: form.value.project_key.toUpperCase(),
     name: form.value.name,
     description: form.value.description || undefined,
+    is_private: form.value.is_private,
+    workspace_id: props.workspaceId,
   });
 
   loading.value = false;
@@ -111,6 +118,19 @@ function validateProjectKey(e: Event) {
             v-model="form.description"
             placeholder="Brief description of the project..."
             rows="3"
+            :disabled="loading"
+          />
+        </div>
+        <div class="flex items-center justify-between gap-4">
+          <div class="space-y-1">
+            <Label for="is_private">Private</Label>
+            <p class="text-xs text-muted-foreground">
+              Only invited members can see it. Otherwise everyone in the workspace can read it as a guest.
+            </p>
+          </div>
+          <Switch
+            id="is_private"
+            v-model:checked="form.is_private"
             :disabled="loading"
           />
         </div>
