@@ -19,6 +19,12 @@ import {
   Link2Off,
   FolderInput,
   Workflow,
+  GitPullRequest,
+  GitPullRequestClosed,
+  GitMerge,
+  CircleAlert,
+  Link as LinkIcon,
+  Unlink,
 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { ActivityLogEntry, ActivityType, Comment, ProjectMember } from "~/types";
@@ -70,6 +76,12 @@ const iconMap: Record<ActivityType, typeof Plus> = {
   blocker_added: Link2,
   blocker_removed: Link2Off,
   task_moved: FolderInput,
+  pr_linked: GitPullRequest,
+  pr_unlinked: GitPullRequestClosed,
+  pr_state_changed: GitMerge,
+  auto_close_blocked: CircleAlert,
+  link_added: LinkIcon,
+  link_removed: Unlink,
 };
 
 interface ActivityFeedItem {
@@ -396,6 +408,24 @@ function getActivityDetail(activity: ActivityLogEntry): string | null {
     if (data?.name) {
       return data.name as string;
     }
+  }
+
+  if (type === "pr_linked" || type === "pr_unlinked" || type === "pr_state_changed") {
+    const data = parseActivityValue(type === "pr_unlinked" ? activity.old_value : activity.new_value);
+    if (data?.repo) {
+      const pr = `${data.repo}#${data.number}`;
+      return type === "pr_state_changed" ? `${pr} (now ${data.state})` : `${pr} ${data.title ?? ""}`.trim();
+    }
+  }
+
+  if (type === "link_added" || type === "link_removed") {
+    const data = parseActivityValue(type === "link_added" ? activity.new_value : activity.old_value);
+    if (data?.url) return (data.title as string) || (data.url as string);
+  }
+
+  if (type === "auto_close_blocked") {
+    const data = parseActivityValue(activity.new_value);
+    if (data?.message) return `(${data.message})`;
   }
 
   return null;

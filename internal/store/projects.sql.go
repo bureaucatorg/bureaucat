@@ -355,8 +355,8 @@ func (q *Queries) CountUserProjectsFiltered(ctx context.Context, arg CountUserPr
 const createActivityLog = `-- name: CreateActivityLog :one
 
 INSERT INTO activity_log (task_id, activity_type, actor_id, field_name, old_value, new_value, checksum, created_at, via, checksum_version)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, task_id, activity_type, actor_id, field_name, old_value, new_value, created_at, checksum, via, checksum_version
+VALUES ($1, $2, NULLIF($3::uuid, '00000000-0000-0000-0000-000000000000'::uuid), $4, $5, $6, $7, $8, $9, $10)
+RETURNING id
 `
 
 type CreateActivityLogParams struct {
@@ -373,7 +373,8 @@ type CreateActivityLogParams struct {
 }
 
 // ==================== ACTIVITY LOG ====================
-func (q *Queries) CreateActivityLog(ctx context.Context, arg CreateActivityLogParams) (ActivityLog, error) {
+// A nil actor_id (git-driven activity) is stored as NULL.
+func (q *Queries) CreateActivityLog(ctx context.Context, arg CreateActivityLogParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createActivityLog,
 		arg.TaskID,
 		arg.ActivityType,
@@ -386,21 +387,9 @@ func (q *Queries) CreateActivityLog(ctx context.Context, arg CreateActivityLogPa
 		arg.Via,
 		arg.ChecksumVersion,
 	)
-	var i ActivityLog
-	err := row.Scan(
-		&i.ID,
-		&i.TaskID,
-		&i.ActivityType,
-		&i.ActorID,
-		&i.FieldName,
-		&i.OldValue,
-		&i.NewValue,
-		&i.CreatedAt,
-		&i.Checksum,
-		&i.Via,
-		&i.ChecksumVersion,
-	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const createComment = `-- name: CreateComment :one
@@ -2374,10 +2363,10 @@ func (q *Queries) ListSubtasks(ctx context.Context, parentID uuid.UUID) ([]ListS
 }
 
 const listTaskActivity = `-- name: ListTaskActivity :many
-SELECT al.id, al.task_id, al.activity_type, al.actor_id, al.field_name, al.old_value, al.new_value, al.created_at, al.checksum, al.via,
-       u.username, u.first_name, u.last_name, u.avatar_url
+SELECT al.id, al.task_id, al.activity_type, COALESCE(al.actor_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS actor_id, al.field_name, al.old_value, al.new_value, al.created_at, al.checksum, al.via,
+       COALESCE(u.username, '')::text AS username, COALESCE(u.first_name, '')::text AS first_name, COALESCE(u.last_name, '')::text AS last_name, u.avatar_url
 FROM activity_log al
-JOIN users u ON al.actor_id = u.id
+LEFT JOIN users u ON al.actor_id = u.id
 WHERE al.task_id = $1
 ORDER BY al.created_at ASC
 `
@@ -2399,6 +2388,7 @@ type ListTaskActivityRow struct {
 	AvatarUrl    pgtype.Text        `json:"avatar_url"`
 }
 
+// Actor-less (git) rows come back with a nil actor_id and empty names.
 func (q *Queries) ListTaskActivity(ctx context.Context, taskID uuid.UUID) ([]ListTaskActivityRow, error) {
 	rows, err := q.db.Query(ctx, listTaskActivity, taskID)
 	if err != nil {
@@ -2800,7 +2790,7 @@ SELECT id, task_id, activity_type, actor_id, field_name, old_value, new_value, c
        task_number, project_key, task_title
 FROM (
   -- Activities from activity_log
-  SELECT al.id, al.task_id, al.activity_type, al.actor_id, al.field_name, al.old_value, al.new_value, al.created_at, al.via,
+  SELECT al.id, al.task_id, al.activity_type, u.id AS actor_id, al.field_name, al.old_value, al.new_value, al.created_at, al.via,
          u.username, u.first_name, u.last_name,
          t.task_number, p.project_key, t.title as task_title
   FROM activity_log al
@@ -3958,21 +3948,35 @@ func (q *Queries) UpdateTaskTemplate(ctx context.Context, arg UpdateTaskTemplate
 }
 
 const verifyActivityChain = `-- name: VerifyActivityChain :many
-SELECT id, task_id, activity_type, actor_id, field_name, old_value, new_value, created_at, checksum, via, checksum_version
+SELECT id, task_id, activity_type, COALESCE(actor_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS actor_id, field_name, old_value, new_value, created_at, checksum, via, checksum_version
 FROM activity_log
 WHERE task_id = $1
 ORDER BY created_at ASC
 `
 
-func (q *Queries) VerifyActivityChain(ctx context.Context, taskID uuid.UUID) ([]ActivityLog, error) {
+type VerifyActivityChainRow struct {
+	ID              uuid.UUID          `json:"id"`
+	TaskID          uuid.UUID          `json:"task_id"`
+	ActivityType    string             `json:"activity_type"`
+	ActorID         uuid.UUID          `json:"actor_id"`
+	FieldName       pgtype.Text        `json:"field_name"`
+	OldValue        []byte             `json:"old_value"`
+	NewValue        []byte             `json:"new_value"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	Checksum        string             `json:"checksum"`
+	Via             string             `json:"via"`
+	ChecksumVersion int16              `json:"checksum_version"`
+}
+
+func (q *Queries) VerifyActivityChain(ctx context.Context, taskID uuid.UUID) ([]VerifyActivityChainRow, error) {
 	rows, err := q.db.Query(ctx, verifyActivityChain, taskID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ActivityLog{}
+	items := []VerifyActivityChainRow{}
 	for rows.Next() {
-		var i ActivityLog
+		var i VerifyActivityChainRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.TaskID,

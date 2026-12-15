@@ -25,20 +25,26 @@ const ChecksumVersion = 2
 type ActivityType string
 
 const (
-	TaskCreated     ActivityType = "task_created"
-	TaskUpdated     ActivityType = "task_updated"
-	TaskDeleted     ActivityType = "task_deleted"
-	TaskMoved       ActivityType = "task_moved"
-	AssigneeAdded   ActivityType = "assignee_added"
-	AssigneeRemoved ActivityType = "assignee_removed"
-	LabelAdded      ActivityType = "label_added"
-	LabelRemoved    ActivityType = "label_removed"
-	StateChanged    ActivityType = "state_changed"
-	CommentCreated  ActivityType = "comment_created"
-	CommentUpdated  ActivityType = "comment_updated"
-	CommentDeleted  ActivityType = "comment_deleted"
-	BlockerAdded    ActivityType = "blocker_added"
-	BlockerRemoved  ActivityType = "blocker_removed"
+	TaskCreated      ActivityType = "task_created"
+	TaskUpdated      ActivityType = "task_updated"
+	TaskDeleted      ActivityType = "task_deleted"
+	TaskMoved        ActivityType = "task_moved"
+	AssigneeAdded    ActivityType = "assignee_added"
+	AssigneeRemoved  ActivityType = "assignee_removed"
+	LabelAdded       ActivityType = "label_added"
+	LabelRemoved     ActivityType = "label_removed"
+	StateChanged     ActivityType = "state_changed"
+	CommentCreated   ActivityType = "comment_created"
+	CommentUpdated   ActivityType = "comment_updated"
+	CommentDeleted   ActivityType = "comment_deleted"
+	BlockerAdded     ActivityType = "blocker_added"
+	BlockerRemoved   ActivityType = "blocker_removed"
+	PRLinked         ActivityType = "pr_linked"
+	PRUnlinked       ActivityType = "pr_unlinked"
+	PRStateChanged   ActivityType = "pr_state_changed"
+	AutoCloseBlocked ActivityType = "auto_close_blocked"
+	LinkAdded        ActivityType = "link_added"
+	LinkRemoved      ActivityType = "link_removed"
 )
 
 // Notifier fans out a logged activity to per-user notifications. It is defined
@@ -66,6 +72,7 @@ func NewService(queryer store.Querier, notifier Notifier) *Service {
 type LogActivityParams struct {
 	TaskID       uuid.UUID
 	ActivityType ActivityType
+	// uuid.Nil for actor-less (git) activity; stored as NULL.
 	ActorID      uuid.UUID
 	FieldName    *string
 	OldValue     interface{}

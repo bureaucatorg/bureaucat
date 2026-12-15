@@ -77,6 +77,16 @@ var nonCatalogRoutes = map[string]bool{
 	"DELETE /api/v1/projects/{}/tasks/{}/reactions":             true,
 	"POST /api/v1/projects/{}/tasks/{}/comments/{}/reactions":   true,
 	"DELETE /api/v1/projects/{}/tasks/{}/comments/{}/reactions": true,
+
+	// Git: public webhook, secret-bearing connections and admin auto-close settings are UI-only.
+	"POST /api/v1/webhooks/git/{}":                                true,
+	"GET /api/v1/workspaces/{}/git/connections":                   true,
+	"POST /api/v1/workspaces/{}/git/connections":                  true,
+	"PATCH /api/v1/workspaces/{}/git/connections/{}":              true,
+	"DELETE /api/v1/workspaces/{}/git/connections/{}":             true,
+	"POST /api/v1/workspaces/{}/git/connections/{}/rotate_secret": true,
+	"GET /api/v1/projects/{}/git/settings":                        true,
+	"PUT /api/v1/projects/{}/git/settings":                        true,
 }
 
 var routeParam = regexp.MustCompile(`:[A-Za-z_]+|\{[a-z_]+\}`)

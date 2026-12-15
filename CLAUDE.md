@@ -154,6 +154,18 @@ PATCH|DELETE     /api/v1/projects/:key/templates/:templateId  # Update / delete 
 ```
 Templates carry typed `fields` (text, textarea, number, select) plus default priority/labels/assignees. `CreateTask` takes `template_id` + `fields`; `applyTemplate` in `internal/handlers/templates.go` validates them on every path (UI, assistant, MCP, CLI) and renders answers into the description (HTML, or markdown when the extra description is markdown). With `projects.require_template` on (set via `PATCH /projects/:key`), top-level tasks need a template; subtasks are exempt.
 
+### Git Integration Routes
+```
+POST             /api/v1/webhooks/git/:connectionId                      # Public forge webhook, checked by HMAC (GitHub/Gitea/Forgejo) or X-Gitlab-Token
+GET|POST         /api/v1/workspaces/:key/git/connections                 # Workspace admin, PATs rejected (secrets are returned)
+PATCH|DELETE     /api/v1/workspaces/:key/git/connections/:connectionId
+POST             /api/v1/workspaces/:key/git/connections/:connectionId/rotate_secret
+GET|PUT          /api/v1/projects/:key/git/settings                      # Project admin: auto_close + close_state_id (completed type) + recent failures
+GET              /api/v1/projects/:key/tasks/:num/pull_requests          # Automatic PR links + connected (a connection covers the project; UI hides the section otherwise)
+GET|POST|DELETE  /api/v1/projects/:key/tasks/:num/links[/:linkId]        # Manual links (member to edit)
+```
+Inbound webhooks only (`internal/gitforge` verifies and normalizes payloads; Gitea and Forgejo share the GitHub-like parser). A connection is workspace-level (managed in the workspace Settings tab) with a project scope (`all`/`only`/`except`, projects currently in the workspace). `syncPullRequest` in `internal/handlers/git_webhook.go` links a PR to every task whose `KEY-NUM` is in the source branch (any case) or title/description (uppercase); a link drops when its `ref_key` is no longer named, which keeps links of moved tasks. Auto-close fires when all linked PRs are merged/closed and one merged; it goes through `workflow.CheckTransition` with no actor (mover-restricted edges block it) and failures land in `git_auto_close_errors` plus an `auto_close_blocked` activity. Git activity has `actor_id` NULL and `via = 'git'` (reads COALESCE it to the nil UUID); only the auto-close state change notifies. Manual links show a known PR's live state but never count for auto-close. Deleting a connection keeps its PRs and links (`connection_id` SET NULL); a connection that later delivers the same PR URL adopts the orphan row.
+
 ### Reaction Routes (project-scoped, any project role, UI-only)
 ```
 GET         /api/v1/projects/:key/tasks/:num/reactions                     # Task + per-comment summaries

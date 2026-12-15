@@ -16,6 +16,12 @@ import {
   Link2Off,
   FolderInput,
   AtSign,
+  GitPullRequest,
+  GitPullRequestClosed,
+  GitMerge,
+  CircleAlert,
+  Link as LinkIcon,
+  Unlink,
 } from "lucide-vue-next";
 import type { ActivityType, NotificationEntry } from "~/types";
 import { ACTIVITY_TYPE_LABELS, activityActorName } from "~/types";
@@ -43,6 +49,12 @@ const iconMap: Record<ActivityType, typeof Plus> = {
   blocker_added: Link2,
   blocker_removed: Link2Off,
   task_moved: FolderInput,
+  pr_linked: GitPullRequest,
+  pr_unlinked: GitPullRequestClosed,
+  pr_state_changed: GitMerge,
+  auto_close_blocked: CircleAlert,
+  link_added: LinkIcon,
+  link_removed: Unlink,
 };
 
 function formatRelativeDate(dateStr: string): string {

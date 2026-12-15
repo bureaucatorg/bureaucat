@@ -1017,6 +1017,10 @@ onMounted(async () => {
 
               <Separator />
 
+              <ProjectGitSettings :project-key="projectKey" :states="states" :is-admin="isAdmin" />
+
+              <Separator />
+
               <ProjectDangerZone :project="currentProject" />
             </TabsContent>
           </Tabs>

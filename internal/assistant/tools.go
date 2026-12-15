@@ -351,6 +351,14 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 	{Name: "remove_blocker", Title: "Remove blocker", Description: "Remove a blocker link in either direction.", Method: http.MethodDelete, Path: ppt + "/blockers/{task_id}",
 		Params: []Param{pProject, pTask, pathStr("task_id", "Other task UUID")}},
 
+	// Pull requests (linked automatically by task key) and manual links
+	{Name: "list_task_pull_requests", Title: "List task pull requests", Description: "Pull/merge requests linked to a task because its key is in their branch, title or description, with their state.", Method: http.MethodGet, Path: ppt + "/pull_requests", Params: []Param{pProject, pTask}},
+	{Name: "list_task_links", Title: "List task links", Description: "Web links added to a task by hand.", Method: http.MethodGet, Path: ppt + "/links", Params: []Param{pProject, pTask}},
+	{Name: "add_task_link", Title: "Add task link", Description: "Add a web link (http/https) to a task; it never affects auto-close.", Method: http.MethodPost, Path: ppt + "/links", Confirm: true,
+		Params: []Param{pProject, pTask, body("url", "string", "http(s) URL").req(), body("title", "string", "Optional label")}},
+	{Name: "remove_task_link", Title: "Remove task link", Description: "Remove a web link from a task.", Method: http.MethodDelete, Path: ppt + "/links/{link_id}", Confirm: true,
+		Params: []Param{pProject, pTask, pathStr("link_id", "Link UUID")}},
+
 	// Attachments. upload_id must be a file the user attached in this chat (enforced in agent.go).
 	{Name: "list_task_attachments", Title: "List task attachments", Description: "Files attached to a task.", Method: http.MethodGet, Path: ppt + "/attachments", Params: []Param{pProject, pTask}},
 	{Name: "attach_file_to_task", Title: "Attach file to task", Description: "Attach a file the user uploaded in this chat to a task.", Method: http.MethodPost, Path: ppt + "/attachments",

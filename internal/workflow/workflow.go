@@ -146,6 +146,15 @@ func ApplyOnEnter(ctx context.Context, q store.Querier, projectID, taskID, state
 	if err != nil {
 		return nil, nil, err
 	}
+	// Git-driven moves have no actor; assigned_by must name a user, so credit the task creator.
+	assignedBy := actorID
+	if assignedBy == uuid.Nil && len(actions) > 0 {
+		t, err := q.GetTaskByID(ctx, taskID)
+		if err != nil {
+			return nil, nil, err
+		}
+		assignedBy = t.CreatedBy
+	}
 	for _, a := range actions {
 		assigned, err := q.IsTaskAssignee(ctx, store.IsTaskAssigneeParams{TaskID: taskID, UserID: a.UserID})
 		if err != nil {
@@ -163,7 +172,7 @@ func ApplyOnEnter(ctx context.Context, q store.Querier, projectID, taskID, state
 			if !member {
 				continue
 			}
-			if _, err := q.AddTaskAssignee(ctx, store.AddTaskAssigneeParams{TaskID: taskID, UserID: a.UserID, AssignedBy: actorID}); err != nil {
+			if _, err := q.AddTaskAssignee(ctx, store.AddTaskAssigneeParams{TaskID: taskID, UserID: a.UserID, AssignedBy: assignedBy}); err != nil {
 				return added, removed, err
 			}
 			added = append(added, a.UserID)

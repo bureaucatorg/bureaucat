@@ -1114,6 +1114,19 @@ onDataChanged(() => loadData(true));
                   />
                 </div>
 
+                <!-- Pull requests (linked by task key); renders nothing without a forge connection -->
+                <TaskPullRequests :project-key="projectKey" :task-num="taskNum" class="py-3" />
+
+                <!-- Manual links -->
+                <div class="py-3">
+                  <TaskLinks
+                    :project-key="projectKey"
+                    :task-num="taskNum"
+                    :can-edit="isMember"
+                    @changed="refreshTask"
+                  />
+                </div>
+
                 <!-- Created By -->
                 <div class="py-3">
                   <p class="mb-2 text-xs text-muted-foreground">Created by</p>

@@ -96,7 +96,7 @@ activity_days AS (
     SELECT al.created_at::date AS day,
            COUNT(*) FILTER (WHERE al.via = 'web') AS human,
            COUNT(*) FILTER (WHERE al.via IN ('assistant', 'mcp', 'pat')) AS agent,
-           COUNT(*) FILTER (WHERE al.via = 'workflow') AS system
+           COUNT(*) FILTER (WHERE al.via IN ('workflow', 'git')) AS system
     FROM activity_log al
     JOIN pt ON pt.id = al.task_id
     WHERE al.activity_type NOT IN ('comment_created', 'comment_updated', 'comment_deleted')

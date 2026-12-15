@@ -18,7 +18,7 @@ LIMIT 1;
 
 -- name: CreateNotification :one
 INSERT INTO notifications (recipient_id, task_id, activity_type, actor_id, comment_id, via, mentioned)
-VALUES (sqlc.arg('recipient_id'), sqlc.arg('task_id'), sqlc.arg('activity_type'), sqlc.arg('actor_id'), sqlc.narg('comment_id'), sqlc.arg('via'), sqlc.arg('mentioned'))
+VALUES (sqlc.arg('recipient_id'), sqlc.arg('task_id'), sqlc.arg('activity_type'), NULLIF(sqlc.arg('actor_id')::uuid, '00000000-0000-0000-0000-000000000000'::uuid), sqlc.narg('comment_id'), sqlc.arg('via'), sqlc.arg('mentioned'))
 RETURNING id, recipient_id, task_id, activity_type, actor_id, event_count, read_at, created_at, updated_at, mentioned;
 
 -- name: CoalesceNotification :exec
@@ -28,7 +28,7 @@ RETURNING id, recipient_id, task_id, activity_type, actor_id, event_count, read_
 UPDATE notifications
 SET event_count   = event_count + 1,
     activity_type = CASE WHEN mentioned AND NOT sqlc.arg('mentioned')::boolean THEN activity_type ELSE sqlc.arg('activity_type') END,
-    actor_id      = CASE WHEN mentioned AND NOT sqlc.arg('mentioned')::boolean THEN actor_id ELSE sqlc.arg('actor_id') END,
+    actor_id      = CASE WHEN mentioned AND NOT sqlc.arg('mentioned')::boolean THEN actor_id ELSE NULLIF(sqlc.arg('actor_id')::uuid, '00000000-0000-0000-0000-000000000000'::uuid) END,
     comment_id    = CASE WHEN mentioned AND NOT sqlc.arg('mentioned')::boolean THEN comment_id ELSE sqlc.narg('comment_id') END,
     via           = CASE WHEN mentioned AND NOT sqlc.arg('mentioned')::boolean THEN via ELSE sqlc.arg('via') END,
     mentioned     = mentioned OR sqlc.arg('mentioned')::boolean,
@@ -38,11 +38,11 @@ WHERE id = sqlc.arg('id');
 
 -- name: ListNotifications :many
 -- A recipient's notifications, newest first, with task/project/actor display fields.
-SELECT n.id, n.task_id, n.activity_type, n.actor_id, n.comment_id, n.event_count, n.read_at, n.created_at, n.updated_at, n.via, n.mentioned,
-       u.username, u.first_name, u.last_name, u.avatar_url,
+SELECT n.id, n.task_id, n.activity_type, COALESCE(n.actor_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS actor_id, n.comment_id, n.event_count, n.read_at, n.created_at, n.updated_at, n.via, n.mentioned,
+       COALESCE(u.username, '')::text AS username, COALESCE(u.first_name, '')::text AS first_name, COALESCE(u.last_name, '')::text AS last_name, u.avatar_url,
        t.task_number, t.title AS task_title, p.project_key
 FROM notifications n
-JOIN users u ON n.actor_id = u.id
+LEFT JOIN users u ON n.actor_id = u.id
 JOIN tasks t ON n.task_id = t.id
 JOIN projects p ON t.project_id = p.id
 WHERE n.recipient_id = sqlc.arg('recipient_id')
@@ -90,20 +90,20 @@ WHERE n.recipient_id = sqlc.arg('recipient_id')
 -- recipients, marking them emailed. Atomic, so concurrent workers never double-send.
 UPDATE notifications n
 SET emailed_at = NOW()
-FROM users r, users a, tasks t, projects p, project_states s
+FROM users r, tasks t, projects p, project_states s
 WHERE n.emailed_at IS NULL
   AND n.created_at <= sqlc.arg('cutoff')
   AND n.read_at IS NULL
   AND r.id = n.recipient_id
   AND r.email_notifications
-  AND a.id = n.actor_id
   AND t.id = n.task_id
   AND t.deleted_at IS NULL
   AND p.id = t.project_id
   AND s.id = t.state_id
 RETURNING n.id, n.task_id, n.recipient_id, n.activity_type, n.comment_id, n.event_count, n.created_at, n.updated_at, n.via, n.mentioned,
           r.email AS recipient_email,
-          a.first_name AS actor_first_name, a.last_name AS actor_last_name,
+          COALESCE((SELECT a.first_name FROM users a WHERE a.id = n.actor_id), '')::text AS actor_first_name,
+          COALESCE((SELECT a.last_name FROM users a WHERE a.id = n.actor_id), '')::text AS actor_last_name,
           t.task_number, t.title AS task_title,
           p.project_key, p.name AS project_name,
           s.name AS state_name, s.color AS state_color;
@@ -111,11 +111,12 @@ RETURNING n.id, n.task_id, n.recipient_id, n.activity_type, n.comment_id, n.even
 -- name: ListEmailActivity :many
 -- The activity batched into one notification: other users' changes to the task
 -- within the notification's lifetime, oldest first.
-SELECT al.activity_type, al.field_name, al.old_value, al.new_value, al.via, u.first_name, u.last_name
+SELECT al.activity_type, al.field_name, al.old_value, al.new_value, al.via,
+       COALESCE(u.first_name, '')::text AS first_name, COALESCE(u.last_name, '')::text AS last_name
 FROM activity_log al
-JOIN users u ON u.id = al.actor_id
+LEFT JOIN users u ON u.id = al.actor_id
 WHERE al.task_id = sqlc.arg('task_id')
-  AND al.actor_id <> sqlc.arg('recipient_id')
+  AND al.actor_id IS DISTINCT FROM sqlc.arg('recipient_id')::uuid
   AND al.created_at >= sqlc.arg('since')
   AND al.created_at <= sqlc.arg('until')
 ORDER BY al.created_at ASC

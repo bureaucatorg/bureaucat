@@ -16,7 +16,7 @@ const activityCreatedPerDay = `-- name: ActivityCreatedPerDay :many
 SELECT d::date AS day,
        COUNT(al.id) FILTER (WHERE al.via = 'web')::int AS human_count,
        COUNT(al.id) FILTER (WHERE al.via IN ('assistant', 'mcp', 'pat'))::int AS agent_count,
-       COUNT(al.id) FILTER (WHERE al.via = 'workflow')::int AS system_count
+       COUNT(al.id) FILTER (WHERE al.via IN ('workflow', 'git'))::int AS system_count
 FROM generate_series(
     $1::date,
     $2::date,
@@ -1040,7 +1040,7 @@ WITH per_user AS (
     GROUP BY al.actor_id
 ),
 ranked AS (
-    SELECT p.actor_id, p.human, p.assistant, p.mcp, p.pat, u.username, u.first_name, u.last_name,
+    SELECT u.id AS actor_id, p.human, p.assistant, p.mcp, p.pat, u.username, u.first_name, u.last_name,
            ROW_NUMBER() OVER (ORDER BY p.assistant + p.mcp + p.pat DESC, p.total DESC, u.username ASC) AS agent_rank,
            ROW_NUMBER() OVER (ORDER BY p.human DESC, p.total DESC, u.username ASC) AS human_rank,
            ROW_NUMBER() OVER (ORDER BY p.assistant DESC, p.total DESC, u.username ASC) AS assistant_rank,

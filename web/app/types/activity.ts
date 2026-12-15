@@ -14,11 +14,11 @@ export interface ActivityLogEntry {
   via?: ActivityVia;
 }
 
-export type ActivityVia = "web" | "assistant" | "pat" | "workflow" | "mcp";
+export type ActivityVia = "web" | "assistant" | "pat" | "workflow" | "mcp" | "git";
 
-// Workflow-rule changes show as "Workflow Engine"; the triggering user is kept for the tooltip.
+// Workflow-rule and git-webhook changes show as "Workflow Engine"; a workflow rule's triggering user is kept for the tooltip.
 export function activityActorName(a: Pick<ActivityLogEntry, "first_name" | "last_name" | "via">): string {
-  return a.via === "workflow" ? "Workflow Engine" : `${a.first_name} ${a.last_name}`;
+  return a.via === "workflow" || a.via === "git" ? "Workflow Engine" : `${a.first_name} ${a.last_name}`;
 }
 
 export type ActivityType =
@@ -35,7 +35,13 @@ export type ActivityType =
   | "comment_deleted"
   | "blocker_added"
   | "blocker_removed"
-  | "task_moved";
+  | "task_moved"
+  | "pr_linked"
+  | "pr_unlinked"
+  | "pr_state_changed"
+  | "auto_close_blocked"
+  | "link_added"
+  | "link_removed";
 
 export const ACTIVITY_TYPE_LABELS: Record<ActivityType, string> = {
   task_created: "created the task",
@@ -52,6 +58,12 @@ export const ACTIVITY_TYPE_LABELS: Record<ActivityType, string> = {
   blocker_added: "linked a blocker",
   blocker_removed: "unlinked a blocker",
   task_moved: "moved the task",
+  pr_linked: "linked pull request",
+  pr_unlinked: "unlinked pull request",
+  pr_state_changed: "updated linked pull request",
+  auto_close_blocked: "could not auto-close the task",
+  link_added: "added link",
+  link_removed: "removed link",
 };
 
 // field_name holds the relation as seen from the task the entry belongs to.

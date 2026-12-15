@@ -739,6 +739,11 @@ onDataChanged(() => {
           @refresh="onRelationChanged"
         />
 
+        <div class="grid gap-4 sm:grid-cols-2 [&>*:only-child]:sm:col-span-2">
+          <TaskPullRequests :project-key="projectKey" :task-num="taskNumber" />
+          <TaskLinks :project-key="projectKey" :task-num="taskNumber" :can-edit="isMember" />
+        </div>
+
         <Separator />
 
         <!-- Comments -->

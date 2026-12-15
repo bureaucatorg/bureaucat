@@ -15,6 +15,12 @@ import {
   Link2,
   Link2Off,
   FolderInput,
+  GitPullRequest,
+  GitPullRequestClosed,
+  GitMerge,
+  CircleAlert,
+  Link as LinkIcon,
+  Unlink,
 } from "lucide-vue-next";
 import type { ActivityLogEntry, ActivityType } from "~/types";
 import { activityActorName, activityLabel } from "~/types";
@@ -39,6 +45,12 @@ const iconMap: Record<ActivityType, typeof Plus> = {
   blocker_added: Link2,
   blocker_removed: Link2Off,
   task_moved: FolderInput,
+  pr_linked: GitPullRequest,
+  pr_unlinked: GitPullRequestClosed,
+  pr_state_changed: GitMerge,
+  auto_close_blocked: CircleAlert,
+  link_added: LinkIcon,
+  link_removed: Unlink,
 };
 
 const Icon = computed(() => iconMap[props.activity.activity_type] || Circle);

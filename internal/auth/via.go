@@ -9,6 +9,8 @@ const (
 	ViaPAT       = "pat"
 	ViaWorkflow  = "workflow"
 	ViaMCP       = "mcp"
+	// ViaGit marks changes made by a forge webhook; they have no user actor.
+	ViaGit       = "git"
 )
 
 type viaKey struct{}

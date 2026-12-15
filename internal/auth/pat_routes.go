@@ -91,6 +91,8 @@ var patRoutes = map[string][]PATNeed{
 	"GET /api/v1/projects/{}/workflow":           canRead(PATProjectSettings),
 	"PUT /api/v1/projects/{}/workflow":           canWrite(PATProjectSettings),
 	"PUT /api/v1/projects/{}/workflow/enabled":   canWrite(PATProjectSettings),
+	"GET /api/v1/projects/{}/git/settings":       canRead(PATProjectSettings),
+	"PUT /api/v1/projects/{}/git/settings":       canWrite(PATProjectSettings),
 
 	"GET /api/v1/projects/{}/pages":       canRead(PATPages),
 	"POST /api/v1/projects/{}/pages":      canWrite(PATPages),
@@ -171,6 +173,10 @@ var patRoutes = map[string][]PATNeed{
 	"DELETE /api/v1/projects/{}/tasks/{}/comments/{}/reactions":      canWrite(PATTasks),
 	"GET /api/v1/projects/{}/tasks/{}/activity":                      canRead(PATTasks),
 	"GET /api/v1/projects/{}/tasks/{}/activity/verify":               canRead(PATTasks),
+	"GET /api/v1/projects/{}/tasks/{}/pull_requests":                 canRead(PATTasks),
+	"GET /api/v1/projects/{}/tasks/{}/links":                         canRead(PATTasks),
+	"POST /api/v1/projects/{}/tasks/{}/links":                        canWrite(PATTasks),
+	"DELETE /api/v1/projects/{}/tasks/{}/links/{}":                   canWrite(PATTasks),
 }
 
 var patRouteParam = regexp.MustCompile(`:[A-Za-z_]+|\{[a-z_]+\}`)

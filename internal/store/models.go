@@ -15,20 +15,26 @@ import (
 type ActivityType string
 
 const (
-	ActivityTypeTaskCreated     ActivityType = "task_created"
-	ActivityTypeTaskUpdated     ActivityType = "task_updated"
-	ActivityTypeTaskDeleted     ActivityType = "task_deleted"
-	ActivityTypeAssigneeAdded   ActivityType = "assignee_added"
-	ActivityTypeAssigneeRemoved ActivityType = "assignee_removed"
-	ActivityTypeLabelAdded      ActivityType = "label_added"
-	ActivityTypeLabelRemoved    ActivityType = "label_removed"
-	ActivityTypeStateChanged    ActivityType = "state_changed"
-	ActivityTypeCommentCreated  ActivityType = "comment_created"
-	ActivityTypeCommentUpdated  ActivityType = "comment_updated"
-	ActivityTypeCommentDeleted  ActivityType = "comment_deleted"
-	ActivityTypeBlockerAdded    ActivityType = "blocker_added"
-	ActivityTypeBlockerRemoved  ActivityType = "blocker_removed"
-	ActivityTypeTaskMoved       ActivityType = "task_moved"
+	ActivityTypeTaskCreated      ActivityType = "task_created"
+	ActivityTypeTaskUpdated      ActivityType = "task_updated"
+	ActivityTypeTaskDeleted      ActivityType = "task_deleted"
+	ActivityTypeAssigneeAdded    ActivityType = "assignee_added"
+	ActivityTypeAssigneeRemoved  ActivityType = "assignee_removed"
+	ActivityTypeLabelAdded       ActivityType = "label_added"
+	ActivityTypeLabelRemoved     ActivityType = "label_removed"
+	ActivityTypeStateChanged     ActivityType = "state_changed"
+	ActivityTypeCommentCreated   ActivityType = "comment_created"
+	ActivityTypeCommentUpdated   ActivityType = "comment_updated"
+	ActivityTypeCommentDeleted   ActivityType = "comment_deleted"
+	ActivityTypeBlockerAdded     ActivityType = "blocker_added"
+	ActivityTypeBlockerRemoved   ActivityType = "blocker_removed"
+	ActivityTypeTaskMoved        ActivityType = "task_moved"
+	ActivityTypePrLinked         ActivityType = "pr_linked"
+	ActivityTypePrUnlinked       ActivityType = "pr_unlinked"
+	ActivityTypePrStateChanged   ActivityType = "pr_state_changed"
+	ActivityTypeAutoCloseBlocked ActivityType = "auto_close_blocked"
+	ActivityTypeLinkAdded        ActivityType = "link_added"
+	ActivityTypeLinkRemoved      ActivityType = "link_removed"
 )
 
 func (e *ActivityType) Scan(src interface{}) error {
@@ -330,7 +336,7 @@ type ActivityLog struct {
 	ID              uuid.UUID          `json:"id"`
 	TaskID          uuid.UUID          `json:"task_id"`
 	ActivityType    string             `json:"activity_type"`
-	ActorID         uuid.UUID          `json:"actor_id"`
+	ActorID         pgtype.UUID        `json:"actor_id"`
 	FieldName       pgtype.Text        `json:"field_name"`
 	OldValue        []byte             `json:"old_value"`
 	NewValue        []byte             `json:"new_value"`
@@ -437,6 +443,59 @@ type Feedback struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type GitAutoCloseError struct {
+	ID        uuid.UUID          `json:"id"`
+	ProjectID uuid.UUID          `json:"project_id"`
+	TaskID    pgtype.UUID        `json:"task_id"`
+	Message   string             `json:"message"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type GitConnection struct {
+	ID             uuid.UUID          `json:"id"`
+	WorkspaceID    uuid.UUID          `json:"workspace_id"`
+	Provider       string             `json:"provider"`
+	Name           string             `json:"name"`
+	Secret         string             `json:"secret"`
+	ProjectScope   string             `json:"project_scope"`
+	CreatedBy      pgtype.UUID        `json:"created_by"`
+	LastDeliveryAt pgtype.Timestamptz `json:"last_delivery_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type GitConnectionError struct {
+	ID           uuid.UUID          `json:"id"`
+	ConnectionID uuid.UUID          `json:"connection_id"`
+	Event        string             `json:"event"`
+	Message      string             `json:"message"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type GitConnectionProject struct {
+	ConnectionID uuid.UUID `json:"connection_id"`
+	ProjectID    uuid.UUID `json:"project_id"`
+}
+
+type GitPullRequest struct {
+	ID             uuid.UUID          `json:"id"`
+	ConnectionID   pgtype.UUID        `json:"connection_id"`
+	WorkspaceID    uuid.UUID          `json:"workspace_id"`
+	Provider       string             `json:"provider"`
+	RepoID         string             `json:"repo_id"`
+	RepoName       string             `json:"repo_name"`
+	Number         int32              `json:"number"`
+	Title          string             `json:"title"`
+	Url            string             `json:"url"`
+	SourceBranch   string             `json:"source_branch"`
+	TargetBranch   string             `json:"target_branch"`
+	State          string             `json:"state"`
+	Author         string             `json:"author"`
+	ForgeUpdatedAt pgtype.Timestamptz `json:"forge_updated_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Module struct {
 	ID          uuid.UUID          `json:"id"`
 	ProjectID   uuid.UUID          `json:"project_id"`
@@ -471,7 +530,7 @@ type Notification struct {
 	RecipientID  uuid.UUID          `json:"recipient_id"`
 	TaskID       uuid.UUID          `json:"task_id"`
 	ActivityType string             `json:"activity_type"`
-	ActorID      uuid.UUID          `json:"actor_id"`
+	ActorID      pgtype.UUID        `json:"actor_id"`
 	EventCount   int32              `json:"event_count"`
 	ReadAt       pgtype.Timestamptz `json:"read_at"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
@@ -534,6 +593,13 @@ type ProjectAccess struct {
 	ProjectID uuid.UUID `json:"project_id"`
 	UserID    uuid.UUID `json:"user_id"`
 	Role      string    `json:"role"`
+}
+
+type ProjectGitSetting struct {
+	ProjectID    uuid.UUID          `json:"project_id"`
+	AutoClose    bool               `json:"auto_close"`
+	CloseStateID pgtype.UUID        `json:"close_state_id"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ProjectLabel struct {
@@ -647,6 +713,22 @@ type TaskLabel struct {
 	LabelID uuid.UUID          `json:"label_id"`
 	AddedAt pgtype.Timestamptz `json:"added_at"`
 	AddedBy uuid.UUID          `json:"added_by"`
+}
+
+type TaskLink struct {
+	ID        uuid.UUID          `json:"id"`
+	TaskID    uuid.UUID          `json:"task_id"`
+	Url       string             `json:"url"`
+	Title     string             `json:"title"`
+	CreatedBy pgtype.UUID        `json:"created_by"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type TaskPullRequest struct {
+	TaskID        uuid.UUID          `json:"task_id"`
+	PullRequestID uuid.UUID          `json:"pull_request_id"`
+	RefKey        string             `json:"ref_key"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
 type TaskReaction struct {

@@ -17,6 +17,9 @@ type Querier interface {
 	ActivityCreatedPerDay(ctx context.Context, arg ActivityCreatedPerDayParams) ([]ActivityCreatedPerDayRow, error)
 	// Inserts unless the comment already carries max_emojis distinct emojis and this one is new.
 	AddCommentReaction(ctx context.Context, arg AddCommentReactionParams) (int64, error)
+	AddGitAutoCloseError(ctx context.Context, arg AddGitAutoCloseErrorParams) error
+	AddGitConnectionError(ctx context.Context, arg AddGitConnectionErrorParams) error
+	AddGitConnectionProject(ctx context.Context, arg AddGitConnectionProjectParams) error
 	// ==================== MODULE MEMBERS ====================
 	AddModuleMember(ctx context.Context, arg AddModuleMemberParams) error
 	AddModuleMembersBulk(ctx context.Context, arg AddModuleMembersBulkParams) error
@@ -43,6 +46,9 @@ type Querier interface {
 	// ==================== WORKSPACE MEMBERS ====================
 	AddWorkspaceMember(ctx context.Context, arg AddWorkspaceMemberParams) (WorkspaceMember, error)
 	AdminUpdateUser(ctx context.Context, arg AdminUpdateUserParams) error
+	// A PR left behind by a deleted connection is taken over by the connection now delivering it,
+	// keeping its row and task links.
+	AdoptOrphanPullRequest(ctx context.Context, arg AdoptOrphanPullRequestParams) error
 	// Same "has a user message" rule as CountAssistantConversations; Mattermost ones have a thread mapping.
 	AssistantConversationsPerDay(ctx context.Context, arg AssistantConversationsPerDayParams) ([]AssistantConversationsPerDayRow, error)
 	AttachmentsCreatedPerDay(ctx context.Context, arg AttachmentsCreatedPerDayParams) ([]AttachmentsCreatedPerDayRow, error)
@@ -58,6 +64,7 @@ type Querier interface {
 	// Claim unread notifications whose coalescing window has closed, for opted-in
 	// recipients, marking them emailed. Atomic, so concurrent workers never double-send.
 	ClaimEmailNotifications(ctx context.Context, cutoff pgtype.Timestamptz) ([]ClaimEmailNotificationsRow, error)
+	ClearGitConnectionProjects(ctx context.Context, connectionID uuid.UUID) error
 	// Merge a new activity into an existing open notification: bump the count,
 	// update the latest actor/type/comment, and re-surface as unread.
 	// A mention stays the headline: later non-mention activity keeps its actor/type/comment.
@@ -87,6 +94,7 @@ type Querier interface {
 	CountSearchUsers(ctx context.Context, dollar_1 pgtype.Text) (int64, error)
 	CountSubtasks(ctx context.Context) (int64, error)
 	CountTaskComments(ctx context.Context, taskID uuid.UUID) (int64, error)
+	CountTaskLinks(ctx context.Context, taskID uuid.UUID) (int64, error)
 	CountTasksInState(ctx context.Context, stateID uuid.UUID) (int64, error)
 	CountTopLevelTasks(ctx context.Context) (int64, error)
 	CountUnreadNotifications(ctx context.Context, arg CountUnreadNotificationsParams) (int64, error)
@@ -102,7 +110,8 @@ type Querier interface {
 	CountWorkspaceProjects(ctx context.Context, workspaceID uuid.UUID) (int64, error)
 	CountWorkspaces(ctx context.Context) (int64, error)
 	// ==================== ACTIVITY LOG ====================
-	CreateActivityLog(ctx context.Context, arg CreateActivityLogParams) (ActivityLog, error)
+	// A nil actor_id (git-driven activity) is stored as NULL.
+	CreateActivityLog(ctx context.Context, arg CreateActivityLogParams) (uuid.UUID, error)
 	CreateAssistantAction(ctx context.Context, arg CreateAssistantActionParams) (AssistantAction, error)
 	CreateAssistantConversation(ctx context.Context, arg CreateAssistantConversationParams) (AssistantConversation, error)
 	CreateAssistantMattermostThread(ctx context.Context, arg CreateAssistantMattermostThreadParams) error
@@ -112,6 +121,7 @@ type Querier interface {
 	CreateComment(ctx context.Context, arg CreateCommentParams) (CreateCommentRow, error)
 	// ==================== CYCLES ====================
 	CreateCycle(ctx context.Context, arg CreateCycleParams) (Cycle, error)
+	CreateGitConnection(ctx context.Context, arg CreateGitConnectionParams) (GitConnection, error)
 	// ==================== MODULES ====================
 	// The handler is responsible for defaulting `status` to 'backlog' when the
 	// caller doesn't supply one, so the SQL can keep the arg non-nullable. This
@@ -132,6 +142,7 @@ type Querier interface {
 	CreateSSOUser(ctx context.Context, arg CreateSSOUserParams) (CreateSSOUserRow, error)
 	// ==================== TASKS ====================
 	CreateTask(ctx context.Context, arg CreateTaskParams) (CreateTaskRow, error)
+	CreateTaskLink(ctx context.Context, arg CreateTaskLinkParams) (TaskLink, error)
 	// ==================== TASK TEMPLATES ====================
 	CreateTaskTemplate(ctx context.Context, arg CreateTaskTemplateParams) (TaskTemplate, error)
 	CreateUpload(ctx context.Context, arg CreateUploadParams) (Upload, error)
@@ -145,12 +156,14 @@ type Querier interface {
 	DeleteAttachment(ctx context.Context, arg DeleteAttachmentParams) (int64, error)
 	DeleteAttachmentsByEntity(ctx context.Context, arg DeleteAttachmentsByEntityParams) error
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
+	DeleteGitConnection(ctx context.Context, id uuid.UUID) error
 	DeletePersonalAccessToken(ctx context.Context, arg DeletePersonalAccessTokenParams) error
 	DeletePersonalAccessTokenProjects(ctx context.Context, tokenID uuid.UUID) error
 	DeleteProjectLabel(ctx context.Context, arg DeleteProjectLabelParams) (int64, error)
 	DeleteProjectState(ctx context.Context, arg DeleteProjectStateParams) (int64, error)
 	DeleteTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) error
 	DeleteTaskCycleLinks(ctx context.Context, taskID uuid.UUID) error
+	DeleteTaskLink(ctx context.Context, arg DeleteTaskLinkParams) error
 	DeleteTaskModuleLinks(ctx context.Context, taskID uuid.UUID) error
 	DeleteTaskTemplate(ctx context.Context, id uuid.UUID) error
 	DeleteUpload(ctx context.Context, id uuid.UUID) error
@@ -160,6 +173,7 @@ type Querier interface {
 	// Turns a subtask back into a top-level task, only if it belongs to parent_id.
 	DetachSubtask(ctx context.Context, arg DetachSubtaskParams) (int64, error)
 	EnsureWorkspaceMember(ctx context.Context, arg EnsureWorkspaceMemberParams) error
+	FilterWorkspaceProjectIDs(ctx context.Context, arg FilterWorkspaceProjectIDsParams) ([]uuid.UUID, error)
 	// ==================== TASK FOLLOWERS ====================
 	FollowTask(ctx context.Context, arg FollowTaskParams) error
 	GetAdminUserDetail(ctx context.Context, id uuid.UUID) (GetAdminUserDetailRow, error)
@@ -176,6 +190,8 @@ type Querier interface {
 	GetDefaultProjectState(ctx context.Context, projectID uuid.UUID) (ProjectState, error)
 	// The user's role in a project behind the workspace boundary (see the project_access view).
 	GetEffectiveProjectRole(ctx context.Context, arg GetEffectiveProjectRoleParams) (string, error)
+	GetGitConnection(ctx context.Context, id uuid.UUID) (GitConnection, error)
+	GetGitPullRequest(ctx context.Context, arg GetGitPullRequestParams) (GitPullRequest, error)
 	GetLastActivityChecksum(ctx context.Context, taskID uuid.UUID) (string, error)
 	// COALESCE the joined user fields because LEFT JOIN on nullable lead_id would
 	// otherwise trip sqlc's (column-nullability-based) assumption that the fields
@@ -193,6 +209,8 @@ type Querier interface {
 	GetPersonalAccessTokenByHash(ctx context.Context, tokenHash string) (GetPersonalAccessTokenByHashRow, error)
 	GetProjectByID(ctx context.Context, id uuid.UUID) (Project, error)
 	GetProjectByKey(ctx context.Context, projectKey string) (Project, error)
+	// ==================== PROJECT GIT SETTINGS ====================
+	GetProjectGitSettings(ctx context.Context, projectID uuid.UUID) (ProjectGitSetting, error)
 	GetProjectLabelByID(ctx context.Context, id uuid.UUID) (ProjectLabel, error)
 	GetProjectLabelByProjectAndName(ctx context.Context, arg GetProjectLabelByProjectAndNameParams) (ProjectLabel, error)
 	GetProjectMember(ctx context.Context, arg GetProjectMemberParams) (GetProjectMemberRow, error)
@@ -216,6 +234,7 @@ type Querier interface {
 	GetTaskByID(ctx context.Context, id uuid.UUID) (GetTaskByIDRow, error)
 	GetTaskByProjectAndNumber(ctx context.Context, arg GetTaskByProjectAndNumberParams) (GetTaskByProjectAndNumberRow, error)
 	GetTaskCycleID(ctx context.Context, taskID uuid.UUID) (uuid.UUID, error)
+	GetTaskLink(ctx context.Context, arg GetTaskLinkParams) (TaskLink, error)
 	GetTaskTemplateByID(ctx context.Context, id uuid.UUID) (TaskTemplate, error)
 	GetUploadByID(ctx context.Context, id uuid.UUID) (Upload, error)
 	GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error)
@@ -267,6 +286,12 @@ type Querier interface {
 	// The activity batched into one notification: other users' changes to the task
 	// within the notification's lifetime, oldest first.
 	ListEmailActivity(ctx context.Context, arg ListEmailActivityParams) ([]ListEmailActivityRow, error)
+	ListGitAutoCloseErrors(ctx context.Context, projectID uuid.UUID) ([]ListGitAutoCloseErrorsRow, error)
+	ListGitConnectionErrors(ctx context.Context, connectionID uuid.UUID) ([]ListGitConnectionErrorsRow, error)
+	// Only projects still in the connection's workspace count.
+	ListGitConnectionProjectIDs(ctx context.Context, connectionID uuid.UUID) ([]uuid.UUID, error)
+	// ==================== GIT CONNECTIONS ====================
+	ListGitConnections(ctx context.Context, workspaceID uuid.UUID) ([]GitConnection, error)
 	ListGraphProjectOptions(ctx context.Context, arg ListGraphProjectOptionsParams) ([]ListGraphProjectOptionsRow, error)
 	ListGraphUserOptions(ctx context.Context, arg ListGraphUserOptionsParams) ([]ListGraphUserOptionsRow, error)
 	ListGraphWorkspaceOptions(ctx context.Context, arg ListGraphWorkspaceOptionsParams) ([]ListGraphWorkspaceOptionsRow, error)
@@ -305,6 +330,8 @@ type Querier interface {
 	// Returns every shared view in the project plus private views owned by the caller.
 	ListProjectViews(ctx context.Context, arg ListProjectViewsParams) ([]ListProjectViewsRow, error)
 	ListProjectsWithWorkspaceByIDs(ctx context.Context, ids []uuid.UUID) ([]ListProjectsWithWorkspaceByIDsRow, error)
+	ListPullRequestTaskLinks(ctx context.Context, pullRequestID uuid.UUID) ([]ListPullRequestTaskLinksRow, error)
+	ListPullRequestsByURLs(ctx context.Context, arg ListPullRequestsByURLsParams) ([]ListPullRequestsByURLsRow, error)
 	ListSettings(ctx context.Context) ([]Setting, error)
 	ListStateActions(ctx context.Context, stateID uuid.UUID) ([]ListStateActionsRow, error)
 	// Picker source for "attach an existing task as a subtask". Returns project
@@ -318,6 +345,7 @@ type Querier interface {
 	ListSubtaskIDsForMove(ctx context.Context, parentID uuid.UUID) ([]ListSubtaskIDsForMoveRow, error)
 	// Direct children of a task, in task-number order. Used on the parent's detail page.
 	ListSubtasks(ctx context.Context, parentID uuid.UUID) ([]ListSubtasksRow, error)
+	// Actor-less (git) rows come back with a nil actor_id and empty names.
 	ListTaskActivity(ctx context.Context, taskID uuid.UUID) ([]ListTaskActivityRow, error)
 	ListTaskAssignees(ctx context.Context, taskID uuid.UUID) ([]ListTaskAssigneesRow, error)
 	// One row per (task, assignee); unassigned tasks come back once with NULL user columns.
@@ -331,12 +359,18 @@ type Querier interface {
 	ListTaskComments(ctx context.Context, taskID uuid.UUID) ([]ListTaskCommentsRow, error)
 	ListTaskFollowers(ctx context.Context, taskID uuid.UUID) ([]ListTaskFollowersRow, error)
 	ListTaskLabels(ctx context.Context, taskID uuid.UUID) ([]ListTaskLabelsRow, error)
+	// ==================== TASK LINKS ====================
+	ListTaskLinks(ctx context.Context, taskID uuid.UUID) ([]TaskLink, error)
 	// The modules a task belongs to (a task can be in more than one).
 	ListTaskModules(ctx context.Context, taskID uuid.UUID) ([]ListTaskModulesRow, error)
 	// ==================== TASK PARTICIPANTS ====================
 	// Everyone involved with a task: its creator, current assignees, followers, and
 	// anyone who has commented (non-deleted comments). Used to fan out notifications.
 	ListTaskParticipants(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error)
+	// The freshest state per PR URL, so a stale duplicate row can't hold back auto-close.
+	ListTaskPullRequestStates(ctx context.Context, taskID uuid.UUID) ([]string, error)
+	// One row per PR URL, in case two connections (or a deleted one) delivered the same PR.
+	ListTaskPullRequests(ctx context.Context, taskID uuid.UUID) ([]ListTaskPullRequestsRow, error)
 	ListTaskReactions(ctx context.Context, taskID uuid.UUID) ([]ListTaskReactionsRow, error)
 	ListTaskTemplates(ctx context.Context, projectID uuid.UUID) ([]TaskTemplate, error)
 	ListTasksInAutoTransitionStates(ctx context.Context, projectID uuid.UUID) ([]ListTasksInAutoTransitionStatesRow, error)
@@ -364,6 +398,9 @@ type Querier interface {
 	ListWorkspaceMemberProjects(ctx context.Context, arg ListWorkspaceMemberProjectsParams) ([]ListWorkspaceMemberProjectsRow, error)
 	// Admins first, then by name. A NULL page_size returns every match.
 	ListWorkspaceMembers(ctx context.Context, arg ListWorkspaceMembersParams) ([]ListWorkspaceMembersRow, error)
+	// ==================== PULL REQUESTS ====================
+	// Serializes deliveries for one PR so concurrent webhooks can't double-link.
+	LockGitPullRequestSlot(ctx context.Context, arg LockGitPullRequestSlotParams) error
 	// ==================== NOTIFICATIONS ====================
 	// Serializes find-or-create per (recipient, task) so concurrent activity can't create duplicate rows.
 	LockNotificationSlot(ctx context.Context, arg LockNotificationSlotParams) error
@@ -389,6 +426,8 @@ type Querier interface {
 	// and state. Cycle/module links and labels are handled separately by the caller.
 	MoveTask(ctx context.Context, arg MoveTaskParams) (MoveTaskRow, error)
 	PagesCreatedPerDay(ctx context.Context, arg PagesCreatedPerDayParams) ([]PagesCreatedPerDayRow, error)
+	// Whether any connection in the project's workspace covers the project.
+	ProjectHasGitConnection(ctx context.Context, projectID uuid.UUID) (bool, error)
 	ProjectKeyExists(ctx context.Context, projectKey string) (bool, error)
 	// One row per day in the range. "completed" counts top-level tasks moved into a completed state that day.
 	ProjectStatsSeries(ctx context.Context, arg ProjectStatsSeriesParams) ([]ProjectStatsSeriesRow, error)
@@ -411,6 +450,7 @@ type Querier interface {
 	RemoveTaskBlockerLink(ctx context.Context, arg RemoveTaskBlockerLinkParams) ([]RemoveTaskBlockerLinkRow, error)
 	RemoveTaskFromCycle(ctx context.Context, arg RemoveTaskFromCycleParams) error
 	RemoveTaskLabel(ctx context.Context, arg RemoveTaskLabelParams) error
+	RemoveTaskPullRequest(ctx context.Context, arg RemoveTaskPullRequestParams) error
 	RemoveTaskReaction(ctx context.Context, arg RemoveTaskReactionParams) error
 	// Also drops the user's memberships in the workspace's projects (deleted ones
 	// included), so project members always stay a subset of workspace members.
@@ -419,9 +459,12 @@ type Querier interface {
 	// Pass a JSON array of {id, new_position} objects.
 	ReorderProjectViews(ctx context.Context, arg ReorderProjectViewsParams) error
 	ResolveAssistantAction(ctx context.Context, arg ResolveAssistantActionParams) (AssistantAction, error)
+	// Tasks named by "KEY-NUM" refs in projects the connection covers.
+	ResolveGitTaskRefs(ctx context.Context, arg ResolveGitTaskRefsParams) ([]ResolveGitTaskRefsRow, error)
 	RestoreProject(ctx context.Context, id uuid.UUID) error
 	RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	RevokeRefreshToken(ctx context.Context, id uuid.UUID) error
+	RotateGitConnectionSecret(ctx context.Context, arg RotateGitConnectionSecretParams) (GitConnection, error)
 	// Admin variant: matches across all projects.
 	SearchAllCycles(ctx context.Context, arg SearchAllCyclesParams) ([]SearchAllCyclesRow, error)
 	// Admin variant: matches across all projects.
@@ -466,11 +509,15 @@ type Querier interface {
 	// assistant, MCP and PAT activity, so the client can rank by any of them.
 	TopUsersByActivity(ctx context.Context, arg TopUsersByActivityParams) ([]TopUsersByActivityRow, error)
 	TouchAssistantConversation(ctx context.Context, arg TouchAssistantConversationParams) error
+	TouchGitConnectionDelivery(ctx context.Context, id uuid.UUID) error
 	// When a member leaves a project, keep their shared views alive by reassigning ownership.
 	TransferOwnedSharedViews(ctx context.Context, arg TransferOwnedSharedViewsParams) error
+	TrimGitAutoCloseErrors(ctx context.Context, projectID uuid.UUID) error
+	TrimGitConnectionErrors(ctx context.Context, connectionID uuid.UUID) error
 	UnfollowTask(ctx context.Context, arg UnfollowTaskParams) error
 	UpdateComment(ctx context.Context, arg UpdateCommentParams) (UpdateCommentRow, error)
 	UpdateCycle(ctx context.Context, arg UpdateCycleParams) (Cycle, error)
+	UpdateGitConnection(ctx context.Context, arg UpdateGitConnectionParams) (GitConnection, error)
 	// `status` is passed as plain text; when empty string, no change. Avoids narg
 	// around the enum type under the string override.
 	UpdateModule(ctx context.Context, arg UpdateModuleParams) (Module, error)
@@ -492,10 +539,14 @@ type Querier interface {
 	UpdateWorkspaceMemberRole(ctx context.Context, arg UpdateWorkspaceMemberRoleParams) (int64, error)
 	// Whether a project-limited token may read an upload: its own, or attached, embedded or used as an icon/cover in one of the projects.
 	UploadVisibleInProjects(ctx context.Context, arg UploadVisibleInProjectsParams) (pgtype.Bool, error)
+	// An older delivery (forge_updated_at behind the stored one) changes nothing and returns no row.
+	UpsertGitPullRequest(ctx context.Context, arg UpsertGitPullRequestParams) (GitPullRequest, error)
+	UpsertProjectGitSettings(ctx context.Context, arg UpsertProjectGitSettingsParams) (ProjectGitSetting, error)
 	UpsertProjectWorkflow(ctx context.Context, projectID uuid.UUID) error
 	UpsertSetting(ctx context.Context, arg UpsertSettingParams) (Setting, error)
+	UpsertTaskPullRequest(ctx context.Context, arg UpsertTaskPullRequestParams) error
 	UserExistsByEmailOrUsername(ctx context.Context, arg UserExistsByEmailOrUsernameParams) (bool, error)
-	VerifyActivityChain(ctx context.Context, taskID uuid.UUID) ([]ActivityLog, error)
+	VerifyActivityChain(ctx context.Context, taskID uuid.UUID) ([]VerifyActivityChainRow, error)
 	ViewsCreatedPerDay(ctx context.Context, arg ViewsCreatedPerDayParams) ([]ViewsCreatedPerDayRow, error)
 	WorkspaceKeyExists(ctx context.Context, workspaceKey string) (bool, error)
 }

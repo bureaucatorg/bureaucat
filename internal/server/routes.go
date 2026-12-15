@@ -46,6 +46,11 @@ func (s *Server) registerRoutes() {
 	}
 	api.GET("/settings/demo", demoSettings)
 
+	// Forge webhooks (public; authenticated by the connection's secret)
+	if s.taskHandler != nil {
+		api.POST("/webhooks/git/:connectionId", s.taskHandler.GitWebhook)
+	}
+
 	// SSO auth routes (public)
 	if s.oauthHandler != nil {
 		api.GET("/auth/sso/:provider", s.oauthHandler.StartSSO)
@@ -163,6 +168,16 @@ func (s *Server) registerRoutes() {
 			workspaceGroup.PATCH("/members/:userId", s.workspaceHandler.UpdateMemberRole, wsAdmin)
 			workspaceGroup.GET("/members/:userId/projects", s.workspaceHandler.ListMemberProjects, wsAdmin)
 			workspaceGroup.DELETE("/members/:userId", s.workspaceHandler.RemoveMember, wsAdmin)
+
+			// Git connections expose webhook secrets, so PATs are refused.
+			if s.taskHandler != nil {
+				gitGroup := workspaceGroup.Group("/git/connections", auth.RejectPAT(), wsAdmin)
+				gitGroup.GET("", s.taskHandler.ListGitConnections)
+				gitGroup.POST("", s.taskHandler.CreateGitConnection)
+				gitGroup.PATCH("/:connectionId", s.taskHandler.UpdateGitConnection)
+				gitGroup.DELETE("/:connectionId", s.taskHandler.DeleteGitConnection)
+				gitGroup.POST("/:connectionId/rotate_secret", s.taskHandler.RotateGitConnectionSecret)
+			}
 		}
 
 		// Project routes (authenticated)
@@ -294,6 +309,14 @@ func (s *Server) registerRoutes() {
 				projectGroup.GET("/workflow", s.taskHandler.GetWorkflow)
 				projectGroup.PUT("/workflow", s.taskHandler.SaveWorkflow, auth.ProjectRoleMiddleware("admin"))
 				projectGroup.PUT("/workflow/enabled", s.taskHandler.SetWorkflowEnabled, auth.ProjectRoleMiddleware("admin"))
+
+				// Git: auto-close settings, linked pull requests and manual links
+				projectGroup.GET("/git/settings", s.taskHandler.GetProjectGitSettings, auth.ProjectRoleMiddleware("admin"))
+				projectGroup.PUT("/git/settings", s.taskHandler.UpdateProjectGitSettings, auth.ProjectRoleMiddleware("admin"))
+				projectGroup.GET("/tasks/:taskNum/pull_requests", s.taskHandler.ListTaskPullRequests)
+				projectGroup.GET("/tasks/:taskNum/links", s.taskHandler.ListTaskLinks)
+				projectGroup.POST("/tasks/:taskNum/links", s.taskHandler.CreateTaskLink, auth.ProjectRoleMiddleware("member"))
+				projectGroup.DELETE("/tasks/:taskNum/links/:linkId", s.taskHandler.DeleteTaskLink, auth.ProjectRoleMiddleware("member"))
 
 				// Task assignees
 				projectGroup.POST("/tasks/:taskNum/assignees", s.taskHandler.AddAssignee, auth.ProjectRoleMiddleware("member"))

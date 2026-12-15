@@ -23,20 +23,26 @@ import (
 
 // Mirrors ACTIVITY_TYPE_LABELS in web/app/types/activity.ts.
 var activityLabels = map[string]string{
-	"task_created":     "created the task",
-	"task_updated":     "updated",
-	"task_deleted":     "deleted the task",
-	"assignee_added":   "added assignee",
-	"assignee_removed": "removed assignee",
-	"label_added":      "added label",
-	"label_removed":    "removed label",
-	"state_changed":    "changed state",
-	"comment_created":  "added a comment",
-	"comment_updated":  "edited a comment",
-	"comment_deleted":  "deleted a comment",
-	"blocker_added":    "linked a blocker",
-	"blocker_removed":  "unlinked a blocker",
-	"task_moved":       "moved the task",
+	"task_created":       "created the task",
+	"task_updated":       "updated",
+	"task_deleted":       "deleted the task",
+	"assignee_added":     "added assignee",
+	"assignee_removed":   "removed assignee",
+	"label_added":        "added label",
+	"label_removed":      "removed label",
+	"state_changed":      "changed state",
+	"comment_created":    "added a comment",
+	"comment_updated":    "edited a comment",
+	"comment_deleted":    "deleted a comment",
+	"blocker_added":      "linked a blocker",
+	"blocker_removed":    "unlinked a blocker",
+	"task_moved":         "moved the task",
+	"pr_linked":          "linked a pull request",
+	"pr_unlinked":        "unlinked a pull request",
+	"pr_state_changed":   "updated a linked pull request",
+	"auto_close_blocked": "could not auto-close the task",
+	"link_added":         "added a link",
+	"link_removed":       "removed a link",
 }
 
 // Mirrors PRIORITY_LABELS in web/app/types/task.ts.
@@ -239,9 +245,9 @@ func activityLabel(activityType string) string {
 	return strings.ReplaceAll(activityType, "_", " ")
 }
 
-// systemActor names changes made by workflow rules "Workflow Engine" rather than the triggering user.
+// systemActor names changes made by workflow rules or git webhooks "Workflow Engine" rather than a user.
 func systemActor(via, firstName, lastName string) (string, string) {
-	if via == auth.ViaWorkflow {
+	if via == auth.ViaWorkflow || via == auth.ViaGit {
 		return "Workflow", "Engine"
 	}
 	return firstName, lastName

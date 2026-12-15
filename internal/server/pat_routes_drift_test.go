@@ -37,6 +37,14 @@ var patDeniedRoutes = map[string]bool{
 	// Admin-only project moves between workspaces, outside the project group.
 	"PATCH /api/v1/projects/{}/workspace":           true,
 	"GET /api/v1/projects/{}/workspace/move-impact": true,
+
+	// Forge webhook (public, secret-authenticated) and git connections (expose secrets).
+	"POST /api/v1/webhooks/git/{}":                                true,
+	"GET /api/v1/workspaces/{}/git/connections":                   true,
+	"POST /api/v1/workspaces/{}/git/connections":                  true,
+	"PATCH /api/v1/workspaces/{}/git/connections/{}":              true,
+	"DELETE /api/v1/workspaces/{}/git/connections/{}":             true,
+	"POST /api/v1/workspaces/{}/git/connections/{}/rotate_secret": true,
 }
 
 func TestPATRouteMapCoversRoutes(t *testing.T) {
