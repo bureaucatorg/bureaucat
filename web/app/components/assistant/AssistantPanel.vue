@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bot, Check, ChevronsUpDown, ChevronRight, Loader2, SendHorizontal, MessageSquarePlus, MessagesSquare, Trash2, Pencil, X, CircleAlert, Paperclip, FileText, MapPin } from "lucide-vue-next";
+import { Bot, Check, ChevronsUpDown, Copy, ChevronRight, Loader2, SendHorizontal, MessageSquarePlus, MessagesSquare, Trash2, Pencil, X, CircleAlert, Paperclip, FileText, MapPin } from "lucide-vue-next";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { toast } from "vue-sonner";
 import type { AssistantAction, AssistantAttachment } from "~/composables/useAssistant";
@@ -67,6 +67,18 @@ async function loadToolOutput(callId: string, open: boolean) {
 }
 
 watch(() => current.value?.id, () => (toolOutputs.value = {}));
+
+const copiedId = ref<string | null>(null);
+
+async function copyMessage(id: string, text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedId.value = id;
+    setTimeout(() => copiedId.value === id && (copiedId.value = null), 2000);
+  } catch {
+    toast.error("Could not copy to clipboard");
+  }
+}
 
 function formatOutput(output: string) {
   try {
@@ -444,6 +456,18 @@ watch(
                 </CollapsibleContent>
               </Collapsible>
             </template>
+            <Button
+              v-if="m.content && !(busy && m.id === messages[messages.length - 1]?.id)"
+              variant="ghost"
+              size="icon"
+              class="-mt-2 size-7 text-muted-foreground"
+              :aria-label="copiedId === m.id ? 'Copied' : 'Copy message'"
+              :title="copiedId === m.id ? 'Copied' : 'Copy message'"
+              @click="copyMessage(m.id, m.content)"
+            >
+              <Check v-if="copiedId === m.id" class="size-3.5 text-green-500" />
+              <Copy v-else class="size-3.5" />
+            </Button>
           </template>
         </template>
 
