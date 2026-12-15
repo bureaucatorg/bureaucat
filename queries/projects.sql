@@ -495,35 +495,6 @@ JOIN project_labels pl ON tl.label_id = pl.id
 WHERE tl.task_id = ANY(@task_ids::uuid[])
 ORDER BY pl.name ASC;
 
--- name: ListTasksByAssignee :many
-SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
-       p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
-FROM tasks t
-JOIN projects p ON t.project_id = p.id
-JOIN project_states ps ON t.state_id = ps.id
-JOIN task_assignees ta ON t.id = ta.task_id
-WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
-  AND ps.state_type NOT IN ('completed', 'cancelled')
-  AND (sqlc.arg('is_admin')::boolean OR EXISTS (
-      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = ta.user_id))
-  AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
-  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
-ORDER BY t.updated_at DESC
-LIMIT $2 OFFSET $3;
-
--- name: CountTasksByAssignee :one
-SELECT COUNT(*)
-FROM tasks t
-JOIN projects p ON t.project_id = p.id
-JOIN project_states ps ON t.state_id = ps.id
-JOIN task_assignees ta ON t.id = ta.task_id
-WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
-  AND ps.state_type NOT IN ('completed', 'cancelled')
-  AND (sqlc.arg('is_admin')::boolean OR EXISTS (
-      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = ta.user_id))
-  AND (sqlc.narg('workspace_id')::uuid IS NULL OR p.workspace_id = sqlc.narg('workspace_id'))
-  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]));
-
 -- ==================== GLOBAL SEARCH ====================
 
 -- name: SearchUserProjects :many

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Search, Plus, X } from "lucide-vue-next";
 import type {
+  FilterField,
   FilterTree,
   FilterNode,
   Predicate,
@@ -14,6 +15,7 @@ import type {
 import FilterChip from "./FilterChip.vue";
 import FilterPredicateEditor from "./FilterPredicateEditor.vue";
 import SortMenu from "./SortMenu.vue";
+import { FILTER_SCOPE_KEY, STATE_TYPE_OPTIONS } from "./filterCatalog";
 import BoardGroupBySelect from "~/components/board/BoardGroupBySelect.vue";
 
 const props = defineProps<{
@@ -28,7 +30,15 @@ const props = defineProps<{
   /** When true, show the Group-by control (board tab only). */
   showGroupBy?: boolean;
   defaultHint?: string;
+  hiddenFields?: FilterField[];
+  /** Status categories offered by the Status category filter; all when omitted. */
+  stateTypes?: string[];
 }>();
+
+provide(FILTER_SCOPE_KEY, {
+  hiddenFields: props.hiddenFields ?? [],
+  stateTypes: props.stateTypes ?? STATE_TYPE_OPTIONS.map((o) => o.id),
+});
 
 const emit = defineEmits<{
   "update:tree": [tree: FilterTree];

@@ -243,7 +243,7 @@ type PaginatedTasksResponse struct {
 //	@Param			per_page	query		int		false	"Items per page"	default(20)
 //	@Param			f			query		string	false	"FilterTree as base64url(JSON)"
 //	@Param			view		query		string	false	"Saved view slug; used when f is omitted"
-//	@Param			sort_by		query		string	false	"One of: created_at, updated_at, priority, estimate, due_date, start_date, title"
+//	@Param			sort_by		query		string	false	"One of: status, created_at, updated_at, priority, estimate, due_date, start_date, title"
 //	@Param			sort_dir	query		string	false	"asc or desc"
 //	@Success		200			{object}	PaginatedTasksResponse
 //	@Failure		400			{object}	ErrorResponse
@@ -294,6 +294,12 @@ func (h *TaskHandler) ListTasks(c *echo.Context) error {
 		Offset:    int32(offset),
 	}
 
+	return h.respondTaskList(c, params)
+}
+
+// respondTaskList runs a filtered list and writes the paginated, decorated tasks.
+func (h *TaskHandler) respondTaskList(c *echo.Context, params store.FilterListParams) error {
+	ctx := c.Request().Context()
 	tasks, err := h.filterRunner.ListTasks(ctx, params)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "failed to list tasks: "+err.Error())
@@ -311,7 +317,7 @@ func (h *TaskHandler) ListTasks(c *echo.Context) error {
 	}
 
 	var matches map[uuid.UUID]store.TaskMatch
-	if text := store.SearchTextFromTree(tree); text != "" && len(tasks) > 0 {
+	if text := store.SearchTextFromTree(params.Tree); text != "" && len(tasks) > 0 {
 		ids := make([]uuid.UUID, len(tasks))
 		for i, t := range tasks {
 			ids[i] = t.ID
@@ -360,18 +366,98 @@ func (h *TaskHandler) ListTasks(c *echo.Context) error {
 		}
 	}
 
-	totalPages := int(total) / perPage
-	if int(total)%perPage > 0 {
+	totalPages := int(total) / int(params.Limit)
+	if int(total)%int(params.Limit) > 0 {
 		totalPages++
 	}
 
 	return c.JSON(http.StatusOK, PaginatedTasksResponse{
 		Tasks:      taskResponses,
 		Total:      total,
-		Page:       page,
-		PerPage:    perPage,
+		Page:       int(params.Offset/params.Limit) + 1,
+		PerPage:    int(params.Limit),
 		TotalPages: totalPages,
 	})
+}
+
+// MyTasks lists the caller's open assigned tasks across projects, with the same
+// ?f= filter tree and sorting as the project task list.
+//
+//	@Summary		List my tasks
+//	@Tags			Tasks
+//	@Produce		json
+//	@Param			page			query		int		false	"Page number"		default(1)
+//	@Param			per_page		query		int		false	"Items per page"	default(20)
+//	@Param			workspace_id	query		string	false	"Workspace UUID to scope results"
+//	@Param			f				query		string	false	"FilterTree as base64url(JSON)"
+//	@Param			sort_by			query		string	false	"One of: status, created_at, updated_at, priority, estimate, due_date, start_date, title"
+//	@Param			sort_dir		query		string	false	"asc or desc"
+//	@Success		200				{object}	PaginatedTasksResponse
+//	@Failure		400				{object}	ErrorResponse
+//	@Security		BearerAuth
+//	@Router			/me/tasks [get]
+func (h *TaskHandler) MyTasks(c *echo.Context) error {
+	callerID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderUserID))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusUnauthorized, "invalid user ID")
+	}
+
+	page, _ := strconv.Atoi(c.QueryParam("page"))
+	if page < 1 {
+		page = 1
+	}
+	perPage, _ := strconv.Atoi(c.QueryParam("per_page"))
+	if perPage < 1 || perPage > 100 {
+		perPage = 20
+	}
+
+	workspace := pgtype.UUID{}
+	if ws := strings.TrimSpace(c.QueryParam("workspace_id")); ws != "" {
+		wsID, err := uuid.Parse(ws)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid workspace_id")
+		}
+		workspace = pgtype.UUID{Bytes: wsID, Valid: true}
+	}
+
+	var tree store.FilterTree
+	if raw := c.QueryParam("f"); raw != "" {
+		if tree, err = decodeFilterParam(raw); err != nil {
+			return err
+		}
+	}
+
+	ctx := c.Request().Context()
+	return h.respondTaskList(c, store.FilterListParams{
+		CallerID: callerID,
+		Assigned: &store.AssignedScope{
+			IsAdmin:           c.Request().Header.Get(auth.HeaderUserType) == "admin",
+			WorkspaceID:       workspace,
+			AllowedProjectIDs: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
+		},
+		Tree:    tree,
+		SortBy:  c.QueryParam("sort_by"),
+		SortDir: c.QueryParam("sort_dir"),
+		Limit:   int32(perPage),
+		Offset:  int32((page - 1) * perPage),
+	})
+}
+
+// decodeFilterParam parses a ?f= base64url(JSON) filter tree.
+func decodeFilterParam(raw string) (store.FilterTree, error) {
+	data, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		// Accept either raw or padded encodings from the wild.
+		data, err = base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			return store.FilterTree{}, echo.NewHTTPError(http.StatusBadRequest, "invalid filter encoding")
+		}
+	}
+	tree, err := store.ParseFilterTree(data)
+	if err != nil {
+		return store.FilterTree{}, echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	return tree, nil
 }
 
 // resolveListFilter picks the filter tree for a list request. Precedence:
@@ -379,19 +465,7 @@ func (h *TaskHandler) ListTasks(c *echo.Context) error {
 // Absent both, the filter is empty.
 func (h *TaskHandler) resolveListFilter(ctx context.Context, c *echo.Context, projectID, callerID uuid.UUID) (store.FilterTree, error) {
 	if raw := c.QueryParam("f"); raw != "" {
-		data, err := base64.RawURLEncoding.DecodeString(raw)
-		if err != nil {
-			// Accept either raw or padded encodings from the wild.
-			data, err = base64.StdEncoding.DecodeString(raw)
-			if err != nil {
-				return store.FilterTree{}, echo.NewHTTPError(http.StatusBadRequest, "invalid filter encoding")
-			}
-		}
-		tree, err := store.ParseFilterTree(data)
-		if err != nil {
-			return store.FilterTree{}, echo.NewHTTPError(http.StatusBadRequest, err.Error())
-		}
-		return tree, nil
+		return decodeFilterParam(raw)
 	}
 
 	if slug := c.QueryParam("view"); slug != "" {

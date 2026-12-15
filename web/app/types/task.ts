@@ -279,6 +279,7 @@ export type ViewGroupBy =
   | "updated_bucket";
 
 export type SortKey =
+  | "status"
   | "created_at"
   | "updated_at"
   | "priority"

@@ -136,7 +136,11 @@ export function filterTreesEqual(a: FilterTree | null, b: FilterTree | null): bo
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-export function useFilterTree() {
+export function useFilterTree(
+  opts: { defaultSortBy?: SortKey; defaultSortDir?: SortDir } = {}
+) {
+  const defaultSortBy = opts.defaultSortBy ?? DEFAULT_SORT_BY;
+  const defaultSortDir = opts.defaultSortDir ?? DEFAULT_SORT_DIR;
   const route = useRoute();
   const router = useRouter();
 
@@ -273,20 +277,20 @@ export function useFilterTree() {
 
   // Sort and group-by accessors backed by URL query.
   const sortBy = computed<SortKey>({
-    get: () => ((route.query.sort_by as SortKey) ?? DEFAULT_SORT_BY),
+    get: () => ((route.query.sort_by as SortKey) ?? defaultSortBy),
     set: (v) => {
       const q = { ...route.query };
-      if (!v || v === DEFAULT_SORT_BY) delete q.sort_by;
+      if (!v || v === defaultSortBy) delete q.sort_by;
       else q.sort_by = v;
       delete q.page;
       void replaceQuery(q);
     },
   });
   const sortDir = computed<SortDir>({
-    get: () => ((route.query.sort_dir as SortDir) ?? DEFAULT_SORT_DIR),
+    get: () => ((route.query.sort_dir as SortDir) ?? defaultSortDir),
     set: (v) => {
       const q = { ...route.query };
-      if (!v || v === DEFAULT_SORT_DIR) delete q.sort_dir;
+      if (!v || v === defaultSortDir) delete q.sort_dir;
       else q.sort_dir = v;
       delete q.page;
       void replaceQuery(q);

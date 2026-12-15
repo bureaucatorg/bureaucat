@@ -5,7 +5,7 @@
  * handlers in internal/store/tasks_filter.go.
  */
 
-import type { Component } from "vue";
+import type { Component, InjectionKey } from "vue";
 import {
   Type,
   FileText,
@@ -233,6 +233,14 @@ export const FILTER_CATALOG: FieldDef[] = [
     ],
   },
 ];
+
+/** Narrows the catalog for lists that span projects (e.g. the dashboard). */
+export interface FilterScope {
+  hiddenFields: FilterField[];
+  stateTypes: string[];
+}
+
+export const FILTER_SCOPE_KEY: InjectionKey<FilterScope> = Symbol("filterScope");
 
 export function findFieldDef(field: FilterField): FieldDef | undefined {
   return FILTER_CATALOG.find((f) => f.field === field);

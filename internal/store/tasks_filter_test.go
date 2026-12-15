@@ -262,3 +262,37 @@ func TestCompileRejectsEmptyFilterNode(t *testing.T) {
 		t.Fatalf("want predicate-required error, got %v", err)
 	}
 }
+
+func TestOrderClause(t *testing.T) {
+	cases := []struct{ by, dir, want string }{
+		{"", "", " ORDER BY t.created_at DESC, t.id ASC"},
+		{"due_date", "asc", " ORDER BY t.due_date ASC NULLS LAST, t.id ASC"},
+		{"status", "", " ORDER BY " + statusRankSQL + " ASC, t.priority DESC, t.updated_at DESC, t.id ASC"},
+		{"status", "desc", " ORDER BY " + statusRankSQL + " DESC, t.priority DESC, t.updated_at DESC, t.id ASC"},
+	}
+	for _, c := range cases {
+		if got := orderClause(c.by, c.dir); got != c.want {
+			t.Errorf("orderClause(%q, %q) = %q, want %q", c.by, c.dir, got, c.want)
+		}
+	}
+}
+
+func TestAssignedScopeArgsPrecedeFilter(t *testing.T) {
+	caller := uuid.New()
+	p := FilterListParams{CallerID: caller, Assigned: &AssignedScope{}}
+	where, args := p.scope()
+	if len(args) != 4 || args[0] != caller {
+		t.Fatalf("assigned scope args = %v", args)
+	}
+	if !strings.Contains(where, "NOT IN ('completed', 'cancelled')") {
+		t.Errorf("assigned scope must hide closed tasks: %s", where)
+	}
+	tree := FilterTree{Children: []FilterNode{{Predicate: &Predicate{Field: "priority", Op: "gte", Value: mustRaw(t, 2)}}}}
+	cf, err := Compile(tree, caller, time.Now(), len(args))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(cf.WhereSQL, "$5") {
+		t.Errorf("first filter arg should be $5, got %s", cf.WhereSQL)
+	}
+}

@@ -72,7 +72,12 @@ var validSortKeys = map[string]string{
 	"due_date":   "t.due_date",
 	"start_date": "t.start_date",
 	"title":      "t.title",
+	"status":     statusRankSQL,
 }
+
+// statusRankSQL orders started, unstarted, backlog, completed, cancelled;
+// sorting by it falls back to priority (highest first), then last updated.
+const statusRankSQL = "CASE ps.state_type WHEN 'started' THEN 0 WHEN 'unstarted' THEN 1 WHEN 'backlog' THEN 2 WHEN 'completed' THEN 3 ELSE 4 END"
 
 var validSortDirs = map[string]string{
 	"asc":  "ASC",
@@ -732,12 +737,22 @@ type FilteredTaskRow struct {
 type FilterListParams struct {
 	ProjectID uuid.UUID
 	CallerID  uuid.UUID
-	Tree      FilterTree
-	SortBy    string
-	SortDir   string
-	Limit     int32
-	Offset    int32
-	Now       time.Time // override for tests; zero means time.Now().UTC()
+	// Assigned, when set, lists the caller's open assigned tasks (subtasks
+	// included) across projects instead of ProjectID's top-level tasks.
+	Assigned *AssignedScope
+	Tree     FilterTree
+	SortBy   string
+	SortDir  string
+	Limit    int32
+	Offset   int32
+	Now      time.Time // override for tests; zero means time.Now().UTC()
+}
+
+// AssignedScope bounds a cross-project assigned-tasks list.
+type AssignedScope struct {
+	IsAdmin           bool
+	WorkspaceID       pgtype.UUID
+	AllowedProjectIDs []uuid.UUID
 }
 
 // FilterRunner executes filter trees against a live database.
@@ -750,27 +765,61 @@ func NewFilterRunner(pool *pgxpool.Pool) *FilterRunner {
 	return &FilterRunner{pool: pool}
 }
 
-const filterSelectBase = `SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.created_at, t.updated_at, t.deleted_at, t.estimate,
+const filterSelectColumns = `SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.created_at, t.updated_at, t.deleted_at, t.estimate,
        p.project_key,
        ps.name as state_name, ps.state_type, ps.color as state_color,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
-       (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id AND c.deleted_at IS NULL)::bigint as comment_count
+       (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id AND c.deleted_at IS NULL)::bigint as comment_count`
+
+const filterFrom = `
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
-JOIN users u ON t.created_by = u.id
+JOIN users u ON t.created_by = u.id`
+
+const projectScopeWhere = `
 WHERE t.project_id = $1
   AND t.deleted_at IS NULL
   AND t.parent_task_id IS NULL`
 
-const filterCountBase = `SELECT COUNT(*)
-FROM tasks t
-JOIN projects p ON t.project_id = p.id
-JOIN project_states ps ON t.state_id = ps.id
-JOIN users u ON t.created_by = u.id
-WHERE t.project_id = $1
-  AND t.deleted_at IS NULL
-  AND t.parent_task_id IS NULL`
+const assignedScopeWhere = `
+WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = $1)
+  AND ps.state_type NOT IN ('completed', 'cancelled')
+  AND ($2::boolean OR EXISTS (SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = $1))
+  AND ($3::uuid IS NULL OR p.workspace_id = $3::uuid)
+  AND ($4::uuid[] IS NULL OR p.id = ANY($4::uuid[]))`
+
+// scope returns the WHERE clause bounding the list and its fixed args.
+func (p FilterListParams) scope() (string, []any) {
+	if a := p.Assigned; a != nil {
+		return assignedScopeWhere, []any{p.CallerID, a.IsAdmin, a.WorkspaceID, a.AllowedProjectIDs}
+	}
+	return projectScopeWhere, []any{p.ProjectID}
+}
+
+func orderClause(sortBy, sortDir string) string {
+	sortCol, ok := validSortKeys[sortBy]
+	if !ok {
+		sortCol = "t.created_at"
+	}
+	sortDir, ok = validSortDirs[sortDir]
+	if !ok {
+		sortDir = "DESC"
+		if sortBy == "status" {
+			sortDir = "ASC"
+		}
+	}
+	if sortCol == statusRankSQL {
+		return " ORDER BY " + sortCol + " " + sortDir + ", t.priority DESC, t.updated_at DESC, t.id ASC"
+	}
+	nullsClause := ""
+	if sortCol == "t.due_date" || sortCol == "t.start_date" || sortCol == "t.estimate" {
+		nullsClause = " NULLS LAST"
+	}
+	// Stable tiebreaker by task id keeps pagination deterministic.
+	return " ORDER BY " + sortCol + " " + sortDir + nullsClause + ", t.id ASC"
+}
 
 // ListTasks compiles the filter tree, runs the dynamic query, and returns rows.
 func (r *FilterRunner) ListTasks(ctx context.Context, p FilterListParams) ([]FilteredTaskRow, error) {
@@ -778,38 +827,19 @@ func (r *FilterRunner) ListTasks(ctx context.Context, p FilterListParams) ([]Fil
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	// Reserve $1 for project_id; compiled filter args start at $2.
-	compiled, err := Compile(p.Tree, p.CallerID, now, 1)
+	where, args := p.scope()
+	compiled, err := Compile(p.Tree, p.CallerID, now, len(args))
 	if err != nil {
 		return nil, err
 	}
-
-	sortCol, ok := validSortKeys[p.SortBy]
-	if !ok {
-		sortCol = "t.created_at"
-	}
-	sortDir, ok := validSortDirs[p.SortDir]
-	if !ok {
-		sortDir = "DESC"
-	}
-	nullsClause := ""
-	if sortCol == "t.due_date" || sortCol == "t.start_date" || sortCol == "t.estimate" {
-		nullsClause = " NULLS LAST"
-	}
-
-	nextArg := 1 + len(compiled.Args)
-	limitPH := "$" + strconv.Itoa(nextArg+1)
-	offsetPH := "$" + strconv.Itoa(nextArg+2)
-
-	// Stable tiebreaker by task_id to keep pagination deterministic.
-	sqlStr := filterSelectBase + compiled.WhereSQL +
-		" ORDER BY " + sortCol + " " + sortDir + nullsClause + ", t.id ASC" +
-		" LIMIT " + limitPH + " OFFSET " + offsetPH
-
-	args := make([]any, 0, 1+len(compiled.Args)+2)
-	args = append(args, p.ProjectID)
 	args = append(args, compiled.Args...)
+	limitPH := "$" + strconv.Itoa(len(args)+1)
+	offsetPH := "$" + strconv.Itoa(len(args)+2)
 	args = append(args, p.Limit, p.Offset)
+
+	sqlStr := filterSelectColumns + filterFrom + where + compiled.WhereSQL +
+		orderClause(p.SortBy, p.SortDir) +
+		" LIMIT " + limitPH + " OFFSET " + offsetPH
 
 	out := make([]FilteredTaskRow, 0)
 	err = r.run(ctx, p.Tree, func(db DBTX) error {
@@ -865,13 +895,12 @@ func (r *FilterRunner) CountTasks(ctx context.Context, p FilterListParams) (int6
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	compiled, err := Compile(p.Tree, p.CallerID, now, 1)
+	where, args := p.scope()
+	compiled, err := Compile(p.Tree, p.CallerID, now, len(args))
 	if err != nil {
 		return 0, err
 	}
-	sqlStr := filterCountBase + compiled.WhereSQL
-	args := make([]any, 0, 1+len(compiled.Args))
-	args = append(args, p.ProjectID)
+	sqlStr := "SELECT COUNT(*)" + filterFrom + where + compiled.WhereSQL
 	args = append(args, compiled.Args...)
 	var total int64
 	err = r.run(ctx, p.Tree, func(db DBTX) error {

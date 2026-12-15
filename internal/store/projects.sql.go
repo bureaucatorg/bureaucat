@@ -254,39 +254,6 @@ func (q *Queries) CountTaskComments(ctx context.Context, taskID uuid.UUID) (int6
 	return count, err
 }
 
-const countTasksByAssignee = `-- name: CountTasksByAssignee :one
-SELECT COUNT(*)
-FROM tasks t
-JOIN projects p ON t.project_id = p.id
-JOIN project_states ps ON t.state_id = ps.id
-JOIN task_assignees ta ON t.id = ta.task_id
-WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
-  AND ps.state_type NOT IN ('completed', 'cancelled')
-  AND ($2::boolean OR EXISTS (
-      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = ta.user_id))
-  AND ($3::uuid IS NULL OR p.workspace_id = $3)
-  AND ($4::uuid[] IS NULL OR p.id = ANY($4::uuid[]))
-`
-
-type CountTasksByAssigneeParams struct {
-	UserID            uuid.UUID   `json:"user_id"`
-	IsAdmin           bool        `json:"is_admin"`
-	WorkspaceID       pgtype.UUID `json:"workspace_id"`
-	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
-}
-
-func (q *Queries) CountTasksByAssignee(ctx context.Context, arg CountTasksByAssigneeParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countTasksByAssignee,
-		arg.UserID,
-		arg.IsAdmin,
-		arg.WorkspaceID,
-		arg.AllowedProjectIds,
-	)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countTasksInState = `-- name: CountTasksInState :one
 SELECT COUNT(*) FROM tasks WHERE state_id = $1 AND deleted_at IS NULL
 `
@@ -2815,83 +2782,6 @@ func (q *Queries) ListTaskTemplates(ctx context.Context, projectID uuid.UUID) ([
 			&i.DefaultLabels,
 			&i.DefaultAssignees,
 			&i.DefaultEstimate,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTasksByAssignee = `-- name: ListTasksByAssignee :many
-SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
-       p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
-FROM tasks t
-JOIN projects p ON t.project_id = p.id
-JOIN project_states ps ON t.state_id = ps.id
-JOIN task_assignees ta ON t.id = ta.task_id
-WHERE ta.user_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
-  AND ps.state_type NOT IN ('completed', 'cancelled')
-  AND ($4::boolean OR EXISTS (
-      SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = ta.user_id))
-  AND ($5::uuid IS NULL OR p.workspace_id = $5)
-  AND ($6::uuid[] IS NULL OR p.id = ANY($6::uuid[]))
-ORDER BY t.updated_at DESC
-LIMIT $2 OFFSET $3
-`
-
-type ListTasksByAssigneeParams struct {
-	UserID            uuid.UUID   `json:"user_id"`
-	Limit             int32       `json:"limit"`
-	Offset            int32       `json:"offset"`
-	IsAdmin           bool        `json:"is_admin"`
-	WorkspaceID       pgtype.UUID `json:"workspace_id"`
-	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
-}
-
-type ListTasksByAssigneeRow struct {
-	ID         uuid.UUID   `json:"id"`
-	ProjectID  uuid.UUID   `json:"project_id"`
-	TaskNumber int32       `json:"task_number"`
-	Title      string      `json:"title"`
-	StateID    uuid.UUID   `json:"state_id"`
-	Priority   int32       `json:"priority"`
-	ProjectKey string      `json:"project_key"`
-	StateName  string      `json:"state_name"`
-	StateType  string      `json:"state_type"`
-	StateColor pgtype.Text `json:"state_color"`
-}
-
-func (q *Queries) ListTasksByAssignee(ctx context.Context, arg ListTasksByAssigneeParams) ([]ListTasksByAssigneeRow, error) {
-	rows, err := q.db.Query(ctx, listTasksByAssignee,
-		arg.UserID,
-		arg.Limit,
-		arg.Offset,
-		arg.IsAdmin,
-		arg.WorkspaceID,
-		arg.AllowedProjectIds,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListTasksByAssigneeRow{}
-	for rows.Next() {
-		var i ListTasksByAssigneeRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ProjectID,
-			&i.TaskNumber,
-			&i.Title,
-			&i.StateID,
-			&i.Priority,
-			&i.ProjectKey,
-			&i.StateName,
-			&i.StateType,
-			&i.StateColor,
 		); err != nil {
 			return nil, err
 		}

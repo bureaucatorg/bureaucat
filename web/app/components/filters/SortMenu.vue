@@ -13,6 +13,7 @@ const emit = defineEmits<{
 }>();
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+  { key: "status", label: "Status" },
   { key: "created_at", label: "Created date" },
   { key: "updated_at", label: "Last updated" },
   { key: "priority", label: "Priority" },

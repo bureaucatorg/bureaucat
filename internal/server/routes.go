@@ -72,7 +72,9 @@ func (s *Server) registerRoutes() {
 		// Protected routes
 		protected := api.Group("", auth.Middleware(s.authManager, s.store), auth.EnforcePATPermissions())
 		protected.GET("/me", s.authHandler.Me)
-		protected.GET("/me/tasks", s.authHandler.MyTasks)
+		if s.taskHandler != nil {
+			protected.GET("/me/tasks", s.taskHandler.MyTasks)
+		}
 
 		if s.settingsHandler != nil {
 			protected.GET("/settings/dashboard_message", s.settingsHandler.GetDashboardMessage)

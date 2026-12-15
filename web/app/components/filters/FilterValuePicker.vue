@@ -5,6 +5,7 @@ import type { FilterField, FilterOp, FilterValue, ProjectState, ProjectMember, P
 import type { ValueKind } from "./filterCatalog";
 import {
   findOpDef,
+  FILTER_SCOPE_KEY,
   STATE_TYPE_OPTIONS,
   PRIORITY_OPTIONS,
   RELATIVE_DATE_OPTIONS,
@@ -23,6 +24,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:value": [value: FilterValue | undefined];
 }>();
+
+const scope = inject(FILTER_SCOPE_KEY, null);
+const stateTypeOptions = computed(() =>
+  scope ? STATE_TYPE_OPTIONS.filter((o) => scope.stateTypes.includes(o.id)) : STATE_TYPE_OPTIONS
+);
 
 const valueKind = computed<ValueKind>(() => findOpDef(props.field, props.op)?.valueKind ?? "none");
 
@@ -174,7 +180,7 @@ function updateIntArray(next: string[]) {
     <!-- state_type (string-array enum) -->
     <EntityMultiSelect
       v-else-if="valueKind === 'string-array' && field === 'state_type'"
-      :items="STATE_TYPE_OPTIONS"
+      :items="stateTypeOptions"
       :model-value="asStringArray"
       item-key="id"
       placeholder="Find status…"

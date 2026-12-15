@@ -59,6 +59,8 @@ start_date|due_date before|after(anchor), between({"from":a,"to":a}), is_empty|i
 attachments|comment_attachments is_set|is_empty (files on the task itself / on its comments).
 Anchors: YYYY-MM-DD or today, yesterday, tomorrow, this_week, last_week, next_week, this_month, last_month, next_month, last_7_days, last_30_days, last_90_days.`
 
+var taskSortKeys = []string{"status", "created_at", "updated_at", "priority", "estimate", "due_date", "start_date", "title"}
+
 var (
 	pProject   = pathStr("project_key", "Project key, uppercase, e.g. ENG")
 	pTask      = pathInt("task_number", "Task number within the project, e.g. 42 for ENG-42")
@@ -90,8 +92,11 @@ const (
 var catalog = []Tool{
 	// Me, users, search
 	{Name: "get_me", Title: "Get my profile", Description: "Get the current user's profile.", Method: http.MethodGet, Path: "/me"},
-	{Name: "list_my_tasks", Title: "List my tasks", Description: "Tasks assigned to the current user across all projects.", Method: http.MethodGet, Path: "/me/tasks",
-		Params: []Param{pPage, pPerPage, query("workspace_id", "string", "Optional workspace UUID to scope results")}},
+	{Name: "list_my_tasks", Title: "List my tasks", Description: "Open (not completed or cancelled) tasks and subtasks assigned to the current user across all projects, with optional filters.", Method: http.MethodGet, Path: "/me/tasks",
+		Params: []Param{pPage, pPerPage, query("workspace_id", "string", "Optional workspace UUID to scope results"),
+			query("sort_by", "string", "Sort field; status orders started, unstarted, backlog, then priority").oneOf(taskSortKeys...),
+			query("sort_dir", "string", "Sort direction").oneOf("asc", "desc"),
+			{Name: "filter", Type: "object", In: InQuery, Description: filterHelp}}},
 	{Name: "list_notifications", Title: "List notifications", Description: "The current user's notifications.", Method: http.MethodGet, Path: "/me/notifications",
 		Params: []Param{pPage, pPerPage}},
 	{Name: "mark_notification_read", Title: "Mark notification read", Description: "Mark one notification as read.", Method: http.MethodPost, Path: "/me/notifications/{notification_id}/read",
@@ -218,14 +223,14 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 			body("visibility", "string", "Default private").oneOf("private", "shared"),
 			body("filter_tree", "object", filterHelp),
 			body("group_by", "string", "Grouping").oneOf("state", "state_type", "priority", "assignee", "label", "due_bucket", "start_bucket", "created_bucket", "updated_bucket"),
-			body("sort_by", "string", "Sort field").oneOf("created_at", "updated_at", "priority", "estimate", "due_date", "start_date", "title"),
+			body("sort_by", "string", "Sort field").oneOf(taskSortKeys...),
 			body("sort_dir", "string", "Sort direction").oneOf("asc", "desc"),
 			body("default_tab", "string", "Default tab").oneOf("tasks", "board")}},
 	{Name: "update_view", Title: "Update view", Description: "Update a saved view (owner, or project admin for shared views).", Method: http.MethodPatch, Path: pp + "/views/{slug}",
 		Params: []Param{pProject, pathStr("slug", "View slug"), body("name", "string", "Name"), body("description", "string", "Description"),
 			body("visibility", "string", "Owner only").oneOf("private", "shared"), body("filter_tree", "object", filterHelp),
 			body("group_by", "string", "Grouping").oneOf("state", "state_type", "priority", "assignee", "label", "due_bucket", "start_bucket", "created_bucket", "updated_bucket"),
-			body("sort_by", "string", "Sort field").oneOf("created_at", "updated_at", "priority", "estimate", "due_date", "start_date", "title"),
+			body("sort_by", "string", "Sort field").oneOf(taskSortKeys...),
 			body("sort_dir", "string", "Sort direction").oneOf("asc", "desc"), body("default_tab", "string", "Default tab").oneOf("tasks", "board"),
 			body("position", "integer", "Sort position")}},
 	{Name: "delete_view", Title: "Delete view", Description: "Delete a saved view.", Method: http.MethodDelete, Path: pp + "/views/{slug}", Confirm: true,
@@ -292,7 +297,7 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 	// Tasks
 	{Name: "list_tasks", Title: "List tasks", Description: "List top-level tasks of a project (subtasks excluded) with optional filters.", Method: http.MethodGet, Path: pp + "/tasks",
 		Params: []Param{pProject, pPage, pPerPage,
-			query("sort_by", "string", "Sort field").oneOf("created_at", "updated_at", "priority", "estimate", "due_date", "start_date", "title"),
+			query("sort_by", "string", "Sort field; status orders started, unstarted, backlog, completed, cancelled, then priority").oneOf(taskSortKeys...),
 			query("sort_dir", "string", "Sort direction").oneOf("asc", "desc"),
 			{Name: "filter", Type: "object", In: InQuery, Description: filterHelp},
 			query("view", "string", "Saved view slug to apply when no filter is given")}},

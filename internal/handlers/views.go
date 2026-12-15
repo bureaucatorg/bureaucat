@@ -91,7 +91,7 @@ var (
 	}
 	validSortBy = map[string]struct{}{
 		"created_at": {}, "updated_at": {}, "priority": {}, "estimate": {},
-		"due_date": {}, "start_date": {}, "title": {},
+		"due_date": {}, "start_date": {}, "title": {}, "status": {},
 	}
 	validSortDir = map[string]struct{}{
 		"asc": {}, "desc": {},

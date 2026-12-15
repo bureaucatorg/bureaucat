@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft, Check } from "lucide-vue-next";
 import type { FilterField, FilterOp, Predicate, ProjectState, ProjectMember, ProjectLabel, FilterValue } from "~/types";
-import { FILTER_CATALOG, findFieldDef, findOpDef } from "./filterCatalog";
+import { FILTER_CATALOG, FILTER_SCOPE_KEY, findFieldDef, findOpDef } from "./filterCatalog";
 import FilterValuePicker from "./FilterValuePicker.vue";
 
 const props = withDefaults(
@@ -21,6 +21,11 @@ const emit = defineEmits<{
   confirm: [predicate: Predicate];
   cancel: [];
 }>();
+
+const scope = inject(FILTER_SCOPE_KEY, null);
+const fields = computed(() =>
+  FILTER_CATALOG.filter((f) => !scope?.hiddenFields.includes(f.field))
+);
 
 type Step = "field" | "op" | "value";
 
@@ -135,7 +140,7 @@ const canConfirm = computed(() => {
     <!-- STEP 1: field -->
     <div v-if="step === 'field'" class="max-h-72 overflow-y-auto p-1.5">
       <button
-        v-for="def in FILTER_CATALOG"
+        v-for="def in fields"
         :key="def.field"
         type="button"
         class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground"

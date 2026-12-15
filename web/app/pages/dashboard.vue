@@ -7,7 +7,15 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-vue-next";
-import type { Project, Task, ProjectState } from "~/types";
+import type {
+  FilterField,
+  PaginatedTasksResponse,
+  Project,
+  ProjectMember,
+  ProjectState,
+  Task,
+  WorkspaceMember,
+} from "~/types";
 import { renderRichText } from "~/utils/markdown";
 
 definePageMeta({
@@ -49,93 +57,52 @@ async function handleTaskCreated() {
   fetchMyTasks();
 }
 
-// My Tasks
-interface MyTaskAssignee {
-  id: string;
-  user_id: string;
-  username: string;
-  first_name: string;
-  last_name: string;
-  avatar_url?: string;
-}
+const {
+  tree,
+  setTree,
+  clearAll,
+  sortBy,
+  sortDir,
+  searchQuery,
+  effectiveTree,
+  hydrateFromUrl,
+  encodeTree,
+} = useFilterTree({ defaultSortBy: "status", defaultSortDir: "asc" });
 
-interface MyTask {
-  id: string;
-  project_key: string;
-  task_number: number;
-  task_id: string;
-  title: string;
-  state_id: string;
-  state_name: string;
-  state_type: string;
-  state_color: string;
-  priority: number;
-  assignees: MyTaskAssignee[];
-  comment_count: number;
-}
+const HIDDEN_FILTER_FIELDS: FilterField[] = ["state", "labels"];
+const OPEN_STATE_TYPES = ["backlog", "unstarted", "started"];
 
-interface MyTasksResponse {
-  tasks: MyTask[];
-  total: number;
-  page: number;
-  per_page: number;
-  total_pages: number;
-}
-
-const myTasks = ref<MyTask[]>([]);
+const myTasks = ref<Task[]>([]);
 const myTasksTotal = ref(0);
 const myTasksLoading = ref(false);
 const myTasksPage = ref(1);
 const myTasksTotalPages = ref(0);
+const hasFilters = computed(() => tree.value.children.length > 0 || searchQuery.value !== "");
 
-// Adapt the dashboard's lightweight MyTask shape to the full Task shape so we
-// can render the shared TaskList/TaskCard component. Fields the dashboard API
-// doesn't return (creator, timestamps) are left empty — TaskCard treats them
-// as absent (assignees-only avatars).
-const myTasksAsTask = computed<Task[]>(() =>
-  myTasks.value.map((t) => ({
-    id: t.id,
-    project_key: t.project_key,
-    task_number: t.task_number,
-    task_id: t.task_id,
-    title: t.title,
-    state_id: t.state_id,
-    state_name: t.state_name,
-    state_type: t.state_type,
-    state_color: t.state_color,
-    priority: t.priority,
-    created_by: "",
-    creator_username: "",
-    creator_first_name: "",
-    creator_last_name: "",
-    assignees: t.assignees.map((a) => ({
-      id: a.id,
-      user_id: a.user_id,
-      username: a.username,
-      email: "",
-      first_name: a.first_name,
-      last_name: a.last_name,
-      avatar_url: a.avatar_url,
-    })),
-    comment_count: t.comment_count,
-    created_at: "",
-    updated_at: "",
-  }))
-);
-
+let fetchSeq = 0;
 async function fetchMyTasks() {
+  const seq = ++fetchSeq;
   myTasksLoading.value = true;
   try {
-    let url = `/api/v1/me/tasks?per_page=20&page=${myTasksPage.value}`;
+    const params = new URLSearchParams({
+      per_page: "20",
+      page: String(myTasksPage.value),
+      sort_by: sortBy.value,
+      sort_dir: sortDir.value,
+    });
     // Scope to the active workspace unless the user opted into all workspaces.
     if (!showAllWorkspaces.value && currentWorkspace.value) {
-      url += `&workspace_id=${currentWorkspace.value.id}`;
+      params.set("workspace_id", currentWorkspace.value.id);
     }
-    const response = await fetch(url, {
+    if (effectiveTree.value.children.length > 0) {
+      params.set("f", encodeTree(effectiveTree.value));
+    }
+    const response = await fetch(`/api/v1/me/tasks?${params}`, {
       headers: getAuthHeader(),
     });
+    if (seq !== fetchSeq) return;
     if (response.ok) {
-      const data: MyTasksResponse = await response.json();
+      const data: PaginatedTasksResponse = await response.json();
       if (data.total_pages > 0 && myTasksPage.value > data.total_pages) {
         myTasksPage.value = data.total_pages;
         return await fetchMyTasks();
@@ -148,20 +115,56 @@ async function fetchMyTasks() {
   } catch {
     // silently fail
   } finally {
-    myTasksLoading.value = false;
+    if (seq === fetchSeq) myTasksLoading.value = false;
   }
 }
 
-// Refetch "Assigned to You" when the workspace changes or the all-workspaces
-// toggle flips (both affect the workspace_id scope).
-watch([currentWorkspace, showAllWorkspaces], () => {
-  myTasksPage.value = 1;
-  fetchMyTasks();
-});
+const hydrated = ref(false);
+
+// Refetch "Assigned to You" when the workspace scope, filters or sort change.
+watch(
+  [currentWorkspace, showAllWorkspaces, effectiveTree, sortBy, sortDir],
+  () => {
+    if (!hydrated.value) return;
+    myTasksPage.value = 1;
+    fetchMyTasks();
+  },
+  { deep: true }
+);
+
+watch([currentWorkspace, showAllWorkspaces, workspaces], () => fetchFilterMembers());
 
 function goToMyTasksPage(p: number) {
   myTasksPage.value = p;
   fetchMyTasks();
+}
+
+// People offered by the assignee / creator filters: members of the workspaces in scope.
+const filterMembers = ref<ProjectMember[]>([]);
+
+async function fetchFilterMembers() {
+  const scoped = !showAllWorkspaces.value && currentWorkspace.value
+    ? [currentWorkspace.value]
+    : workspaces.value;
+  const lists = await Promise.all(
+    scoped.map(async (w) => {
+      try {
+        const res = await fetch(`/api/v1/workspaces/${w.workspace_key}/members`, {
+          headers: getAuthHeader(),
+        });
+        return res.ok ? ((await res.json()) as WorkspaceMember[]) : [];
+      } catch {
+        return [];
+      }
+    })
+  );
+  const seen = new Map<string, ProjectMember>();
+  for (const m of lists.flat()) {
+    if (!seen.has(m.user_id)) seen.set(m.user_id, { ...m, deactivated: false });
+  }
+  filterMembers.value = [...seen.values()].sort((x, y) =>
+    `${x.first_name} ${x.last_name}`.localeCompare(`${y.first_name} ${y.last_name}`)
+  );
 }
 
 // Per-project state lists, loaded lazily for the projects that own the user's
@@ -237,7 +240,10 @@ onDataChanged(() => {
 
 onMounted(async () => {
   fetchAllProjects();
+  await hydrateFromUrl();
+  hydrated.value = true;
   fetchMyTasks();
+  fetchFilterMembers();
   fetchDashboardMessage().then((content) => (dashboardMessage.value = content));
   await fetchSSOProviders();
 
@@ -317,6 +323,25 @@ onMounted(async () => {
             </div>
           </div>
 
+          <FilterBar
+            class="mb-4"
+            :tree="tree"
+            :search-query="searchQuery"
+            :sort-by="sortBy"
+            :sort-dir="sortDir"
+            group-by="state"
+            :states="[]"
+            :labels="[]"
+            :members="filterMembers"
+            :hidden-fields="HIDDEN_FILTER_FIELDS"
+            :state-types="OPEN_STATE_TYPES"
+            @update:tree="(t) => setTree(t)"
+            @update:search-query="(v) => (searchQuery = v)"
+            @update:sort-by="(v) => (sortBy = v)"
+            @update:sort-dir="(v) => (sortDir = v)"
+            @reset="clearAll"
+          />
+
           <div v-if="myTasksLoading && myTasks.length === 0" class="flex items-center justify-center py-8">
             <Loader2 class="size-6 animate-spin text-muted-foreground" />
           </div>
@@ -325,12 +350,12 @@ onMounted(async () => {
             v-else-if="myTasks.length === 0"
             class="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground"
           >
-            No tasks assigned to you
+            {{ hasFilters ? "No assigned tasks match these filters" : "No tasks assigned to you" }}
           </div>
 
           <TaskList
             v-else
-            :tasks="myTasksAsTask"
+            :tasks="myTasks"
             :states-by-project="statesByProject"
             :is-member-by-project="isMemberByProject"
             :show-workspace="showAllWorkspaces"
