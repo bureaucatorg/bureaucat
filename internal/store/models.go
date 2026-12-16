@@ -462,6 +462,7 @@ type GitConnection struct {
 	LastDeliveryAt pgtype.Timestamptz `json:"last_delivery_at"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	SigningToken   string             `json:"signing_token"`
 }
 
 type GitConnectionError struct {

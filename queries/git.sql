@@ -15,7 +15,7 @@ RETURNING *;
 
 -- name: UpdateGitConnection :one
 UPDATE git_connections
-SET name = $2, project_scope = $3, updated_at = NOW()
+SET name = $2, project_scope = $3, signing_token = $4, updated_at = NOW()
 WHERE id = $1
 RETURNING *;
 

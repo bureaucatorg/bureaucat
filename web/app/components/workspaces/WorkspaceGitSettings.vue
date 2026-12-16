@@ -6,7 +6,7 @@ import { GIT_PROVIDER_LABELS } from "~/types";
 
 const props = defineProps<{ workspace: Workspace }>();
 
-const { listConnections, rotateSecret, deleteConnection } = useGit();
+const { listConnections, updateConnection, rotateSecret, deleteConnection } = useGit();
 
 const connections = ref<GitConnection[]>([]);
 const loading = ref(true);
@@ -16,6 +16,9 @@ const revealed = ref<Set<string>>(new Set());
 const copied = ref<string | null>(null);
 const confirmRotate = ref<GitConnection | null>(null);
 const confirmDelete = ref<GitConnection | null>(null);
+const signingFor = ref<GitConnection | null>(null);
+const signingToken = ref("");
+const confirmRemoveSigning = ref<GitConnection | null>(null);
 const busy = ref(false);
 
 const origin = computed(() => (import.meta.client ? window.location.origin : ""));
@@ -30,7 +33,10 @@ const SETUP: Record<GitProvider, string[]> = {
   gitlab: [
     "Self-managed admins: Admin area → System hooks covers every project (free).",
     "Otherwise Group → Settings → Webhooks (Premium/Ultimate), or Project → Settings → Webhooks.",
-    "URL: the webhook URL. Secret token: the secret. Trigger: Merge request events only.",
+    "URL: the webhook URL. Trigger: Merge request events only.",
+    "GitLab 19.0+ (recommended): select Generate signing token, copy it (GitLab shows it once), save the webhook, then add the token here.",
+    "Older GitLab, or no signing token option: paste the secret token shown here into Secret token.",
+    "Switching an existing webhook: keep its secret token until the signing token is saved here, then clear it in GitLab.",
   ],
   gitea: [
     "Site administration → Integrations → System webhooks covers every repository; or Organization → Settings → Webhooks.",
@@ -110,6 +116,26 @@ async function doRotate() {
   toast.success("Secret rotated. Update it on the forge.");
 }
 
+function openSigning(c: GitConnection) {
+  signingToken.value = "";
+  signingFor.value = c;
+}
+
+async function setSigningToken(c: GitConnection, token: string) {
+  busy.value = true;
+  const result = await updateConnection(props.workspace.workspace_key, c.id, { signing_token: token });
+  busy.value = false;
+  if (!result.success || !result.data) {
+    toast.error(result.error || "Failed to update signing token");
+    return;
+  }
+  upsert(result.data);
+  signingFor.value = null;
+  signingToken.value = "";
+  confirmRemoveSigning.value = null;
+  toast.success(token ? "Signing token saved" : "Signing token removed");
+}
+
 async function doDelete() {
   const c = confirmDelete.value;
   if (!c) return;
@@ -183,7 +209,14 @@ watch(() => props.workspace.id, load, { immediate: true });
               <Button variant="ghost" size="icon" class="size-8" aria-label="Edit connection" @click="openEdit(c)">
                 <Pencil class="size-4" />
               </Button>
-              <Button variant="ghost" size="icon" class="size-8" aria-label="Rotate secret" @click="confirmRotate = c">
+              <Button
+                v-if="!c.has_signing_token"
+                variant="ghost"
+                size="icon"
+                class="size-8"
+                aria-label="Rotate secret"
+                @click="confirmRotate = c"
+              >
                 <RefreshCw class="size-4" />
               </Button>
               <Button
@@ -211,7 +244,18 @@ watch(() => props.workspace.id, load, { immediate: true });
                 </Button>
               </div>
             </div>
-            <div class="min-w-0 space-y-1">
+            <div v-if="c.has_signing_token" class="min-w-0 space-y-1">
+              <Label class="text-xs text-muted-foreground">Signing token</Label>
+              <div class="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">
+                  <Check class="size-3 text-emerald-500" />
+                  Signed deliveries only
+                </Badge>
+                <Button variant="ghost" size="sm" @click="openSigning(c)">Replace</Button>
+                <Button variant="ghost" size="sm" @click="confirmRemoveSigning = c">Remove</Button>
+              </div>
+            </div>
+            <div v-else class="min-w-0 space-y-1">
               <Label class="text-xs text-muted-foreground">
                 {{ c.provider === "gitlab" ? "Secret token" : "Secret" }}
               </Label>
@@ -235,6 +279,16 @@ watch(() => props.workspace.id, load, { immediate: true });
                 </Button>
               </div>
             </div>
+          </div>
+
+          <div
+            v-if="c.provider === 'gitlab' && !c.has_signing_token"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
+          >
+            <p class="text-sm text-muted-foreground">
+              GitLab 19.0+ can sign deliveries, which is safer than the secret token.
+            </p>
+            <Button variant="outline" size="sm" @click="openSigning(c)">Add signing token</Button>
           </div>
 
           <Collapsible>
@@ -277,6 +331,56 @@ watch(() => props.workspace.id, load, { immediate: true });
           <Button :disabled="busy" @click="doRotate">
             <Loader2 v-if="busy" class="mr-2 size-4 animate-spin" />
             Rotate
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="!!signingFor" @update:open="(v: boolean) => { if (!v) signingFor = null; }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>GitLab signing token</DialogTitle>
+          <DialogDescription>
+            In the GitLab webhook, select Generate signing token, save the webhook, then paste the token here. Once
+            saved, deliveries without a valid signature are rejected and the secret token is no longer accepted.
+          </DialogDescription>
+        </DialogHeader>
+        <form class="space-y-5" @submit.prevent="signingFor && setSigningToken(signingFor, signingToken.trim())">
+          <div class="space-y-2">
+            <Label for="git-signing-token">Signing token</Label>
+            <Input
+              id="git-signing-token"
+              v-model="signingToken"
+              type="password"
+              autocomplete="off"
+              placeholder="whsec_..."
+              required
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" :disabled="busy" @click="signingFor = null">Cancel</Button>
+            <Button type="submit" :disabled="busy || !signingToken.trim()">
+              <Loader2 v-if="busy" class="mr-2 size-4 animate-spin" />
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="!!confirmRemoveSigning" @update:open="(v: boolean) => { if (!v) confirmRemoveSigning = null; }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Remove signing token?</DialogTitle>
+          <DialogDescription>
+            Deliveries are checked against the secret token again, so it has to be set on the GitLab webhook.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" :disabled="busy" @click="confirmRemoveSigning = null">Cancel</Button>
+          <Button :disabled="busy" @click="confirmRemoveSigning && setSigningToken(confirmRemoveSigning, '')">
+            <Loader2 v-if="busy" class="mr-2 size-4 animate-spin" />
+            Remove
           </Button>
         </DialogFooter>
       </DialogContent>

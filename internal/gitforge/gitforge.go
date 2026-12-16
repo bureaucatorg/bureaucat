@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -37,6 +38,18 @@ const (
 
 // ErrSignature means the request was not signed with the connection's secret.
 var ErrSignature = errors.New("signature or token does not match the connection secret")
+
+// Failures specific to GitLab signing tokens.
+var (
+	ErrUnsigned     = errors.New("delivery is not signed, but this connection requires GitLab's signing token")
+	ErrTimestamp    = errors.New("webhook-timestamp is missing or more than 5 minutes off this server's clock")
+	ErrSigningToken = errors.New("signing token must be the whsec_... value GitLab generated")
+)
+
+const (
+	signingTokenPrefix = "whsec_"
+	signatureTolerance = 5 * time.Minute
+)
 
 // PullRequest is a pull/merge request as the forge last described it.
 type PullRequest struct {
@@ -90,8 +103,12 @@ func EventName(provider string, h http.Header) string {
 	}
 }
 
-// Verify checks that the delivery came from a forge holding secret.
-func Verify(provider string, h http.Header, body []byte, secret string) error {
+// Verify checks that the delivery came from a forge holding secret. A GitLab connection
+// with a signingToken accepts only signed deliveries and ignores secret.
+func Verify(provider string, h http.Header, body []byte, secret, signingToken string) error {
+	if provider == GitLab && signingToken != "" {
+		return verifySigned(h, body, signingToken, time.Now())
+	}
 	if secret == "" {
 		return ErrSignature
 	}
@@ -113,6 +130,53 @@ func Verify(provider string, h http.Header, body []byte, secret string) error {
 		return checkHMAC(strings.TrimPrefix(h.Get("X-Hub-Signature-256"), "sha256="), body, secret)
 	}
 	return fmt.Errorf("unknown provider %q", provider)
+}
+
+// DecodeSigningToken returns the HMAC key inside a "whsec_<base64>" token.
+func DecodeSigningToken(token string) ([]byte, error) {
+	encoded, ok := strings.CutPrefix(token, signingTokenPrefix)
+	if !ok {
+		return nil, ErrSigningToken
+	}
+	key, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(key) == 0 {
+		return nil, ErrSigningToken
+	}
+	return key, nil
+}
+
+// verifySigned checks a Standard Webhooks signature: HMAC-SHA256 over "id.timestamp.body".
+func verifySigned(h http.Header, body []byte, token string, now time.Time) error {
+	key, err := DecodeSigningToken(token)
+	if err != nil {
+		return err
+	}
+	id, timestamp, signatures := h.Get("webhook-id"), h.Get("webhook-timestamp"), h.Get("webhook-signature")
+	if id == "" || signatures == "" {
+		return ErrUnsigned
+	}
+	seconds, err := strconv.ParseInt(timestamp, 10, 64)
+	if err != nil {
+		return ErrTimestamp
+	}
+	sent := time.Unix(seconds, 0)
+	if sent.Before(now.Add(-signatureTolerance)) || sent.After(now.Add(signatureTolerance)) {
+		return ErrTimestamp
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(id + "." + timestamp + "."))
+	mac.Write(body)
+	want := mac.Sum(nil)
+	for _, entry := range strings.Fields(signatures) {
+		encoded, ok := strings.CutPrefix(entry, "v1,")
+		if !ok {
+			continue
+		}
+		if got, err := base64.StdEncoding.DecodeString(encoded); err == nil && hmac.Equal(got, want) {
+			return nil
+		}
+	}
+	return ErrSignature
 }
 
 func checkHMAC(sigHex string, body []byte, secret string) error {

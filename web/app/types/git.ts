@@ -25,6 +25,7 @@ export interface GitConnection {
   provider: GitProvider;
   name: string;
   secret: string;
+  has_signing_token: boolean;
   project_scope: GitProjectScope;
   project_ids: string[];
   last_delivery_at?: string;
@@ -37,6 +38,7 @@ export interface GitConnectionRequest {
   name?: string;
   project_scope?: GitProjectScope;
   project_ids?: string[];
+  signing_token?: string;
 }
 
 export interface TaskPullRequest {

@@ -3,11 +3,14 @@ package gitforge
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"net/http"
 	"reflect"
+	"strconv"
 	"testing"
+	"time"
 )
 
 func sign(body []byte, secret string) string {
@@ -36,12 +39,63 @@ func TestVerify(t *testing.T) {
 		{"gitlab wrong", GitLab, http.Header{"X-Gitlab-Token": {"s3cre"}}, false},
 	}
 	for _, c := range cases {
-		err := Verify(c.provider, c.header, body, "s3cret")
+		err := Verify(c.provider, c.header, body, "s3cret", "")
 		if c.ok && err != nil {
 			t.Errorf("%s: unexpected error %v", c.name, err)
 		}
 		if !c.ok && !errors.Is(err, ErrSignature) {
 			t.Errorf("%s: want ErrSignature, got %v", c.name, err)
+		}
+	}
+}
+
+func TestVerifyGitLabSigned(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	token := "whsec_" + base64.StdEncoding.EncodeToString(key)
+	body := []byte(`{"a":1}`)
+	now := time.Now()
+	signed := func(k []byte, at time.Time) http.Header {
+		ts := strconv.FormatInt(at.Unix(), 10)
+		mac := hmac.New(sha256.New, k)
+		mac.Write([]byte("msg-1." + ts + "." + string(body)))
+		h := http.Header{}
+		h.Set("webhook-id", "msg-1")
+		h.Set("webhook-timestamp", ts)
+		h.Set("webhook-signature", "v1,"+base64.StdEncoding.EncodeToString(mac.Sum(nil)))
+		return h
+	}
+	with := func(h http.Header, name, value string) http.Header {
+		h.Set(name, value)
+		return h
+	}
+	good := signed(key, now)
+	cases := []struct {
+		name   string
+		header http.Header
+		body   []byte
+		want   error
+	}{
+		{"ok", good, body, nil},
+		{"ok among several", with(signed(key, now), "webhook-signature", "v2,zz v1,AAAA "+good.Get("webhook-signature")), body, nil},
+		{"tampered body", good, []byte(`{"a":2}`), ErrSignature},
+		{"other id", with(signed(key, now), "webhook-id", "msg-2"), body, ErrSignature},
+		{"other key", signed([]byte("other"), now), body, ErrSignature},
+		{"too old", signed(key, now.Add(-6*time.Minute)), body, ErrTimestamp},
+		{"from the future", signed(key, now.Add(6*time.Minute)), body, ErrTimestamp},
+		{"bad timestamp", with(signed(key, now), "webhook-timestamp", "soon"), body, ErrTimestamp},
+		{"plain token only", http.Header{"X-Gitlab-Token": {"s3cret"}}, body, ErrUnsigned},
+	}
+	for _, c := range cases {
+		if err := Verify(GitLab, c.header, c.body, "s3cret", token); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestDecodeSigningToken(t *testing.T) {
+	for _, token := range []string{"", "whsec_", "whsec_not base64", "c2VjcmV0"} {
+		if _, err := DecodeSigningToken(token); !errors.Is(err, ErrSigningToken) {
+			t.Errorf("%q: got %v, want ErrSigningToken", token, err)
 		}
 	}
 }

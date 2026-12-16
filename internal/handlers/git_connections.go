@@ -23,15 +23,16 @@ var gitProjectScopes = []string{"all", "only", "except"}
 
 // GitConnectionResponse is a workspace's forge webhook endpoint.
 type GitConnectionResponse struct {
-	ID             uuid.UUID          `json:"id"`
-	Provider       string             `json:"provider"`
-	Name           string             `json:"name"`
-	Secret         string             `json:"secret"`
-	ProjectScope   string             `json:"project_scope"`
-	ProjectIDs     []uuid.UUID        `json:"project_ids"`
-	LastDeliveryAt *time.Time         `json:"last_delivery_at,omitempty"`
-	Errors         []GitErrorResponse `json:"errors"`
-	CreatedAt      time.Time          `json:"created_at"`
+	ID              uuid.UUID          `json:"id"`
+	Provider        string             `json:"provider"`
+	Name            string             `json:"name"`
+	Secret          string             `json:"secret"`
+	HasSigningToken bool               `json:"has_signing_token"`
+	ProjectScope    string             `json:"project_scope"`
+	ProjectIDs      []uuid.UUID        `json:"project_ids"`
+	LastDeliveryAt  *time.Time         `json:"last_delivery_at,omitempty"`
+	Errors          []GitErrorResponse `json:"errors"`
+	CreatedAt       time.Time          `json:"created_at"`
 }
 
 // GitErrorResponse is one recent webhook or auto-close failure.
@@ -46,12 +47,14 @@ type GitErrorResponse struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-// GitConnectionRequest creates or edits a connection. Provider is fixed after creation.
+// GitConnectionRequest creates or edits a connection. Provider is fixed after creation;
+// SigningToken (GitLab only, "" removes it) is read only on edit.
 type GitConnectionRequest struct {
 	Provider     string   `json:"provider"`
 	Name         *string  `json:"name"`
 	ProjectScope *string  `json:"project_scope"`
 	ProjectIDs   []string `json:"project_ids"`
+	SigningToken *string  `json:"signing_token"`
 }
 
 func newGitSecret() (string, error) {
@@ -102,15 +105,16 @@ func (h *TaskHandler) gitConnectionResponse(c *echo.Context, conn store.GitConne
 		errs[i] = GitErrorResponse{ID: r.ID, Event: r.Event, Message: r.Message, CreatedAt: r.CreatedAt.Time}
 	}
 	return GitConnectionResponse{
-		ID:             conn.ID,
-		Provider:       conn.Provider,
-		Name:           conn.Name,
-		Secret:         conn.Secret,
-		ProjectScope:   conn.ProjectScope,
-		ProjectIDs:     projectIDs,
-		LastDeliveryAt: timestamptzToTimePtr(conn.LastDeliveryAt),
-		Errors:         errs,
-		CreatedAt:      conn.CreatedAt.Time,
+		ID:              conn.ID,
+		Provider:        conn.Provider,
+		Name:            conn.Name,
+		Secret:          conn.Secret,
+		HasSigningToken: conn.SigningToken != "",
+		ProjectScope:    conn.ProjectScope,
+		ProjectIDs:      projectIDs,
+		LastDeliveryAt:  timestamptzToTimePtr(conn.LastDeliveryAt),
+		Errors:          errs,
+		CreatedAt:       conn.CreatedAt.Time,
 	}, nil
 }
 
@@ -264,7 +268,7 @@ func (h *TaskHandler) CreateGitConnection(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, resp)
 }
 
-// UpdateGitConnection renames a connection or changes which projects it covers.
+// UpdateGitConnection renames a connection, changes its projects or sets its GitLab signing token.
 //
 //	@Summary	Update git connection
 //	@Tags		Git
@@ -292,6 +296,18 @@ func (h *TaskHandler) UpdateGitConnection(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusBadRequest, "name must be 1-100 characters")
 		}
 	}
+	signingToken := conn.SigningToken
+	if req.SigningToken != nil {
+		signingToken = strings.TrimSpace(*req.SigningToken)
+		if signingToken != "" {
+			if conn.Provider != gitforge.GitLab {
+				return echo.NewHTTPError(http.StatusBadRequest, "only GitLab connections use a signing token")
+			}
+			if _, err := gitforge.DecodeSigningToken(signingToken); err != nil {
+				return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+			}
+		}
+	}
 	scope := conn.ProjectScope
 	replaceProjects := req.ProjectScope != nil || req.ProjectIDs != nil
 	var projectIDs []uuid.UUID
@@ -311,7 +327,7 @@ func (h *TaskHandler) UpdateGitConnection(c *echo.Context) error {
 	}
 	defer tx.Rollback(ctx)
 	q := store.New(tx)
-	updated, err := q.UpdateGitConnection(ctx, store.UpdateGitConnectionParams{ID: conn.ID, Name: name, ProjectScope: scope})
+	updated, err := q.UpdateGitConnection(ctx, store.UpdateGitConnectionParams{ID: conn.ID, Name: name, ProjectScope: scope, SigningToken: signingToken})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update connection")
 	}

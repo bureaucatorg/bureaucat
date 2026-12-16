@@ -123,7 +123,7 @@ func (q *Queries) CountTaskLinks(ctx context.Context, taskID uuid.UUID) (int64, 
 const createGitConnection = `-- name: CreateGitConnection :one
 INSERT INTO git_connections (workspace_id, provider, name, secret, project_scope, created_by)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at
+RETURNING id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at, signing_token
 `
 
 type CreateGitConnectionParams struct {
@@ -156,6 +156,7 @@ func (q *Queries) CreateGitConnection(ctx context.Context, arg CreateGitConnecti
 		&i.LastDeliveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SigningToken,
 	)
 	return i, err
 }
@@ -249,7 +250,7 @@ func (q *Queries) FilterWorkspaceProjectIDs(ctx context.Context, arg FilterWorks
 }
 
 const getGitConnection = `-- name: GetGitConnection :one
-SELECT id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at FROM git_connections WHERE id = $1
+SELECT id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at, signing_token FROM git_connections WHERE id = $1
 `
 
 func (q *Queries) GetGitConnection(ctx context.Context, id uuid.UUID) (GitConnection, error) {
@@ -266,6 +267,7 @@ func (q *Queries) GetGitConnection(ctx context.Context, id uuid.UUID) (GitConnec
 		&i.LastDeliveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SigningToken,
 	)
 	return i, err
 }
@@ -465,7 +467,7 @@ func (q *Queries) ListGitConnectionProjectIDs(ctx context.Context, connectionID 
 
 const listGitConnections = `-- name: ListGitConnections :many
 
-SELECT id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at FROM git_connections
+SELECT id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at, signing_token FROM git_connections
 WHERE workspace_id = $1
 ORDER BY created_at ASC
 `
@@ -491,6 +493,7 @@ func (q *Queries) ListGitConnections(ctx context.Context, workspaceID uuid.UUID)
 			&i.LastDeliveryAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SigningToken,
 		); err != nil {
 			return nil, err
 		}
@@ -820,7 +823,7 @@ const rotateGitConnectionSecret = `-- name: RotateGitConnectionSecret :one
 UPDATE git_connections
 SET secret = $2, updated_at = NOW()
 WHERE id = $1
-RETURNING id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at
+RETURNING id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at, signing_token
 `
 
 type RotateGitConnectionSecretParams struct {
@@ -842,6 +845,7 @@ func (q *Queries) RotateGitConnectionSecret(ctx context.Context, arg RotateGitCo
 		&i.LastDeliveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SigningToken,
 	)
 	return i, err
 }
@@ -889,19 +893,25 @@ func (q *Queries) TrimGitConnectionErrors(ctx context.Context, connectionID uuid
 
 const updateGitConnection = `-- name: UpdateGitConnection :one
 UPDATE git_connections
-SET name = $2, project_scope = $3, updated_at = NOW()
+SET name = $2, project_scope = $3, signing_token = $4, updated_at = NOW()
 WHERE id = $1
-RETURNING id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at
+RETURNING id, workspace_id, provider, name, secret, project_scope, created_by, last_delivery_at, created_at, updated_at, signing_token
 `
 
 type UpdateGitConnectionParams struct {
 	ID           uuid.UUID `json:"id"`
 	Name         string    `json:"name"`
 	ProjectScope string    `json:"project_scope"`
+	SigningToken string    `json:"signing_token"`
 }
 
 func (q *Queries) UpdateGitConnection(ctx context.Context, arg UpdateGitConnectionParams) (GitConnection, error) {
-	row := q.db.QueryRow(ctx, updateGitConnection, arg.ID, arg.Name, arg.ProjectScope)
+	row := q.db.QueryRow(ctx, updateGitConnection,
+		arg.ID,
+		arg.Name,
+		arg.ProjectScope,
+		arg.SigningToken,
+	)
 	var i GitConnection
 	err := row.Scan(
 		&i.ID,
@@ -914,6 +924,7 @@ func (q *Queries) UpdateGitConnection(ctx context.Context, arg UpdateGitConnecti
 		&i.LastDeliveryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SigningToken,
 	)
 	return i, err
 }

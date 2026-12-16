@@ -32,7 +32,7 @@ type gitActivity struct {
 }
 
 // GitWebhook receives pull/merge request events from a forge. It is public and
-// authenticated by the connection's secret.
+// authenticated by the connection's secret or GitLab signing token.
 //
 //	@Summary		Git webhook
 //	@Description	Receives GitHub, GitLab, Gitea and Forgejo pull/merge request events for a workspace connection.
@@ -66,7 +66,7 @@ func (h *TaskHandler) GitWebhook(c *echo.Context) error {
 		h.recordGitConnectionError(ctx, conn.ID, event, "payload is larger than 5 MB")
 		return echo.NewHTTPError(http.StatusRequestEntityTooLarge, "payload too large")
 	}
-	if err := gitforge.Verify(conn.Provider, headers, body, conn.Secret); err != nil {
+	if err := gitforge.Verify(conn.Provider, headers, body, conn.Secret, conn.SigningToken); err != nil {
 		h.recordGitConnectionError(ctx, conn.ID, event, err.Error())
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid signature")
 	}
