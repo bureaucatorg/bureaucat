@@ -2,6 +2,7 @@
 import { Plus, Trash2, Pencil, Loader2, Check, X } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { ProjectLabel } from "~/types";
+import { LABEL_COLORS as presetColors } from "~/utils/labelColors";
 
 const props = defineProps<{
   labels: ProjectLabel[];
@@ -29,11 +30,6 @@ const editForm = ref({
   name: "",
   color: "",
 });
-
-const presetColors = [
-  "#EF4444", "#F97316", "#EAB308", "#22C55E", "#10B981",
-  "#3B82F6", "#6366F1", "#8B5CF6", "#EC4899", "#6B7280",
-];
 
 async function handleCreate() {
   if (!newLabel.value.name.trim()) return;

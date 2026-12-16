@@ -37,11 +37,13 @@ const projectKey = computed(() => route.params.key as string);
 // Valid tab values
 const validTabs = ["tasks", "board", "pages", "cycles", "modules", "views", "members", "stats", "workflow", "settings"] as const;
 type TabValue = (typeof validTabs)[number];
+const adminTabs = ["workflow", "settings"];
 
 const activeTab = computed({
   get: () => {
     const tab = route.query.tab as string;
-    return validTabs.includes(tab as TabValue) ? tab : "tasks";
+    if (!validTabs.includes(tab as TabValue)) return "tasks";
+    return adminTabs.includes(tab) && !isAdmin.value ? "tasks" : tab;
   },
   set: (value: string) => {
     router.replace({

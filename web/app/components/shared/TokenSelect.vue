@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T">
-import { Loader2, X } from "lucide-vue-next";
+import { Loader2, Plus, X } from "lucide-vue-next";
 import { cn } from "@/lib/utils";
 
 // A Gmail-style freeflow token input: selected items render as inline chips
@@ -38,6 +38,8 @@ const props = withDefaults(
     // Shows a spinner in the dropdown; pair with `serverSearch` while a fetch
     // is in flight.
     loading?: boolean;
+    // Offers a "Create" row for the typed query when this returns true.
+    canCreate?: (query: string) => boolean;
   }>(),
   {
     placeholder: "Type to search...",
@@ -47,6 +49,7 @@ const props = withDefaults(
     contentClass: "",
     serverSearch: false,
     loading: false,
+    canCreate: undefined,
   }
 );
 
@@ -54,6 +57,7 @@ const emit = defineEmits<{
   add: [item: T];
   remove: [item: T];
   search: [query: string];
+  create: [query: string];
 }>();
 
 const query = ref("");
@@ -61,6 +65,7 @@ const open = ref(false);
 const highlighted = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
 const listRef = ref<HTMLElement | null>(null);
+const createOptionsRef = ref<HTMLElement | null>(null);
 let blurTimer: ReturnType<typeof setTimeout> | null = null;
 
 const filtered = computed(() => {
@@ -73,15 +78,21 @@ const filtered = computed(() => {
   );
 });
 
-// Let the caller run the search when it owns the data source.
-watch(query, (q) => {
-  if (props.serverSearch) emit("search", q);
+watch(query, (q) => emit("search", q));
+
+const createQuery = computed(() => {
+  const q = query.value.trim();
+  return q && props.canCreate?.(q) ? q : "";
 });
 
+const optionCount = computed(
+  () => filtered.value.length + (createQuery.value ? 1 : 0)
+);
+
 // Keep the highlight in range as the filtered list shrinks while typing.
-watch(filtered, (list) => {
-  if (highlighted.value >= list.length) {
-    highlighted.value = Math.max(0, list.length - 1);
+watch(optionCount, (count) => {
+  if (highlighted.value >= count) {
+    highlighted.value = Math.max(0, count - 1);
   }
 });
 
@@ -110,7 +121,8 @@ function onFocus() {
 // Delay closing so a click on an option (which blurs the input first) still
 // registers. Option clicks additionally prevent blur via @mousedown.prevent,
 // so this mainly handles clicking away from the control.
-function onBlur() {
+function onBlur(event: FocusEvent) {
+  if (createOptionsRef.value?.contains(event.relatedTarget as Node | null)) return;
   blurTimer = setTimeout(() => {
     open.value = false;
     query.value = "";
@@ -127,6 +139,20 @@ function scrollHighlightedIntoView() {
 
 function choose(item: T) {
   emit("add", item);
+  resetQuery();
+}
+
+function create() {
+  emit("create", createQuery.value);
+  resetQuery();
+}
+
+function returnToCreateRow() {
+  focusInput();
+  highlighted.value = filtered.value.length;
+}
+
+function resetQuery() {
   query.value = "";
   highlighted.value = 0;
   open.value = true;
@@ -134,7 +160,7 @@ function choose(item: T) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  const count = filtered.value.length;
+  const count = optionCount.value;
   if (event.key === "ArrowDown") {
     event.preventDefault();
     open.value = true;
@@ -150,6 +176,12 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault();
     const item = filtered.value[highlighted.value];
     if (item !== undefined) choose(item);
+    else if (createQuery.value) create();
+  } else if (event.key === "Tab" && !event.shiftKey && createOptionsRef.value) {
+    const first = createOptionsRef.value.querySelector<HTMLElement>("button");
+    if (!first) return;
+    event.preventDefault();
+    first.focus();
   } else if (event.key === "Escape") {
     open.value = false;
     query.value = "";
@@ -235,6 +267,30 @@ function onKeydown(event: KeyboardEvent) {
         >
           <slot name="option" :item="item" :active="idx === highlighted" />
         </button>
+        <button
+          v-if="createQuery"
+          type="button"
+          :data-index="filtered.length"
+          class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
+          :class="highlighted === filtered.length ? 'bg-accent' : 'hover:bg-accent'"
+          @mousedown.prevent="create"
+          @mouseenter="highlighted = filtered.length"
+        >
+          <slot name="create-icon">
+            <Plus class="size-3 shrink-0 text-muted-foreground" />
+          </slot>
+          <span class="truncate">Create "{{ createQuery }}"</span>
+        </button>
+        <div
+          v-if="createQuery && $slots['create-options']"
+          ref="createOptionsRef"
+          @mousedown.prevent
+          @click="returnToCreateRow"
+          @focusout="onBlur"
+          @keydown.esc.stop.prevent="returnToCreateRow"
+        >
+          <slot name="create-options" />
+        </div>
         <div
           v-if="loading"
           class="flex items-center justify-center px-2 py-6 text-muted-foreground"
@@ -242,7 +298,7 @@ function onKeydown(event: KeyboardEvent) {
           <Loader2 class="size-4 animate-spin" />
         </div>
         <p
-          v-else-if="filtered.length === 0"
+          v-else-if="optionCount === 0"
           class="px-2 py-6 text-center text-sm text-muted-foreground"
         >
           {{ emptyText }}
