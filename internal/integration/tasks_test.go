@@ -67,3 +67,33 @@ func TestAttachmentRoundTripsThroughS3(t *testing.T) {
 		t.Fatalf("download: status %d, body %q, want %q", status, body, data)
 	}
 }
+
+func TestLabelsStayWithinTheirProject(t *testing.T) {
+	t.Parallel()
+	p, other := newProject(t), newProject(t)
+	alice, guest := newUser(t), newUser(t)
+	p.addMember(t, alice, "member")
+	p.addMember(t, guest, "guest")
+	other.addMember(t, alice, "member")
+
+	type label struct {
+		ID uuid.UUID `json:"id"`
+	}
+	var own, foreign label
+	alice.must(t, http.MethodPost, p.path("/labels"), map[string]string{"name": "bug"}, http.StatusCreated, &own)
+	alice.must(t, http.MethodPost, other.path("/labels"), map[string]string{"name": "secret"}, http.StatusCreated, &foreign)
+	guest.expect(t, http.MethodPost, p.path("/labels"), map[string]string{"name": "guest"}, http.StatusForbidden)
+
+	tk := alice.createTask(t, p, map[string]any{"labels": []uuid.UUID{foreign.ID}})
+	path := p.path("/tasks/%d/labels", tk.TaskNumber)
+	alice.expect(t, http.MethodPost, path, map[string]any{"label_id": foreign.ID}, http.StatusNotFound)
+	alice.expect(t, http.MethodPost, path, map[string]any{"label_id": own.ID}, http.StatusCreated)
+
+	var got struct {
+		Labels []label `json:"labels"`
+	}
+	alice.must(t, http.MethodGet, p.path("/tasks/%d", tk.TaskNumber), nil, http.StatusOK, &got)
+	if len(got.Labels) != 1 || got.Labels[0].ID != own.ID {
+		t.Errorf("labels = %+v, want only %s", got.Labels, own.ID)
+	}
+}

@@ -739,7 +739,7 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 			continue
 		}
 		label, err := h.store.GetProjectLabelByID(ctx, labelID)
-		if err != nil {
+		if err != nil || label.ProjectID != projectID {
 			continue
 		}
 		err = h.store.AddTaskLabel(ctx, store.AddTaskLabelParams{
@@ -1919,7 +1919,7 @@ func (h *TaskHandler) AddLabel(c *echo.Context) error {
 
 	// Get label info for activity log
 	label, err := h.store.GetProjectLabelByID(ctx, labelID)
-	if err != nil {
+	if err != nil || label.ProjectID != projectID {
 		return echo.NewHTTPError(http.StatusNotFound, "label not found")
 	}
 
