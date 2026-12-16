@@ -174,6 +174,8 @@ var patRoutes = map[string][]PATNeed{
 	"GET /api/v1/projects/{}/tasks/{}/activity":                      canRead(PATTasks),
 	"GET /api/v1/projects/{}/tasks/{}/activity/verify":               canRead(PATTasks),
 	"GET /api/v1/projects/{}/tasks/{}/pull_requests":                 canRead(PATTasks),
+	"DELETE /api/v1/projects/{}/tasks/{}/pull_requests/{}":           canWrite(PATTasks),
+	"POST /api/v1/projects/{}/tasks/{}/pull_requests/{}/restore":     canWrite(PATTasks),
 	"GET /api/v1/projects/{}/tasks/{}/links":                         canRead(PATTasks),
 	"POST /api/v1/projects/{}/tasks/{}/links":                        canWrite(PATTasks),
 	"DELETE /api/v1/projects/{}/tasks/{}/links/{}":                   canWrite(PATTasks),

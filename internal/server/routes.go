@@ -314,6 +314,8 @@ func (s *Server) registerRoutes() {
 				projectGroup.GET("/git/settings", s.taskHandler.GetProjectGitSettings, auth.ProjectRoleMiddleware("admin"))
 				projectGroup.PUT("/git/settings", s.taskHandler.UpdateProjectGitSettings, auth.ProjectRoleMiddleware("admin"))
 				projectGroup.GET("/tasks/:taskNum/pull_requests", s.taskHandler.ListTaskPullRequests)
+				projectGroup.DELETE("/tasks/:taskNum/pull_requests/:pullRequestId", s.taskHandler.UnlinkTaskPullRequest, auth.ProjectRoleMiddleware("member"))
+				projectGroup.POST("/tasks/:taskNum/pull_requests/:pullRequestId/restore", s.taskHandler.RestoreTaskPullRequest, auth.ProjectRoleMiddleware("member"))
 				projectGroup.GET("/tasks/:taskNum/links", s.taskHandler.ListTaskLinks)
 				projectGroup.POST("/tasks/:taskNum/links", s.taskHandler.CreateTaskLink, auth.ProjectRoleMiddleware("member"))
 				projectGroup.DELETE("/tasks/:taskNum/links/:linkId", s.taskHandler.DeleteTaskLink, auth.ProjectRoleMiddleware("member"))

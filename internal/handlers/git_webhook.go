@@ -100,10 +100,10 @@ func (h *TaskHandler) recordGitConnectionError(ctx context.Context, connID uuid.
 	_ = h.store.TrimGitConnectionErrors(ctx, connID)
 }
 
-func pullRequestValue(conn store.GitConnection, pr store.GitPullRequest, ref string) map[string]any {
+func pullRequestValue(pr store.GitPullRequest, ref string) map[string]any {
 	v := map[string]any{
 		"pull_request_id": pr.ID.String(),
-		"provider":        conn.Provider,
+		"provider":        pr.Provider,
 		"repo":            pr.RepoName,
 		"number":          pr.Number,
 		"title":           pr.Title,
@@ -194,12 +194,18 @@ func (h *TaskHandler) syncPullRequest(ctx context.Context, conn store.GitConnect
 	}
 	var logs []gitActivity
 	touched := map[uuid.UUID]bool{}
+	// linked holds active links only; a link removed by hand keeps its row but never counts.
 	linked := map[uuid.UUID]bool{}
+	known := map[uuid.UUID]bool{}
 	for _, l := range existing {
+		known[l.TaskID] = true
+		active := !l.UnlinkedAt.Valid
 		if ref, ok := matched[l.TaskID]; ok {
-			linked[l.TaskID] = true
+			if active {
+				linked[l.TaskID] = true
+			}
 			if ref != l.RefKey {
-				if err := q.UpsertTaskPullRequest(ctx, store.UpsertTaskPullRequestParams{TaskID: l.TaskID, PullRequestID: pr.ID, RefKey: ref}); err != nil {
+				if _, err := q.UpsertTaskPullRequest(ctx, store.UpsertTaskPullRequestParams{TaskID: l.TaskID, PullRequestID: pr.ID, RefKey: ref}); err != nil {
 					return err
 				}
 			}
@@ -207,23 +213,32 @@ func (h *TaskHandler) syncPullRequest(ctx context.Context, conn store.GitConnect
 		}
 		// A moved task no longer resolves by its old key; it stays linked while the PR still names that key.
 		if refSet[l.RefKey] {
-			linked[l.TaskID] = true
+			if active {
+				linked[l.TaskID] = true
+			}
 			continue
 		}
 		if err := q.RemoveTaskPullRequest(ctx, store.RemoveTaskPullRequestParams{TaskID: l.TaskID, PullRequestID: pr.ID}); err != nil {
 			return err
 		}
-		logs = append(logs, gitActivity{taskID: l.TaskID, activityType: activity.PRUnlinked, oldValue: pullRequestValue(conn, pr, l.RefKey)})
+		if !active {
+			continue
+		}
+		logs = append(logs, gitActivity{taskID: l.TaskID, activityType: activity.PRUnlinked, oldValue: pullRequestValue(pr, l.RefKey)})
 		touched[l.TaskID] = true
 	}
 	for taskID, ref := range matched {
-		if linked[taskID] {
+		if known[taskID] {
 			continue
 		}
-		if err := q.UpsertTaskPullRequest(ctx, store.UpsertTaskPullRequestParams{TaskID: taskID, PullRequestID: pr.ID, RefKey: ref}); err != nil {
+		active, err := q.UpsertTaskPullRequest(ctx, store.UpsertTaskPullRequestParams{TaskID: taskID, PullRequestID: pr.ID, RefKey: ref})
+		if err != nil {
 			return err
 		}
-		logs = append(logs, gitActivity{taskID: taskID, activityType: activity.PRLinked, newValue: pullRequestValue(conn, pr, ref)})
+		if !active {
+			continue
+		}
+		logs = append(logs, gitActivity{taskID: taskID, activityType: activity.PRLinked, newValue: pullRequestValue(pr, ref)})
 		linked[taskID] = true
 		touched[taskID] = true
 	}
@@ -250,7 +265,7 @@ func (h *TaskHandler) syncPullRequest(ctx context.Context, conn store.GitConnect
 				taskID:       taskID,
 				activityType: activity.PRStateChanged,
 				oldValue:     map[string]any{"state": prev.State},
-				newValue:     pullRequestValue(conn, pr, ""),
+				newValue:     pullRequestValue(pr, ""),
 			})
 		}
 	}

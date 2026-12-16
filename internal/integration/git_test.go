@@ -25,6 +25,7 @@ type gitConnection struct {
 type gitPRList struct {
 	Connected    bool    `json:"connected"`
 	PullRequests []gitPR `json:"pull_requests"`
+	Unlinked     []gitPR `json:"unlinked_pull_requests"`
 }
 
 type gitPR struct {
@@ -276,4 +277,66 @@ func TestDeletingConnectionKeepsLinkedPRs(t *testing.T) {
 	if len(list.PullRequests) != 1 || list.PullRequests[0].State != "merged" {
 		t.Fatalf("after re-delivery got %+v, want one merged PR", list.PullRequests)
 	}
+}
+
+func TestUnlinkAndRestorePullRequest(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	conn := newGitHubConnection(t, p)
+	done := completedState(t, p)
+	env.admin.must(t, http.MethodPut, p.path("/git/settings"), map[string]any{"auto_close": true, "close_state_id": done}, http.StatusOK, nil)
+	viewer := newUser(t)
+	p.addMember(t, viewer, "guest")
+
+	tk := env.admin.createTask(t, p, map[string]any{})
+	title := fmt.Sprintf("%s-%d", p.Key, tk.TaskNumber)
+	t0 := time.Now().Add(-time.Hour)
+	sendGitHubPR(t, conn, githubEvent{Number: 1, Title: title, Branch: "a", State: "open", At: t0})
+	sendGitHubPR(t, conn, githubEvent{Number: 2, Title: title, Branch: "b", State: "open", At: t0})
+	sendGitHubPR(t, conn, githubEvent{Number: 1, Title: title, Branch: "a", State: "closed", Merged: true, At: t0.Add(time.Minute)})
+
+	list := func() gitPRList {
+		t.Helper()
+		var l gitPRList
+		env.admin.must(t, http.MethodGet, p.path("/tasks/%d/pull_requests", tk.TaskNumber), nil, http.StatusOK, &l)
+		return l
+	}
+	check := func(when string, linked, unlinked int) {
+		t.Helper()
+		if l := list(); len(l.PullRequests) != linked || len(l.Unlinked) != unlinked {
+			t.Fatalf("%s: got %+v, want %d linked and %d unlinked", when, l, linked, unlinked)
+		}
+		if got := env.admin.getTask(t, p, tk.TaskNumber); got.StateID == done {
+			t.Fatalf("%s: task was auto-closed", when)
+		}
+	}
+
+	var open gitPR
+	for _, pr := range list().PullRequests {
+		if pr.Number == 2 {
+			open = pr
+		}
+	}
+	prPath := p.path("/tasks/%d/pull_requests/%s", tk.TaskNumber, open.ID)
+	viewer.expect(t, http.MethodDelete, prPath, nil, http.StatusForbidden)
+	env.admin.expect(t, http.MethodDelete, p.path("/tasks/%d/pull_requests/%s", tk.TaskNumber, uuid.New()), nil, http.StatusNotFound)
+
+	// Only merged PR 1 is left, but unlinking by hand must not close the task.
+	env.admin.expect(t, http.MethodDelete, prPath, nil, http.StatusNoContent)
+	check("after unlink", 1, 1)
+
+	sendGitHubPR(t, conn, githubEvent{Number: 2, Title: title + " again", Branch: "b", State: "open", At: t0.Add(2 * time.Minute)})
+	check("after redelivery", 1, 1)
+
+	// A second connection delivering the same PR must not bring it back either.
+	second := newGitHubConnection(t, p)
+	sendGitHubPR(t, second, githubEvent{Number: 2, Title: title, Branch: "b", State: "open", At: t0.Add(3 * time.Minute)})
+	check("after delivery by another connection", 1, 1)
+
+	env.admin.expect(t, http.MethodPost, prPath+"/restore", nil, http.StatusNoContent)
+	check("after restore", 2, 0)
+
+	env.admin.expect(t, http.MethodDelete, prPath, nil, http.StatusNoContent)
+	sendGitHubPR(t, conn, githubEvent{Number: 2, Title: title, Branch: "b", State: "closed", Merged: true, At: t0.Add(4 * time.Minute)})
+	check("after merging an unlinked PR", 1, 1)
 }

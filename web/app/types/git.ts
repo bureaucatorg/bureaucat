@@ -59,6 +59,7 @@ export interface TaskPullRequest {
 export interface TaskPullRequestList {
   connected: boolean;
   pull_requests: TaskPullRequest[];
+  unlinked_pull_requests: TaskPullRequest[];
 }
 
 export interface TaskLink {

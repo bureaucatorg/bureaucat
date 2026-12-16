@@ -144,12 +144,50 @@ WHERE p.project_key = ANY(sqlc.arg('keys')::text[])
   );
 
 -- name: ListPullRequestTaskLinks :many
-SELECT task_id, ref_key FROM task_pull_requests WHERE pull_request_id = $1;
+SELECT task_id, ref_key, unlinked_at FROM task_pull_requests WHERE pull_request_id = $1;
 
--- name: UpsertTaskPullRequest :exec
-INSERT INTO task_pull_requests (task_id, pull_request_id, ref_key)
-VALUES ($1, $2, $3)
-ON CONFLICT (task_id, pull_request_id) DO UPDATE SET ref_key = EXCLUDED.ref_key;
+-- name: UpsertTaskPullRequest :one
+-- Returns whether the link is active. A PR unlinked by hand stays unlinked when another connection delivers the same URL.
+INSERT INTO task_pull_requests (task_id, pull_request_id, ref_key, unlinked_at)
+VALUES (
+  sqlc.arg('task_id'), sqlc.arg('pull_request_id'), sqlc.arg('ref_key'),
+  (
+    SELECT o.unlinked_at
+    FROM task_pull_requests o
+    JOIN git_pull_requests opr ON opr.id = o.pull_request_id
+    WHERE o.task_id = sqlc.arg('task_id')
+      AND o.unlinked_at IS NOT NULL
+      AND opr.url = (SELECT npr.url FROM git_pull_requests npr WHERE npr.id = sqlc.arg('pull_request_id'))
+    LIMIT 1
+  )
+)
+ON CONFLICT (task_id, pull_request_id) DO UPDATE SET ref_key = EXCLUDED.ref_key
+RETURNING (unlinked_at IS NULL)::boolean AS active;
+
+-- name: GetTaskPullRequest :one
+SELECT pr.*
+FROM git_pull_requests pr
+JOIN task_pull_requests tpr ON tpr.pull_request_id = pr.id
+WHERE tpr.task_id = sqlc.arg('task_id') AND pr.id = sqlc.arg('pull_request_id');
+
+-- name: UnlinkTaskPullRequestByURL :execrows
+-- By URL, so duplicate rows of one PR (see ListTaskPullRequests) are unlinked together.
+UPDATE task_pull_requests tpr
+SET unlinked_at = NOW()
+FROM git_pull_requests pr
+WHERE pr.id = tpr.pull_request_id
+  AND tpr.task_id = sqlc.arg('task_id')
+  AND pr.url = sqlc.arg('url')
+  AND tpr.unlinked_at IS NULL;
+
+-- name: RestoreTaskPullRequestByURL :execrows
+UPDATE task_pull_requests tpr
+SET unlinked_at = NULL
+FROM git_pull_requests pr
+WHERE pr.id = tpr.pull_request_id
+  AND tpr.task_id = sqlc.arg('task_id')
+  AND pr.url = sqlc.arg('url')
+  AND tpr.unlinked_at IS NOT NULL;
 
 -- name: RemoveTaskPullRequest :exec
 DELETE FROM task_pull_requests WHERE task_id = $1 AND pull_request_id = $2;
@@ -158,7 +196,7 @@ DELETE FROM task_pull_requests WHERE task_id = $1 AND pull_request_id = $2;
 -- One row per PR URL, in case two connections (or a deleted one) delivered the same PR.
 SELECT DISTINCT ON (pr.url)
        pr.id, pr.repo_name, pr.number, pr.title, pr.url, pr.source_branch, pr.target_branch,
-       pr.state, pr.author, pr.forge_updated_at, pr.provider, tpr.created_at AS linked_at
+       pr.state, pr.author, pr.forge_updated_at, pr.provider, tpr.created_at AS linked_at, tpr.unlinked_at
 FROM task_pull_requests tpr
 JOIN git_pull_requests pr ON pr.id = tpr.pull_request_id
 WHERE tpr.task_id = $1
@@ -169,7 +207,7 @@ ORDER BY pr.url, pr.forge_updated_at DESC;
 SELECT DISTINCT ON (pr.url) pr.state
 FROM task_pull_requests tpr
 JOIN git_pull_requests pr ON pr.id = tpr.pull_request_id
-WHERE tpr.task_id = $1
+WHERE tpr.task_id = $1 AND tpr.unlinked_at IS NULL
 ORDER BY pr.url, pr.forge_updated_at DESC;
 
 -- name: ListPullRequestsByURLs :many

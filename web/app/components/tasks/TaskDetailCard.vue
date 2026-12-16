@@ -740,7 +740,7 @@ onDataChanged(() => {
         />
 
         <div class="grid gap-4 sm:grid-cols-2 [&>*:only-child]:sm:col-span-2">
-          <TaskPullRequests :project-key="projectKey" :task-num="taskNumber" />
+          <TaskPullRequests :project-key="projectKey" :task-num="taskNumber" :can-edit="isMember" />
           <TaskLinks :project-key="projectKey" :task-num="taskNumber" :can-edit="isMember" />
         </div>
 

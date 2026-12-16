@@ -38,10 +38,12 @@ type TaskPullRequestResponse struct {
 	LinkedAt     time.Time `json:"linked_at"`
 }
 
-// TaskPullRequestsResponse lists a task's linked PRs; Connected is false when no forge connection covers the project.
+// TaskPullRequestsResponse lists a task's linked PRs and the ones unlinked by hand.
+// Connected is false when no forge connection covers the project.
 type TaskPullRequestsResponse struct {
-	Connected    bool                      `json:"connected"`
-	PullRequests []TaskPullRequestResponse `json:"pull_requests"`
+	Connected            bool                      `json:"connected"`
+	PullRequests         []TaskPullRequestResponse `json:"pull_requests"`
+	UnlinkedPullRequests []TaskPullRequestResponse `json:"unlinked_pull_requests"`
 }
 
 // TaskLinkResponse is a manually added link. PR is set when the URL is a pull
@@ -105,9 +107,15 @@ func (h *TaskHandler) ListTaskPullRequests(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to check git connections")
 	}
-	out := make([]TaskPullRequestResponse, len(rows))
-	for i, r := range rows {
-		out[i] = TaskPullRequestResponse{
+	resp := TaskPullRequestsResponse{
+		Connected:            connected,
+		PullRequests:         []TaskPullRequestResponse{},
+		UnlinkedPullRequests: []TaskPullRequestResponse{},
+	}
+	// Rows come back grouped by URL for deduplication; show them in link order.
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].LinkedAt.Time.Before(rows[j].LinkedAt.Time) })
+	for _, r := range rows {
+		pr := TaskPullRequestResponse{
 			ID:           r.ID,
 			Provider:     r.Provider,
 			Repo:         r.RepoName,
@@ -121,10 +129,85 @@ func (h *TaskHandler) ListTaskPullRequests(c *echo.Context) error {
 			UpdatedAt:    r.ForgeUpdatedAt.Time,
 			LinkedAt:     r.LinkedAt.Time,
 		}
+		if r.UnlinkedAt.Valid {
+			resp.UnlinkedPullRequests = append(resp.UnlinkedPullRequests, pr)
+		} else {
+			resp.PullRequests = append(resp.PullRequests, pr)
+		}
 	}
-	// Rows come back grouped by URL for deduplication; show them in link order.
-	sort.SliceStable(out, func(i, j int) bool { return out[i].LinkedAt.Before(out[j].LinkedAt) })
-	return c.JSON(http.StatusOK, TaskPullRequestsResponse{Connected: connected, PullRequests: out})
+	return c.JSON(http.StatusOK, resp)
+}
+
+// UnlinkTaskPullRequest removes an automatic PR link by hand. Webhooks won't link it again and auto-close isn't run.
+//
+//	@Summary	Unlink task pull request
+//	@Tags		Git
+//	@Param		projectKey		path	string	true	"Project key"
+//	@Param		taskNum			path	int		true	"Task number"
+//	@Param		pullRequestId	path	string	true	"Pull request ID"
+//	@Success	204
+//	@Failure	404	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/projects/{projectKey}/tasks/{taskNum}/pull_requests/{pullRequestId} [delete]
+func (h *TaskHandler) UnlinkTaskPullRequest(c *echo.Context) error {
+	return h.setTaskPullRequestLinked(c, false)
+}
+
+// RestoreTaskPullRequest brings back a PR link that was unlinked by hand. Auto-close isn't run.
+//
+//	@Summary	Restore task pull request
+//	@Tags		Git
+//	@Param		projectKey		path	string	true	"Project key"
+//	@Param		taskNum			path	int		true	"Task number"
+//	@Param		pullRequestId	path	string	true	"Pull request ID"
+//	@Success	204
+//	@Failure	404	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/projects/{projectKey}/tasks/{taskNum}/pull_requests/{pullRequestId}/restore [post]
+func (h *TaskHandler) RestoreTaskPullRequest(c *echo.Context) error {
+	return h.setTaskPullRequestLinked(c, true)
+}
+
+func (h *TaskHandler) setTaskPullRequestLinked(c *echo.Context, linked bool) error {
+	task, err := h.taskFromPath(c)
+	if err != nil {
+		return err
+	}
+	userID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderUserID))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusUnauthorized, "invalid user ID")
+	}
+	prID, err := uuid.Parse(c.Param("pullRequestId"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "pull request not found")
+	}
+	ctx := c.Request().Context()
+	pr, err := h.store.GetTaskPullRequest(ctx, store.GetTaskPullRequestParams{TaskID: task.ID, PullRequestID: prID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.NewHTTPError(http.StatusNotFound, "pull request not found")
+	}
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load pull request")
+	}
+
+	entry := activity.LogActivityParams{TaskID: task.ID, ActorID: userID}
+	var changed int64
+	if linked {
+		changed, err = h.store.RestoreTaskPullRequestByURL(ctx, store.RestoreTaskPullRequestByURLParams{TaskID: task.ID, Url: pr.Url})
+		entry.ActivityType = activity.PRLinked
+		entry.NewValue = pullRequestValue(pr, "")
+	} else {
+		changed, err = h.store.UnlinkTaskPullRequestByURL(ctx, store.UnlinkTaskPullRequestByURLParams{TaskID: task.ID, Url: pr.Url})
+		entry.ActivityType = activity.PRUnlinked
+		entry.OldValue = pullRequestValue(pr, "")
+	}
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update pull request link")
+	}
+	if changed > 0 {
+		h.activityService.LogActivity(activity.WithoutNotifications(ctx), entry)
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 // ListTaskLinks returns a task's manual links.

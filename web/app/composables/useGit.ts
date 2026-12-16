@@ -87,6 +87,22 @@ export function useGit() {
     );
   }
 
+  function unlinkTaskPullRequest(projectKey: string, taskNum: number, id: string) {
+    return request<void>(
+      `/api/v1/projects/${projectKey}/tasks/${taskNum}/pull_requests/${id}`,
+      { method: "DELETE" },
+      "Failed to unlink pull request"
+    );
+  }
+
+  function restoreTaskPullRequest(projectKey: string, taskNum: number, id: string) {
+    return request<void>(
+      `/api/v1/projects/${projectKey}/tasks/${taskNum}/pull_requests/${id}/restore`,
+      { method: "POST" },
+      "Failed to restore pull request"
+    );
+  }
+
   function listTaskLinks(projectKey: string, taskNum: number) {
     return request<TaskLink[]>(
       `/api/v1/projects/${projectKey}/tasks/${taskNum}/links`,
@@ -120,6 +136,8 @@ export function useGit() {
     getProjectGitSettings,
     updateProjectGitSettings,
     listTaskPullRequests,
+    unlinkTaskPullRequest,
+    restoreTaskPullRequest,
     listTaskLinks,
     addTaskLink,
     removeTaskLink,

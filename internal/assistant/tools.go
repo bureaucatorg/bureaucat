@@ -352,7 +352,11 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 		Params: []Param{pProject, pTask, pathStr("task_id", "Other task UUID")}},
 
 	// Pull requests (linked automatically by task key) and manual links
-	{Name: "list_task_pull_requests", Title: "List task pull requests", Description: "Pull/merge requests linked to a task because its key is in their branch, title or description, with their state.", Method: http.MethodGet, Path: ppt + "/pull_requests", Params: []Param{pProject, pTask}},
+	{Name: "list_task_pull_requests", Title: "List task pull requests", Description: "Pull/merge requests linked to a task because its key is in their branch, title or description, with their state. unlinked_pull_requests are ones someone unlinked by hand.", Method: http.MethodGet, Path: ppt + "/pull_requests", Params: []Param{pProject, pTask}},
+	{Name: "unlink_task_pull_request", Title: "Unlink task pull request", Description: "Unlink an automatically linked pull request from a task. It stays unlinked until restored and no longer counts for auto-close.", Method: http.MethodDelete, Path: ppt + "/pull_requests/{pull_request_id}", Confirm: true,
+		Params: []Param{pProject, pTask, pathStr("pull_request_id", "Pull request UUID from list_task_pull_requests")}},
+	{Name: "restore_task_pull_request", Title: "Restore task pull request", Description: "Link a pull request again after it was unlinked by hand.", Method: http.MethodPost, Path: ppt + "/pull_requests/{pull_request_id}/restore", Confirm: true,
+		Params: []Param{pProject, pTask, pathStr("pull_request_id", "Pull request UUID from list_task_pull_requests")}},
 	{Name: "list_task_links", Title: "List task links", Description: "Web links added to a task by hand.", Method: http.MethodGet, Path: ppt + "/links", Params: []Param{pProject, pTask}},
 	{Name: "add_task_link", Title: "Add task link", Description: "Add a web link (http/https) to a task; it never affects auto-close.", Method: http.MethodPost, Path: ppt + "/links", Confirm: true,
 		Params: []Param{pProject, pTask, body("url", "string", "http(s) URL").req(), body("title", "string", "Optional label")}},
