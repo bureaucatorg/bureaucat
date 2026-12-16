@@ -155,6 +155,7 @@ const actions = ref<AssistantAction[]>([]);
 const steps = ref<AssistantStep[]>([]);
 const busy = ref(false);
 const error = ref("");
+let controller: AbortController | null = null;
 
 export function useAssistant() {
   const { getAuthHeader } = useAuth();
@@ -308,12 +309,17 @@ export function useAssistant() {
     await stream(`/conversations/${current.value.id}/actions/${action.id}`, { approve });
   }
 
+  function stop() {
+    controller?.abort();
+  }
+
   async function stream(path: string, body: unknown) {
+    const { signal } = (controller = new AbortController());
     busy.value = true;
     steps.value = [];
     const convId = current.value!.id;
     try {
-      const res = await api(path, { method: "POST", body: JSON.stringify(body) });
+      const res = await api(path, { method: "POST", body: JSON.stringify(body), signal });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
         error.value = data.message || "Assistant request failed";
@@ -335,8 +341,15 @@ export function useAssistant() {
         }
       }
     } catch {
-      error.value = "Connection lost";
+      if (signal.aborted) {
+        // Let the server finish and record a write that was already running before reloading.
+        await new Promise((r) => setTimeout(r, 300));
+        if (steps.value.some((s) => s.status === "running")) notifyDataChanged();
+      } else {
+        error.value = "Connection lost";
+      }
     } finally {
+      controller = null;
       busy.value = false;
       const keepError = error.value;
       if (current.value?.id === convId) await loadConversation(convId);
@@ -399,6 +412,7 @@ export function useAssistant() {
     renameConversation,
     fetchToolOutput,
     send,
+    stop,
     resolve,
   };
 }

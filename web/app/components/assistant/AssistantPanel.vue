@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bot, Check, ChevronsUpDown, Copy, ChevronRight, Loader2, SendHorizontal, MessageSquarePlus, MessagesSquare, Trash2, Pencil, X, CircleAlert, Paperclip, FileText, MapPin } from "lucide-vue-next";
+import { Bot, Check, ChevronsUpDown, Copy, ChevronRight, Loader2, SendHorizontal, MessageSquarePlus, MessagesSquare, Trash2, Pencil, X, CircleAlert, Paperclip, FileText, MapPin, Square } from "lucide-vue-next";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { toast } from "vue-sonner";
 import type { AssistantAction, AssistantAttachment } from "~/composables/useAssistant";
@@ -26,6 +26,7 @@ const {
   renameConversation,
   fetchToolOutput,
   send,
+  stop,
   resolve,
 } = useAssistant();
 
@@ -537,6 +538,18 @@ watch(
           <Paperclip class="size-4" />
         </Button>
         <Button
+          v-if="busy"
+          type="button"
+          size="icon"
+          class="absolute bottom-2 right-2 size-8"
+          title="Stop"
+          aria-label="Stop the assistant"
+          @click="stop"
+        >
+          <Square class="size-3.5 fill-current" />
+        </Button>
+        <Button
+          v-else
           type="submit"
           size="icon"
           class="absolute bottom-2 right-2 size-8"

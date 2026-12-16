@@ -153,12 +153,17 @@ func (s *Service) Resolve(ctx context.Context, userID, convID, actionID uuid.UUI
 		return ErrNotPending
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Once an approved write starts, a stop must not leave it applied but still pending.
+	writeCtx := context.WithoutCancel(ctx)
 	status, result := "rejected", "The user rejected this action."
 	if approve {
 		status, result = "failed", "unknown tool "+action.ToolName
 		if tool := toolByName(action.ToolName); tool != nil {
 			emit.Emit(Event{Type: "step", Tool: action.ToolName, Status: "running"})
-			out, isErr := s.exec.run(ctx, run.user, tool, action.Args, auth.ViaAssistant)
+			out, isErr := s.exec.run(writeCtx, run.user, tool, action.Args, auth.ViaAssistant)
 			status, result = "approved", out
 			stepStatus := "done"
 			if isErr {
@@ -167,7 +172,7 @@ func (s *Service) Resolve(ctx context.Context, userID, convID, actionID uuid.UUI
 			emit.Emit(Event{Type: "step", Tool: action.ToolName, Status: stepStatus, Write: !isErr && tool.Method != http.MethodGet})
 		}
 	}
-	if err := s.finishAction(ctx, run, action, status, result, emit); err != nil {
+	if err := s.finishAction(writeCtx, run, action, status, result, emit); err != nil {
 		return err
 	}
 
@@ -287,6 +292,9 @@ func (s *Service) loop(ctx context.Context, run *runState, emit Emitter) error {
 		waiting := false
 		approveWrites := hasChatContext(rows)
 		for _, tc := range resp.ToolCalls {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if tc.Name == readFileTool {
 				emit.Emit(Event{Type: "step", Tool: tc.Name, Status: "running"})
 				out, files := s.readFile(ctx, run, rows, argsObject(tc.Args))
@@ -337,14 +345,19 @@ func (s *Service) loop(ctx context.Context, run *runState, emit Emitter) error {
 				continue
 			}
 
+			// A write that has started is finished and recorded even if the user stops the run.
+			toolCtx := ctx
+			if tool.Method != http.MethodGet {
+				toolCtx = context.WithoutCancel(ctx)
+			}
 			emit.Emit(Event{Type: "step", Tool: tc.Name, Status: "running"})
-			out, isErr := s.exec.run(ctx, run.user, tool, tc.Args, auth.ViaAssistant)
+			out, isErr := s.exec.run(toolCtx, run.user, tool, tc.Args, auth.ViaAssistant)
 			status := "done"
 			if isErr {
 				status = "error"
 			}
 			emit.Emit(Event{Type: "step", Tool: tc.Name, Status: status, Write: !isErr && tool.Method != http.MethodGet})
-			if _, err := s.addMessage(ctx, convID, RoleTool, out, nil, tc.ID, tc.Name); err != nil {
+			if _, err := s.addMessage(toolCtx, convID, RoleTool, out, nil, tc.ID, tc.Name); err != nil {
 				return err
 			}
 		}
