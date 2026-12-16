@@ -350,6 +350,42 @@ func (q *Queries) GetTaskLink(ctx context.Context, arg GetTaskLinkParams) (TaskL
 	return i, err
 }
 
+const getTaskPullRequest = `-- name: GetTaskPullRequest :one
+SELECT pr.id, pr.connection_id, pr.workspace_id, pr.provider, pr.repo_id, pr.repo_name, pr.number, pr.title, pr.url, pr.source_branch, pr.target_branch, pr.state, pr.author, pr.forge_updated_at, pr.created_at, pr.updated_at
+FROM git_pull_requests pr
+JOIN task_pull_requests tpr ON tpr.pull_request_id = pr.id
+WHERE tpr.task_id = $1 AND pr.id = $2
+`
+
+type GetTaskPullRequestParams struct {
+	TaskID        uuid.UUID `json:"task_id"`
+	PullRequestID uuid.UUID `json:"pull_request_id"`
+}
+
+func (q *Queries) GetTaskPullRequest(ctx context.Context, arg GetTaskPullRequestParams) (GitPullRequest, error) {
+	row := q.db.QueryRow(ctx, getTaskPullRequest, arg.TaskID, arg.PullRequestID)
+	var i GitPullRequest
+	err := row.Scan(
+		&i.ID,
+		&i.ConnectionID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.RepoID,
+		&i.RepoName,
+		&i.Number,
+		&i.Title,
+		&i.Url,
+		&i.SourceBranch,
+		&i.TargetBranch,
+		&i.State,
+		&i.Author,
+		&i.ForgeUpdatedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listGitAutoCloseErrors = `-- name: ListGitAutoCloseErrors :many
 SELECT e.id, e.message, e.created_at, t.task_number, p.project_key, t.title AS task_title
 FROM git_auto_close_errors e
@@ -506,12 +542,13 @@ func (q *Queries) ListGitConnections(ctx context.Context, workspaceID uuid.UUID)
 }
 
 const listPullRequestTaskLinks = `-- name: ListPullRequestTaskLinks :many
-SELECT task_id, ref_key FROM task_pull_requests WHERE pull_request_id = $1
+SELECT task_id, ref_key, unlinked_at FROM task_pull_requests WHERE pull_request_id = $1
 `
 
 type ListPullRequestTaskLinksRow struct {
-	TaskID uuid.UUID `json:"task_id"`
-	RefKey string    `json:"ref_key"`
+	TaskID     uuid.UUID          `json:"task_id"`
+	RefKey     string             `json:"ref_key"`
+	UnlinkedAt pgtype.Timestamptz `json:"unlinked_at"`
 }
 
 func (q *Queries) ListPullRequestTaskLinks(ctx context.Context, pullRequestID uuid.UUID) ([]ListPullRequestTaskLinksRow, error) {
@@ -523,7 +560,7 @@ func (q *Queries) ListPullRequestTaskLinks(ctx context.Context, pullRequestID uu
 	items := []ListPullRequestTaskLinksRow{}
 	for rows.Next() {
 		var i ListPullRequestTaskLinksRow
-		if err := rows.Scan(&i.TaskID, &i.RefKey); err != nil {
+		if err := rows.Scan(&i.TaskID, &i.RefKey, &i.UnlinkedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -618,7 +655,7 @@ const listTaskPullRequestStates = `-- name: ListTaskPullRequestStates :many
 SELECT DISTINCT ON (pr.url) pr.state
 FROM task_pull_requests tpr
 JOIN git_pull_requests pr ON pr.id = tpr.pull_request_id
-WHERE tpr.task_id = $1
+WHERE tpr.task_id = $1 AND tpr.unlinked_at IS NULL
 ORDER BY pr.url, pr.forge_updated_at DESC
 `
 
@@ -646,7 +683,7 @@ func (q *Queries) ListTaskPullRequestStates(ctx context.Context, taskID uuid.UUI
 const listTaskPullRequests = `-- name: ListTaskPullRequests :many
 SELECT DISTINCT ON (pr.url)
        pr.id, pr.repo_name, pr.number, pr.title, pr.url, pr.source_branch, pr.target_branch,
-       pr.state, pr.author, pr.forge_updated_at, pr.provider, tpr.created_at AS linked_at
+       pr.state, pr.author, pr.forge_updated_at, pr.provider, tpr.created_at AS linked_at, tpr.unlinked_at
 FROM task_pull_requests tpr
 JOIN git_pull_requests pr ON pr.id = tpr.pull_request_id
 WHERE tpr.task_id = $1
@@ -666,6 +703,7 @@ type ListTaskPullRequestsRow struct {
 	ForgeUpdatedAt pgtype.Timestamptz `json:"forge_updated_at"`
 	Provider       string             `json:"provider"`
 	LinkedAt       pgtype.Timestamptz `json:"linked_at"`
+	UnlinkedAt     pgtype.Timestamptz `json:"unlinked_at"`
 }
 
 // One row per PR URL, in case two connections (or a deleted one) delivered the same PR.
@@ -691,6 +729,7 @@ func (q *Queries) ListTaskPullRequests(ctx context.Context, taskID uuid.UUID) ([
 			&i.ForgeUpdatedAt,
 			&i.Provider,
 			&i.LinkedAt,
+			&i.UnlinkedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -819,6 +858,29 @@ func (q *Queries) ResolveGitTaskRefs(ctx context.Context, arg ResolveGitTaskRefs
 	return items, nil
 }
 
+const restoreTaskPullRequestByURL = `-- name: RestoreTaskPullRequestByURL :execrows
+UPDATE task_pull_requests tpr
+SET unlinked_at = NULL
+FROM git_pull_requests pr
+WHERE pr.id = tpr.pull_request_id
+  AND tpr.task_id = $1
+  AND pr.url = $2
+  AND tpr.unlinked_at IS NOT NULL
+`
+
+type RestoreTaskPullRequestByURLParams struct {
+	TaskID uuid.UUID `json:"task_id"`
+	Url    string    `json:"url"`
+}
+
+func (q *Queries) RestoreTaskPullRequestByURL(ctx context.Context, arg RestoreTaskPullRequestByURLParams) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreTaskPullRequestByURL, arg.TaskID, arg.Url)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const rotateGitConnectionSecret = `-- name: RotateGitConnectionSecret :one
 UPDATE git_connections
 SET secret = $2, updated_at = NOW()
@@ -889,6 +951,30 @@ WHERE d.connection_id = $1
 func (q *Queries) TrimGitConnectionErrors(ctx context.Context, connectionID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, trimGitConnectionErrors, connectionID)
 	return err
+}
+
+const unlinkTaskPullRequestByURL = `-- name: UnlinkTaskPullRequestByURL :execrows
+UPDATE task_pull_requests tpr
+SET unlinked_at = NOW()
+FROM git_pull_requests pr
+WHERE pr.id = tpr.pull_request_id
+  AND tpr.task_id = $1
+  AND pr.url = $2
+  AND tpr.unlinked_at IS NULL
+`
+
+type UnlinkTaskPullRequestByURLParams struct {
+	TaskID uuid.UUID `json:"task_id"`
+	Url    string    `json:"url"`
+}
+
+// By URL, so duplicate rows of one PR (see ListTaskPullRequests) are unlinked together.
+func (q *Queries) UnlinkTaskPullRequestByURL(ctx context.Context, arg UnlinkTaskPullRequestByURLParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unlinkTaskPullRequestByURL, arg.TaskID, arg.Url)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateGitConnection = `-- name: UpdateGitConnection :one
@@ -1028,10 +1114,22 @@ func (q *Queries) UpsertProjectGitSettings(ctx context.Context, arg UpsertProjec
 	return i, err
 }
 
-const upsertTaskPullRequest = `-- name: UpsertTaskPullRequest :exec
-INSERT INTO task_pull_requests (task_id, pull_request_id, ref_key)
-VALUES ($1, $2, $3)
+const upsertTaskPullRequest = `-- name: UpsertTaskPullRequest :one
+INSERT INTO task_pull_requests (task_id, pull_request_id, ref_key, unlinked_at)
+VALUES (
+  $1, $2, $3,
+  (
+    SELECT o.unlinked_at
+    FROM task_pull_requests o
+    JOIN git_pull_requests opr ON opr.id = o.pull_request_id
+    WHERE o.task_id = $1
+      AND o.unlinked_at IS NOT NULL
+      AND opr.url = (SELECT npr.url FROM git_pull_requests npr WHERE npr.id = $2)
+    LIMIT 1
+  )
+)
 ON CONFLICT (task_id, pull_request_id) DO UPDATE SET ref_key = EXCLUDED.ref_key
+RETURNING (unlinked_at IS NULL)::boolean AS active
 `
 
 type UpsertTaskPullRequestParams struct {
@@ -1040,7 +1138,10 @@ type UpsertTaskPullRequestParams struct {
 	RefKey        string    `json:"ref_key"`
 }
 
-func (q *Queries) UpsertTaskPullRequest(ctx context.Context, arg UpsertTaskPullRequestParams) error {
-	_, err := q.db.Exec(ctx, upsertTaskPullRequest, arg.TaskID, arg.PullRequestID, arg.RefKey)
-	return err
+// Returns whether the link is active. A PR unlinked by hand stays unlinked when another connection delivers the same URL.
+func (q *Queries) UpsertTaskPullRequest(ctx context.Context, arg UpsertTaskPullRequestParams) (bool, error) {
+	row := q.db.QueryRow(ctx, upsertTaskPullRequest, arg.TaskID, arg.PullRequestID, arg.RefKey)
+	var active bool
+	err := row.Scan(&active)
+	return active, err
 }

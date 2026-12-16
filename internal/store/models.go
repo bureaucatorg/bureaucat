@@ -730,6 +730,7 @@ type TaskPullRequest struct {
 	PullRequestID uuid.UUID          `json:"pull_request_id"`
 	RefKey        string             `json:"ref_key"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UnlinkedAt    pgtype.Timestamptz `json:"unlinked_at"`
 }
 
 type TaskReaction struct {

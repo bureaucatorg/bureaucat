@@ -235,6 +235,7 @@ type Querier interface {
 	GetTaskByProjectAndNumber(ctx context.Context, arg GetTaskByProjectAndNumberParams) (GetTaskByProjectAndNumberRow, error)
 	GetTaskCycleID(ctx context.Context, taskID uuid.UUID) (uuid.UUID, error)
 	GetTaskLink(ctx context.Context, arg GetTaskLinkParams) (TaskLink, error)
+	GetTaskPullRequest(ctx context.Context, arg GetTaskPullRequestParams) (GitPullRequest, error)
 	GetTaskTemplateByID(ctx context.Context, id uuid.UUID) (TaskTemplate, error)
 	GetUploadByID(ctx context.Context, id uuid.UUID) (Upload, error)
 	GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error)
@@ -462,6 +463,7 @@ type Querier interface {
 	// Tasks named by "KEY-NUM" refs in projects the connection covers.
 	ResolveGitTaskRefs(ctx context.Context, arg ResolveGitTaskRefsParams) ([]ResolveGitTaskRefsRow, error)
 	RestoreProject(ctx context.Context, id uuid.UUID) error
+	RestoreTaskPullRequestByURL(ctx context.Context, arg RestoreTaskPullRequestByURLParams) (int64, error)
 	RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	RevokeRefreshToken(ctx context.Context, id uuid.UUID) error
 	RotateGitConnectionSecret(ctx context.Context, arg RotateGitConnectionSecretParams) (GitConnection, error)
@@ -515,6 +517,8 @@ type Querier interface {
 	TrimGitAutoCloseErrors(ctx context.Context, projectID uuid.UUID) error
 	TrimGitConnectionErrors(ctx context.Context, connectionID uuid.UUID) error
 	UnfollowTask(ctx context.Context, arg UnfollowTaskParams) error
+	// By URL, so duplicate rows of one PR (see ListTaskPullRequests) are unlinked together.
+	UnlinkTaskPullRequestByURL(ctx context.Context, arg UnlinkTaskPullRequestByURLParams) (int64, error)
 	UpdateComment(ctx context.Context, arg UpdateCommentParams) (UpdateCommentRow, error)
 	UpdateCycle(ctx context.Context, arg UpdateCycleParams) (Cycle, error)
 	UpdateGitConnection(ctx context.Context, arg UpdateGitConnectionParams) (GitConnection, error)
@@ -544,7 +548,8 @@ type Querier interface {
 	UpsertProjectGitSettings(ctx context.Context, arg UpsertProjectGitSettingsParams) (ProjectGitSetting, error)
 	UpsertProjectWorkflow(ctx context.Context, projectID uuid.UUID) error
 	UpsertSetting(ctx context.Context, arg UpsertSettingParams) (Setting, error)
-	UpsertTaskPullRequest(ctx context.Context, arg UpsertTaskPullRequestParams) error
+	// Returns whether the link is active. A PR unlinked by hand stays unlinked when another connection delivers the same URL.
+	UpsertTaskPullRequest(ctx context.Context, arg UpsertTaskPullRequestParams) (bool, error)
 	UserExistsByEmailOrUsername(ctx context.Context, arg UserExistsByEmailOrUsernameParams) (bool, error)
 	VerifyActivityChain(ctx context.Context, taskID uuid.UUID) ([]VerifyActivityChainRow, error)
 	ViewsCreatedPerDay(ctx context.Context, arg ViewsCreatedPerDayParams) ([]ViewsCreatedPerDayRow, error)
