@@ -5,7 +5,10 @@ const SPRITE = 64;
 const CRYSTAL_MIN_R = 1.3;
 
 const colorMode = useColorMode();
-const { festiveActive: active } = useFestive();
+const { festiveActive } = useFestive();
+// WebKit stops painting the text caret in editors while this canvas is on the page.
+const isWebKit = navigator.vendor.startsWith("Apple");
+const active = computed(() => festiveActive.value && !isWebKit);
 const isDark = computed(() => colorMode.value === "dark");
 const canvas = ref<HTMLCanvasElement | null>(null);
 
