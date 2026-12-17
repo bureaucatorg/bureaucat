@@ -11,3 +11,4 @@ export * from "./workflow";
 export * from "./search";
 export * from "./reaction";
 export * from "./git";
+export * from "./webhook";

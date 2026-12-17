@@ -359,19 +359,22 @@ func (h *TaskHandler) gitAutoClose(ctx context.Context, taskID uuid.UUID, baseUR
 	if _, err := q.UpdateTask(ctx, store.UpdateTaskParams{ID: taskID, ProjectID: task.ProjectID, StateID: pgtype.UUID{Bytes: target, Valid: true}}); err != nil {
 		return
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return
-	}
-
-	if err := h.activityService.LogActivity(ctx, activity.LogActivityParams{
+	feed := h.activityService.Feed(q)
+	feed.Log(ctx, activity.LogActivityParams{
 		TaskID:       taskID,
 		ActivityType: activity.StateChanged,
 		ActorID:      uuid.Nil,
 		OldValue:     map[string]any{"state_id": locked.StateID.String(), "name": locked.StateName},
 		NewValue:     map[string]any{"state_id": target.String(), "name": targetState.Name},
-	}); err != nil {
+	})
+	if err := feed.Err(); err != nil {
 		log.Printf("git: failed to log auto-close on task %s: %v", taskID, err)
+		return
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return
+	}
+	feed.Notify()
 	h.applyWorkflowOnEnter(ctx, baseURL, task.ProjectID, project.ProjectKey, taskID, int(task.TaskNumber), task.Title, target, uuid.Nil)
 	h.applyWorkflowAutoAdvance(ctx, baseURL, task.ProjectID, project.ProjectKey, taskID, int(task.TaskNumber), task.Title, target, uuid.Nil)
 }

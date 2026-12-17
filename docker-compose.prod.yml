@@ -19,6 +19,7 @@ services:
       args:
         VERSION: ${VERSION:-dev}
     restart: unless-stopped
+    stop_grace_period: 40s
     ports:
       - 127.0.0.1:1341:1341
     depends_on:

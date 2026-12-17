@@ -79,6 +79,8 @@ type LogActivityParams struct {
 	NewValue     interface{}
 	// Mentioned users get a "mentioned you" notification; not part of the checksum.
 	Mentioned    []uuid.UUID
+	// The project a moved task left; webhooks there hear about the move too.
+	FromProjectID uuid.UUID
 }
 
 type silentKey struct{}
@@ -94,11 +96,52 @@ func Silent(ctx context.Context) bool {
 	return silent
 }
 
-// LogActivity creates a new activity log entry with checksum verification
+// Feed logs activity inside a caller's transaction. The first error sticks and later calls do nothing.
+type Feed struct {
+	service *Service
+	q       store.Querier
+	notify  []func()
+	err     error
+}
+
+// Feed returns a Feed writing through q. Check Err before committing, call Notify after.
+func (s *Service) Feed(q store.Querier) *Feed {
+	return &Feed{service: s, q: q}
+}
+
+// Err returns the first error Log hit.
+func (f *Feed) Err() error { return f.err }
+
+// Notify fans the logged activity out to notifications.
+func (f *Feed) Notify() {
+	for _, fn := range f.notify {
+		go fn()
+	}
+	f.notify = nil
+}
+
+// Log writes one entry through the feed's transaction.
+func (f *Feed) Log(ctx context.Context, params LogActivityParams) {
+	if f.err == nil {
+		f.err = f.log(ctx, params)
+	}
+}
+
+// LogActivity logs one entry on its own, for changes not saved in a transaction.
 func (s *Service) LogActivity(ctx context.Context, params LogActivityParams) error {
+	f := s.Feed(s.store)
+	f.Log(ctx, params)
+	if f.err != nil {
+		return f.err
+	}
+	f.Notify()
+	return nil
+}
+
+func (f *Feed) log(ctx context.Context, params LogActivityParams) error {
 	// Get the last checksum for this task
 	var previousChecksum string
-	lastChecksum, err := s.store.GetLastActivityChecksum(ctx, params.TaskID)
+	lastChecksum, err := f.q.GetLastActivityChecksum(ctx, params.TaskID)
 	if err != nil {
 		// No previous activity, use seed
 		previousChecksum = SeedChecksum
@@ -141,7 +184,7 @@ func (s *Service) LogActivity(ctx context.Context, params LogActivityParams) err
 	)
 
 	// Create activity log entry
-	_, err = s.store.CreateActivityLog(ctx, store.CreateActivityLogParams{
+	_, err = f.q.CreateActivityLog(ctx, store.CreateActivityLogParams{
 		TaskID:       params.TaskID,
 		ActivityType: string(params.ActivityType),
 		ActorID:      params.ActorID,
@@ -152,17 +195,22 @@ func (s *Service) LogActivity(ctx context.Context, params LogActivityParams) err
 		CreatedAt:       pgtype.Timestamptz{Time: now, Valid: true},
 		Via:             via,
 		ChecksumVersion: ChecksumVersion,
+		BatchID:         batchID(ctx),
+		FromProjectID:   pgtype.UUID{Bytes: params.FromProjectID, Valid: params.FromProjectID != uuid.Nil},
+		QueueWebhook:    webhookTypes[params.ActivityType],
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create activity log: %w", err)
 	}
 
 	// Fan out to per-user notifications (best-effort, off the request path).
-	// This single point covers every activity-logging call site.
 	// Blocker links are recorded in the feed only; they don't notify.
-	if s.notifier != nil && !Silent(ctx) && params.ActivityType != BlockerAdded && params.ActivityType != BlockerRemoved {
+	notifier := f.service.notifier
+	if notifier != nil && !Silent(ctx) && params.ActivityType != BlockerAdded && params.ActivityType != BlockerRemoved {
 		commentID := commentIDFromParams(params)
-		go s.notifier.EnqueueForActivity(auth.WithVia(context.Background(), via), params.TaskID, string(params.ActivityType), params.ActorID, commentID, params.Mentioned)
+		f.notify = append(f.notify, func() {
+			notifier.EnqueueForActivity(auth.WithVia(context.Background(), via), params.TaskID, string(params.ActivityType), params.ActorID, commentID, params.Mentioned)
+		})
 	}
 
 	return nil

@@ -901,6 +901,8 @@ const importStats = computed(() => {
               </Button>
             </template>
           </AdminSection>
+
+          <WebhookSettingsCard />
         </section>
 
         <section id="data" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">

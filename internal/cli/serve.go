@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+	"time"
 
 	"bureaucat/internal/server"
 
@@ -21,6 +22,9 @@ var PidFile = filepath.Join(os.TempDir(), "bureaucat-serve.pid")
 
 // NuxtPidFile is the location of the Nuxt process PID file
 var NuxtPidFile = filepath.Join(os.TempDir(), "bureaucat-nuxt.pid")
+
+// shutdownTimeout must stay below the compose stop_grace_period, with room to finish deliveries.
+const shutdownTimeout = 20 * time.Second
 
 // DistFS is set by the main package to provide embedded static files
 var DistFS fs.FS
@@ -197,8 +201,14 @@ func ServeCommand() *cli.Command {
 						}
 						os.Remove(NuxtPidFile)
 
-						srv.Close()
-						os.Exit(0)
+						// A second signal kills the process right away.
+						signal.Reset(syscall.SIGINT, syscall.SIGTERM)
+						shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+						if err := srv.Shutdown(shutdownCtx); err != nil {
+							fmt.Printf("Shutdown: %v\n", err)
+						}
+						cancel()
+						return
 					}
 				}
 			}()

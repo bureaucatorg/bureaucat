@@ -783,6 +783,58 @@ type User struct {
 	DeactivatedAt      pgtype.Timestamptz `json:"deactivated_at"`
 }
 
+type Webhook struct {
+	ID                      uuid.UUID          `json:"id"`
+	WorkspaceID             uuid.UUID          `json:"workspace_id"`
+	Name                    string             `json:"name"`
+	Url                     string             `json:"url"`
+	Events                  []string           `json:"events"`
+	ProjectScope            string             `json:"project_scope"`
+	Secret                  string             `json:"secret"`
+	PreviousSecret          pgtype.Text        `json:"previous_secret"`
+	PreviousSecretExpiresAt pgtype.Timestamptz `json:"previous_secret_expires_at"`
+	Enabled                 bool               `json:"enabled"`
+	DisabledReason          pgtype.Text        `json:"disabled_reason"`
+	FailingSince            pgtype.Timestamptz `json:"failing_since"`
+	CreatedBy               pgtype.UUID        `json:"created_by"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WebhookDelivery struct {
+	ID             uuid.UUID          `json:"id"`
+	WebhookID      uuid.UUID          `json:"webhook_id"`
+	EventID        uuid.UUID          `json:"event_id"`
+	Status         string             `json:"status"`
+	Attempts       int32              `json:"attempts"`
+	NextAttemptAt  pgtype.Timestamptz `json:"next_attempt_at"`
+	LastStatusCode pgtype.Int4        `json:"last_status_code"`
+	LastError      pgtype.Text        `json:"last_error"`
+	LastDurationMs pgtype.Int4        `json:"last_duration_ms"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type WebhookEvent struct {
+	ID        uuid.UUID          `json:"id"`
+	ProjectID uuid.UUID          `json:"project_id"`
+	Type      string             `json:"type"`
+	Payload   string             `json:"payload"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type WebhookOutbox struct {
+	ActivityID    uuid.UUID          `json:"activity_id"`
+	BatchID       uuid.UUID          `json:"batch_id"`
+	ProjectID     uuid.UUID          `json:"project_id"`
+	FromProjectID pgtype.UUID        `json:"from_project_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type WebhookProject struct {
+	WebhookID uuid.UUID `json:"webhook_id"`
+	ProjectID uuid.UUID `json:"project_id"`
+}
+
 type WorkflowState struct {
 	StateID   uuid.UUID `json:"state_id"`
 	ProjectID uuid.UUID `json:"project_id"`

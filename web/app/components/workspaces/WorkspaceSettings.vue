@@ -99,6 +99,8 @@ async function handleDelete() {
 
     <WorkspaceGitSettings :workspace="workspace" />
 
+    <WorkspaceWebhooks :workspace="workspace" />
+
     <div v-if="isGlobalAdmin" class="space-y-4">
       <div>
         <h3 class="font-semibold text-destructive">Danger zone</h3>

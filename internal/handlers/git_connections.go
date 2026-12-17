@@ -118,8 +118,8 @@ func (h *TaskHandler) gitConnectionResponse(c *echo.Context, conn store.GitConne
 	}, nil
 }
 
-// validateGitScope checks the scope and resolves project IDs to projects in the workspace.
-func (h *TaskHandler) validateGitScope(c *echo.Context, workspaceID uuid.UUID, scope string, rawIDs []string) ([]uuid.UUID, error) {
+// validateProjectScope checks the scope and resolves project IDs to projects in the workspace.
+func validateProjectScope(c *echo.Context, q store.Querier, workspaceID uuid.UUID, scope string, rawIDs []string) ([]uuid.UUID, error) {
 	if !slices.Contains(gitProjectScopes, scope) {
 		return nil, echo.NewHTTPError(http.StatusBadRequest, "project_scope must be all, only or except")
 	}
@@ -141,7 +141,7 @@ func (h *TaskHandler) validateGitScope(c *echo.Context, workspaceID uuid.UUID, s
 	if len(ids) == 0 {
 		return nil, echo.NewHTTPError(http.StatusBadRequest, "pick at least one project")
 	}
-	found, err := h.store.FilterWorkspaceProjectIDs(c.Request().Context(), store.FilterWorkspaceProjectIDsParams{WorkspaceID: workspaceID, Ids: ids})
+	found, err := q.FilterWorkspaceProjectIDs(c.Request().Context(), store.FilterWorkspaceProjectIDsParams{WorkspaceID: workspaceID, Ids: ids})
 	if err != nil {
 		return nil, echo.NewHTTPError(http.StatusInternalServerError, "failed to check projects")
 	}
@@ -227,7 +227,7 @@ func (h *TaskHandler) CreateGitConnection(c *echo.Context) error {
 	if req.ProjectScope != nil {
 		scope = *req.ProjectScope
 	}
-	projectIDs, err := h.validateGitScope(c, workspaceID, scope, req.ProjectIDs)
+	projectIDs, err := validateProjectScope(c, h.store, workspaceID, scope, req.ProjectIDs)
 	if err != nil {
 		return err
 	}
@@ -315,7 +315,7 @@ func (h *TaskHandler) UpdateGitConnection(c *echo.Context) error {
 		if req.ProjectScope != nil {
 			scope = *req.ProjectScope
 		}
-		if projectIDs, err = h.validateGitScope(c, conn.WorkspaceID, scope, req.ProjectIDs); err != nil {
+		if projectIDs, err = validateProjectScope(c, h.store, conn.WorkspaceID, scope, req.ProjectIDs); err != nil {
 			return err
 		}
 	}

@@ -45,6 +45,16 @@ var patDeniedRoutes = map[string]bool{
 	"PATCH /api/v1/workspaces/{}/git/connections/{}":              true,
 	"DELETE /api/v1/workspaces/{}/git/connections/{}":             true,
 	"POST /api/v1/workspaces/{}/git/connections/{}/rotate_secret": true,
+
+	// Outgoing webhooks send workspace data elsewhere.
+	"GET /api/v1/workspaces/{}/webhooks": true,
+	"POST /api/v1/workspaces/{}/webhooks": true,
+	"PATCH /api/v1/workspaces/{}/webhooks/{}": true,
+	"DELETE /api/v1/workspaces/{}/webhooks/{}": true,
+	"POST /api/v1/workspaces/{}/webhooks/{}/rotate_secret": true,
+	"POST /api/v1/workspaces/{}/webhooks/{}/test": true,
+	"GET /api/v1/workspaces/{}/webhooks/{}/deliveries": true,
+	"POST /api/v1/workspaces/{}/webhooks/{}/deliveries/{}/redeliver": true,
 }
 
 func TestPATRouteMapCoversRoutes(t *testing.T) {

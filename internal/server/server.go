@@ -3,12 +3,14 @@ package server
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,6 +29,7 @@ import (
 	"bureaucat/internal/notifier"
 	"bureaucat/internal/store"
 	"bureaucat/internal/uploads"
+	"bureaucat/internal/webhooks"
 )
 
 // AuthConfig holds authentication configuration
@@ -71,6 +74,11 @@ type Server struct {
 	notificationsHandler *handlers.NotificationHandler
 	uploadService        *uploads.Service
 	stopWorkers          context.CancelFunc
+	webhookService       *webhooks.Service
+	webhookHandler       *handlers.WebhookHandler
+	webhookWorker        sync.WaitGroup
+	http                 *http.Server
+	drained              chan struct{}
 	distFS               fs.FS
 }
 
@@ -87,6 +95,8 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		echo:    e,
 		devMode: devMode,
 		distFS:  distFS,
+		http:    &http.Server{Handler: e, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute},
+		drained: make(chan struct{}),
 	}
 
 	// Open database connection if URL provided
@@ -160,6 +170,14 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		// Initialize activity service
 		srv.activityService = activity.NewService(srv.store, srv.notificationsService)
 
+		srv.webhookService = webhooks.NewService(srv.store, srv.pool)
+		srv.webhookHandler = handlers.NewWebhookHandler(srv.store, srv.pool, srv.webhookService)
+		srv.webhookWorker.Add(1)
+		go func() {
+			defer srv.webhookWorker.Done()
+			srv.webhookService.Run(workerCtx)
+		}()
+
 		// Initialize notification service (loads providers dynamically from settings)
 		srv.notificationService = notifier.NewService(srv.store)
 
@@ -169,7 +187,7 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		srv.pageHandler = handlers.NewPageHandler(srv.store)
 		srv.taskHandler = handlers.NewTaskHandler(srv.store, srv.pool, store.NewFilterRunner(srv.pool), srv.activityService, srv.notificationService)
 		srv.viewHandler = handlers.NewViewHandler(srv.store)
-		srv.commentHandler = handlers.NewCommentHandler(srv.store, srv.activityService, srv.notificationService)
+		srv.commentHandler = handlers.NewCommentHandler(srv.store, srv.pool, srv.activityService, srv.notificationService)
 		srv.attachmentHandler = handlers.NewAttachmentHandler(srv.store, uploadService)
 		srv.cycleHandler = handlers.NewCycleHandler(srv.store)
 		srv.moduleHandler = handlers.NewModuleHandler(srv.store)
@@ -222,6 +240,8 @@ func (s *Server) Close() error {
 	if s.stopWorkers != nil {
 		s.stopWorkers()
 	}
+	// Let in-flight webhook deliveries record their result before the pool closes.
+	s.webhookWorker.Wait()
 	if s.pool != nil {
 		s.pool.Close()
 	}
@@ -231,9 +251,23 @@ func (s *Server) Close() error {
 	return nil
 }
 
-// Start starts the HTTP server
+// Start serves HTTP until Shutdown has drained running requests.
 func (s *Server) Start(addr string) error {
-	return s.echo.Start(addr)
+	s.http.Addr = addr
+	fmt.Printf("Listening on %s\n", addr)
+	err := s.http.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		<-s.drained
+		return nil
+	}
+	return err
+}
+
+// Shutdown stops accepting requests, waits for running ones until ctx ends, then closes resources.
+func (s *Server) Shutdown(ctx context.Context) error {
+	defer close(s.drained)
+	err := s.http.Shutdown(ctx)
+	return errors.Join(err, s.Close())
 }
 
 // Echo returns the underlying Echo instance

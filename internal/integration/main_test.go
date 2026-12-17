@@ -22,6 +22,7 @@ import (
 var env struct {
 	baseURL string
 	mailpit string
+	dbURL   string
 	admin   *client
 }
 
@@ -84,6 +85,7 @@ func run(m *testing.M) int {
 	defer ts.Close()
 	env.baseURL = ts.URL
 	env.mailpit = stack.mailpitURL
+	env.dbURL = stack.dbURL
 
 	if env.admin, err = bootstrapAdmin(); err != nil {
 		log.Printf("integration: bootstrap admin: %v", err)
@@ -91,6 +93,12 @@ func run(m *testing.M) int {
 	}
 	if err := configureSMTP(stack); err != nil {
 		log.Printf("integration: configure smtp: %v", err)
+		return 1
+	}
+	if status, body := env.admin.call(http.MethodPut, "/admin/settings/webhooks", map[string]any{
+		"allow_http": true, "allowed_internal_cidrs": []string{"127.0.0.0/8"},
+	}); status != http.StatusOK {
+		log.Printf("integration: configure webhooks: %d %s", status, body)
 		return 1
 	}
 

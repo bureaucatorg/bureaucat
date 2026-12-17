@@ -8,6 +8,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"bureaucat/internal/activity"
 	"bureaucat/internal/auth"
 	"bureaucat/internal/buildinfo"
 	"bureaucat/internal/demo"
@@ -21,9 +22,17 @@ type HealthResponse struct {
 	Version string `json:"version"`
 }
 
+// activityBatch groups everything one request logs, so webhooks report it as one change.
+func activityBatch(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		c.SetRequest(c.Request().WithContext(activity.WithBatch(c.Request().Context())))
+		return next(c)
+	}
+}
+
 func (s *Server) registerRoutes() {
 	// API routes under /api/v1
-	api := s.echo.Group("/api/v1")
+	api := s.echo.Group("/api/v1", activityBatch)
 
 	// OpenAPI spec consumed by the /docs page (Scalar)
 	api.GET("/openapi.json", openAPISpec)
@@ -177,6 +186,19 @@ func (s *Server) registerRoutes() {
 				gitGroup.PATCH("/:connectionId", s.taskHandler.UpdateGitConnection)
 				gitGroup.DELETE("/:connectionId", s.taskHandler.DeleteGitConnection)
 				gitGroup.POST("/:connectionId/rotate_secret", s.taskHandler.RotateGitConnectionSecret)
+			}
+
+			// Outgoing webhooks send workspace data elsewhere, so PATs are refused.
+			if s.webhookHandler != nil {
+				webhookGroup := workspaceGroup.Group("/webhooks", auth.RejectPAT(), wsAdmin)
+				webhookGroup.GET("", s.webhookHandler.ListWebhooks)
+				webhookGroup.POST("", s.webhookHandler.CreateWebhook)
+				webhookGroup.PATCH("/:webhookId", s.webhookHandler.UpdateWebhook)
+				webhookGroup.DELETE("/:webhookId", s.webhookHandler.DeleteWebhook)
+				webhookGroup.POST("/:webhookId/rotate_secret", s.webhookHandler.RotateWebhookSecret)
+				webhookGroup.POST("/:webhookId/test", s.webhookHandler.TestWebhook)
+				webhookGroup.GET("/:webhookId/deliveries", s.webhookHandler.ListWebhookDeliveries)
+				webhookGroup.POST("/:webhookId/deliveries/:deliveryId/redeliver", s.webhookHandler.RedeliverWebhookDelivery)
 			}
 		}
 
@@ -403,6 +425,11 @@ func (s *Server) registerRoutes() {
 			admin.POST("/settings/smtp/test", s.settingsHandler.TestSMTPSettings)
 			admin.GET("/settings/search", s.settingsHandler.GetSearchSettings)
 			admin.PUT("/settings/search", s.settingsHandler.UpdateSearchSettings)
+		}
+
+		if s.webhookHandler != nil {
+			admin.GET("/settings/webhooks", s.webhookHandler.GetWebhookSettings)
+			admin.PUT("/settings/webhooks", s.webhookHandler.UpdateWebhookSettings)
 		}
 
 		if s.patHandler != nil {

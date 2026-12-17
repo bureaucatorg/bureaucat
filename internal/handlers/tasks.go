@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -659,19 +660,26 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 		if err := h.ensureAssignable(ctx, projectID, id); err != nil {
 			return err
 		}
-		assigneeIDs = append(assigneeIDs, id)
+		if !slices.Contains(assigneeIDs, id) {
+			assigneeIDs = append(assigneeIDs, id)
+		}
 	}
 
-	// Get next task number
-	nextNumber, err := h.store.GetNextTaskNumber(ctx, projectID)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to get next task number")
+	var labelsToAdd []store.ProjectLabel
+	for _, labelIDStr := range req.Labels {
+		labelID, err := uuid.Parse(labelIDStr)
+		if err != nil {
+			continue
+		}
+		label, err := h.store.GetProjectLabelByID(ctx, labelID)
+		if err != nil || label.ProjectID != projectID || slices.Contains(labelsToAdd, label) {
+			continue
+		}
+		labelsToAdd = append(labelsToAdd, label)
 	}
 
-	// Create task
-	task, err := h.store.CreateTask(ctx, store.CreateTaskParams{
+	createParams := store.CreateTaskParams{
 		ProjectID:    projectID,
-		TaskNumber:   int32(nextNumber),
 		Title:        req.Title,
 		Description:  stringToPgtypeText(req.Description),
 		StateID:      stateID,
@@ -681,85 +689,95 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 		DueDate:      timePtrToTimestamptz(req.DueDate),
 		ParentTaskID: parentTaskID,
 		Estimate:     intToPgtypeInt4(req.Estimate),
-	})
-	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create task")
 	}
-
-	mentioned := followMentions(ctx, h.store, projectID, task.ID, userID, notifier.ParseMentions(task.Description.String))
-
-	createdValue := map[string]interface{}{
-		"title":       task.Title,
-		"description": textToStringPtr(task.Description),
-		"state_id":    task.StateID.String(),
-		"priority":    task.Priority,
-	}
-	if task.Estimate.Valid {
-		createdValue["estimate"] = task.Estimate.Int32
-	}
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.TaskCreated,
-		ActorID:      userID,
-		NewValue:     createdValue,
-		Mentioned:    mentioned,
-	})
-
-	// Add assignees
-	for _, assigneeID := range assigneeIDs {
-		assigneeUser, err := h.store.GetUserByID(ctx, assigneeID)
+	var task store.CreateTaskRow
+	var mentioned []uuid.UUID
+	create := func(q *store.Queries, feed *activity.Feed) error {
+		nextNumber, err := q.GetNextTaskNumber(ctx, projectID)
 		if err != nil {
-			continue
+			return err
 		}
-		_, err = h.store.AddTaskAssignee(ctx, store.AddTaskAssigneeParams{
-			TaskID:     task.ID,
-			UserID:     assigneeID,
-			AssignedBy: userID,
-		})
+		createParams.TaskNumber = int32(nextNumber)
+		task, err = q.CreateTask(ctx, createParams)
 		if err != nil {
-			continue
+			return err
 		}
-		h.activityService.LogActivity(ctx, activity.LogActivityParams{
+
+		mentioned = followMentions(ctx, q, projectID, task.ID, userID, notifier.ParseMentions(task.Description.String))
+
+		createdValue := map[string]interface{}{
+			"title":       task.Title,
+			"description": textToStringPtr(task.Description),
+			"state_id":    task.StateID.String(),
+			"priority":    task.Priority,
+		}
+		if task.Estimate.Valid {
+			createdValue["estimate"] = task.Estimate.Int32
+		}
+		feed.Log(ctx, activity.LogActivityParams{
 			TaskID:       task.ID,
-			ActivityType: activity.AssigneeAdded,
+			ActivityType: activity.TaskCreated,
 			ActorID:      userID,
-			NewValue: map[string]interface{}{
-				"user_id":    assigneeID.String(),
-				"username":   assigneeUser.Username,
-				"first_name": assigneeUser.FirstName,
-				"last_name":  assigneeUser.LastName,
-			},
+			NewValue:     createdValue,
+			Mentioned:    mentioned,
 		})
-	}
 
-	// Add labels
-	for _, labelIDStr := range req.Labels {
-		labelID, err := uuid.Parse(labelIDStr)
-		if err != nil {
-			continue
+		for _, assigneeID := range assigneeIDs {
+			assigneeUser, err := q.GetUserByID(ctx, assigneeID)
+			if err != nil {
+				return err
+			}
+			if _, err := q.AddTaskAssignee(ctx, store.AddTaskAssigneeParams{
+				TaskID:     task.ID,
+				UserID:     assigneeID,
+				AssignedBy: userID,
+			}); err != nil {
+				return err
+			}
+			feed.Log(ctx, activity.LogActivityParams{
+				TaskID:       task.ID,
+				ActivityType: activity.AssigneeAdded,
+				ActorID:      userID,
+				NewValue: map[string]interface{}{
+					"user_id":    assigneeID.String(),
+					"username":   assigneeUser.Username,
+					"first_name": assigneeUser.FirstName,
+					"last_name":  assigneeUser.LastName,
+				},
+			})
 		}
-		label, err := h.store.GetProjectLabelByID(ctx, labelID)
-		if err != nil || label.ProjectID != projectID {
-			continue
+
+		for _, label := range labelsToAdd {
+			if err := q.AddTaskLabel(ctx, store.AddTaskLabelParams{
+				TaskID:  task.ID,
+				LabelID: label.ID,
+				AddedBy: userID,
+			}); err != nil {
+				return err
+			}
+			feed.Log(ctx, activity.LogActivityParams{
+				TaskID:       task.ID,
+				ActivityType: activity.LabelAdded,
+				ActorID:      userID,
+				NewValue: map[string]interface{}{
+					"label_id": label.ID.String(),
+					"name":     label.Name,
+					"color":    label.Color,
+				},
+			})
 		}
-		err = h.store.AddTaskLabel(ctx, store.AddTaskLabelParams{
-			TaskID:  task.ID,
-			LabelID: labelID,
-			AddedBy: userID,
-		})
-		if err != nil {
-			continue
+		return nil
+	}
+	// A concurrent create can take the same number; by then it has committed, so retry with the next.
+	for attempt := 0; ; attempt++ {
+		err = inActivityTx(ctx, h.pool, h.activityService, create)
+		if err == nil {
+			break
 		}
-		h.activityService.LogActivity(ctx, activity.LogActivityParams{
-			TaskID:       task.ID,
-			ActivityType: activity.LabelAdded,
-			ActorID:      userID,
-			NewValue: map[string]interface{}{
-				"label_id": labelID.String(),
-				"name":     label.Name,
-				"color":    label.Color,
-			},
-		})
+		if !isUniqueViolation(err) || attempt >= 9 {
+			log.Printf("tasks: failed to create task in project %s: %v", projectKey, err)
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to create task")
+		}
 	}
 
 	h.applyWorkflowOnEnter(ctx, requestBaseURL(c), projectID, projectKey, task.ID, int(task.TaskNumber), task.Title, stateID, userID)
@@ -1054,13 +1072,10 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update task")
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update task")
-	}
 
-	// Log changes
+	feed := h.activityService.Feed(q)
 	if req.Title != nil && *req.Title != oldTask.Title {
-		h.activityService.LogActivity(ctx, activity.LogActivityParams{
+		feed.Log(ctx, activity.LogActivityParams{
 			TaskID:       task.ID,
 			ActivityType: activity.TaskUpdated,
 			ActorID:      userID,
@@ -1072,8 +1087,8 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 	oldDesc := textToStringPtr(oldTask.Description)
 	var mentioned []uuid.UUID
 	if req.Description != nil && (oldDesc == nil || *req.Description != *oldDesc) {
-		mentioned = followMentions(ctx, h.store, projectID, task.ID, userID, notifier.DiffMentions(oldTask.Description.String, *req.Description))
-		h.activityService.LogActivity(ctx, activity.LogActivityParams{
+		mentioned = followMentions(ctx, q, projectID, task.ID, userID, notifier.DiffMentions(oldTask.Description.String, *req.Description))
+		feed.Log(ctx, activity.LogActivityParams{
 			TaskID:       task.ID,
 			ActivityType: activity.TaskUpdated,
 			ActorID:      userID,
@@ -1083,28 +1098,8 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 			Mentioned:    mentioned,
 		})
 	}
-	if stateID.Valid && stateID.Bytes != oldTask.StateID {
-		// Get old and new state names for activity log
-		oldState, _ := h.store.GetProjectStateByID(ctx, oldTask.StateID)
-		newState, _ := h.store.GetProjectStateByID(ctx, uuid.UUID(stateID.Bytes))
-		h.activityService.LogActivity(ctx, activity.LogActivityParams{
-			TaskID:       task.ID,
-			ActivityType: activity.StateChanged,
-			ActorID:      userID,
-			OldValue: map[string]interface{}{
-				"state_id": oldTask.StateID.String(),
-				"name":     oldState.Name,
-			},
-			NewValue: map[string]interface{}{
-				"state_id": uuid.UUID(stateID.Bytes).String(),
-				"name":     newState.Name,
-			},
-		})
-		h.applyWorkflowOnEnter(ctx, requestBaseURL(c), projectID, projectKey, task.ID, taskNum, task.Title, task.StateID, userID)
-		h.applyWorkflowAutoAdvance(ctx, requestBaseURL(c), projectID, projectKey, task.ID, taskNum, task.Title, task.StateID, userID)
-	}
 	if req.Priority != nil && int32(*req.Priority) != oldTask.Priority {
-		h.activityService.LogActivity(ctx, activity.LogActivityParams{
+		feed.Log(ctx, activity.LogActivityParams{
 			TaskID:       task.ID,
 			ActivityType: activity.TaskUpdated,
 			ActorID:      userID,
@@ -1116,7 +1111,7 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 	if req.Estimate.Set {
 		oldEstimate := pgInt4ToIntPtr(oldTask.Estimate)
 		if !intPtrEqual(oldEstimate, req.Estimate.Value) {
-			h.activityService.LogActivity(ctx, activity.LogActivityParams{
+			feed.Log(ctx, activity.LogActivityParams{
 				TaskID:       task.ID,
 				ActivityType: activity.TaskUpdated,
 				ActorID:      userID,
@@ -1129,7 +1124,7 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 	if req.StartDate.Set {
 		oldStart := timestamptzToTimePtr(oldTask.StartDate)
 		if !timePtrEqual(oldStart, req.StartDate.Value) {
-			h.activityService.LogActivity(ctx, activity.LogActivityParams{
+			feed.Log(ctx, activity.LogActivityParams{
 				TaskID:       task.ID,
 				ActivityType: activity.TaskUpdated,
 				ActorID:      userID,
@@ -1142,7 +1137,7 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 	if req.DueDate.Set {
 		oldDue := timestamptzToTimePtr(oldTask.DueDate)
 		if !timePtrEqual(oldDue, req.DueDate.Value) {
-			h.activityService.LogActivity(ctx, activity.LogActivityParams{
+			feed.Log(ctx, activity.LogActivityParams{
 				TaskID:       task.ID,
 				ActivityType: activity.TaskUpdated,
 				ActorID:      userID,
@@ -1151,6 +1146,38 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 				NewValue:     req.DueDate.Value,
 			})
 		}
+	}
+	// Logged last, so the workflow entries that follow stay next to it in the feed.
+	stateChanged := stateID.Valid && stateID.Bytes != oldTask.StateID
+	if stateChanged {
+		oldState, _ := q.GetProjectStateByID(ctx, oldTask.StateID)
+		newState, _ := q.GetProjectStateByID(ctx, uuid.UUID(stateID.Bytes))
+		feed.Log(ctx, activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.StateChanged,
+			ActorID:      userID,
+			OldValue: map[string]interface{}{
+				"state_id": oldTask.StateID.String(),
+				"name":     oldState.Name,
+			},
+			NewValue: map[string]interface{}{
+				"state_id": uuid.UUID(stateID.Bytes).String(),
+				"name":     newState.Name,
+			},
+		})
+	}
+	if err := feed.Err(); err != nil {
+		log.Printf("tasks: failed to log update of task %s: %v", task.ID, err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update task")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update task")
+	}
+	feed.Notify()
+
+	if stateChanged {
+		h.applyWorkflowOnEnter(ctx, requestBaseURL(c), projectID, projectKey, task.ID, taskNum, task.Title, task.StateID, userID)
+		h.applyWorkflowAutoAdvance(ctx, requestBaseURL(c), projectID, projectKey, task.ID, taskNum, task.Title, task.StateID, userID)
 	}
 
 	notifyMentions(ctx, h.notificationService, h.store, mentioned, userID, projectKey, taskNum, task.Title, requestBaseURL(c))
@@ -1657,27 +1684,31 @@ func (h *TaskHandler) AddAssignee(c *echo.Context) error {
 	}
 
 	// Add assignee
-	_, err = h.store.AddTaskAssignee(ctx, store.AddTaskAssigneeParams{
-		TaskID:     task.ID,
-		UserID:     assigneeID,
-		AssignedBy: userID,
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		_, err := q.AddTaskAssignee(ctx, store.AddTaskAssigneeParams{
+			TaskID:     task.ID,
+			UserID:     assigneeID,
+			AssignedBy: userID,
+		})
+		if err != nil {
+			return err
+		}
+		feed.Log(ctx, activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.AssigneeAdded,
+			ActorID:      userID,
+			NewValue: map[string]interface{}{
+				"user_id":    assigneeID.String(),
+				"username":   assigneeUser.Username,
+				"first_name": assigneeUser.FirstName,
+				"last_name":  assigneeUser.LastName,
+			},
+		})
+		return nil
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add assignee")
 	}
-
-	// Log activity
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.AssigneeAdded,
-		ActorID:      userID,
-		NewValue: map[string]interface{}{
-			"user_id":    assigneeID.String(),
-			"username":   assigneeUser.Username,
-			"first_name": assigneeUser.FirstName,
-			"last_name":  assigneeUser.LastName,
-		},
-	})
 
 	h.notifyAssigned(ctx, requestBaseURL(c), userID, assigneeID, c.Request().Header.Get(auth.HeaderProjectKey), taskNum, task.Title)
 
@@ -1742,26 +1773,30 @@ func (h *TaskHandler) RemoveAssignee(c *echo.Context) error {
 	}
 
 	// Remove assignee
-	err = h.store.RemoveTaskAssignee(ctx, store.RemoveTaskAssigneeParams{
-		TaskID: task.ID,
-		UserID: assigneeID,
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		err := q.RemoveTaskAssignee(ctx, store.RemoveTaskAssigneeParams{
+			TaskID: task.ID,
+			UserID: assigneeID,
+		})
+		if err != nil {
+			return err
+		}
+		feed.Log(ctx, activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.AssigneeRemoved,
+			ActorID:      userID,
+			OldValue: map[string]interface{}{
+				"user_id":    assigneeID.String(),
+				"username":   assigneeUser.Username,
+				"first_name": assigneeUser.FirstName,
+				"last_name":  assigneeUser.LastName,
+			},
+		})
+		return nil
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to remove assignee")
 	}
-
-	// Log activity
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.AssigneeRemoved,
-		ActorID:      userID,
-		OldValue: map[string]interface{}{
-			"user_id":    assigneeID.String(),
-			"username":   assigneeUser.Username,
-			"first_name": assigneeUser.FirstName,
-			"last_name":  assigneeUser.LastName,
-		},
-	})
 
 	return c.JSON(http.StatusOK, map[string]string{"message": "assignee removed"})
 }
@@ -1924,26 +1959,30 @@ func (h *TaskHandler) AddLabel(c *echo.Context) error {
 	}
 
 	// Add label
-	err = h.store.AddTaskLabel(ctx, store.AddTaskLabelParams{
-		TaskID:  task.ID,
-		LabelID: labelID,
-		AddedBy: userID,
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		err := q.AddTaskLabel(ctx, store.AddTaskLabelParams{
+			TaskID:  task.ID,
+			LabelID: labelID,
+			AddedBy: userID,
+		})
+		if err != nil {
+			return err
+		}
+		feed.Log(ctx, activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.LabelAdded,
+			ActorID:      userID,
+			NewValue: map[string]interface{}{
+				"label_id": labelID.String(),
+				"name":     label.Name,
+				"color":    label.Color,
+			},
+		})
+		return nil
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add label")
 	}
-
-	// Log activity
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.LabelAdded,
-		ActorID:      userID,
-		NewValue: map[string]interface{}{
-			"label_id": labelID.String(),
-			"name":     label.Name,
-			"color":    label.Color,
-		},
-	})
 
 	return c.JSON(http.StatusCreated, map[string]string{"message": "label added"})
 }
@@ -2006,25 +2045,29 @@ func (h *TaskHandler) RemoveLabel(c *echo.Context) error {
 	}
 
 	// Remove label
-	err = h.store.RemoveTaskLabel(ctx, store.RemoveTaskLabelParams{
-		TaskID:  task.ID,
-		LabelID: labelID,
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		err := q.RemoveTaskLabel(ctx, store.RemoveTaskLabelParams{
+			TaskID:  task.ID,
+			LabelID: labelID,
+		})
+		if err != nil {
+			return err
+		}
+		feed.Log(ctx, activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.LabelRemoved,
+			ActorID:      userID,
+			OldValue: map[string]interface{}{
+				"label_id": labelID.String(),
+				"name":     label.Name,
+				"color":    label.Color,
+			},
+		})
+		return nil
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to remove label")
 	}
-
-	// Log activity
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.LabelRemoved,
-		ActorID:      userID,
-		OldValue: map[string]interface{}{
-			"label_id": labelID.String(),
-			"name":     label.Name,
-			"color":    label.Color,
-		},
-	})
 
 	return c.JSON(http.StatusOK, map[string]string{"message": "label removed"})
 }
@@ -2213,7 +2256,7 @@ type movedTask struct {
 
 // moveTaskTx moves one task to destProject inside a transaction, remapping the
 // state and labels and dropping cycle/module links. It returns the new
-// (destination-local) task number. Activity is logged after commit.
+// (destination-local) task number.
 func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjectAndNumberRow, dest store.Project, actorID uuid.UUID, baseURL string) (int32, error) {
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -2254,15 +2297,13 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 		entered = append(entered, movedTask{row: moved, oldNumber: child.TaskNumber, oldStateID: child.StateID, oldState: child.StateName, newState: newState})
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return 0, err
-	}
-
+	feed := h.activityService.Feed(q)
 	for _, m := range entered {
-		if err := h.activityService.LogActivity(ctx, activity.LogActivityParams{
+		feed.Log(ctx, activity.LogActivityParams{
 			TaskID:       m.row.ID,
 			ActivityType: activity.TaskMoved,
 			ActorID:      actorID,
+			FromProjectID: task.ProjectID,
 			OldValue: map[string]interface{}{
 				"project_key": task.ProjectKey,
 				"task_id":     task.ProjectKey + "-" + strconv.Itoa(int(m.oldNumber)),
@@ -2275,9 +2316,17 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 				"state_id":    m.row.StateID.String(),
 				"state_name":  m.newState,
 			},
-		}); err != nil {
-			log.Printf("tasks: failed to log move of task %s to %s: %v", m.row.ID, dest.ProjectKey, err)
-		}
+		})
+	}
+	if err := feed.Err(); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	feed.Notify()
+
+	for _, m := range entered {
 		h.applyWorkflowOnEnter(ctx, baseURL, dest.ID, dest.ProjectKey, m.row.ID, int(m.row.TaskNumber), m.row.Title, m.row.StateID, actorID)
 		h.applyWorkflowAutoAdvance(ctx, baseURL, dest.ID, dest.ProjectKey, m.row.ID, int(m.row.TaskNumber), m.row.Title, m.row.StateID, actorID)
 	}
@@ -2612,31 +2661,35 @@ func (h *TaskHandler) DeleteTasks(c *echo.Context) error {
 // deleteTaskTx soft-deletes a task and its subtasks in one transaction, logging
 // the deletion. Shared by the single and bulk delete handlers.
 func (h *TaskHandler) deleteTaskTx(ctx context.Context, task store.GetTaskByProjectAndNumberRow, actorID uuid.UUID) error {
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
+	return inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		subtasks, err := q.CascadeSoftDeleteSubtasks(ctx, task.ID)
+		if err != nil {
+			return err
+		}
+		if err := q.SoftDeleteTask(ctx, task.ID); err != nil {
+			return err
+		}
+		feed.Log(ctx, deletedActivity(task.ID, actorID, task.Title, task.Description, task.StateID, task.Priority))
+		// Subtasks went with their parent, so only the parent's deletion notifies.
+		for _, st := range subtasks {
+			feed.Log(activity.WithoutNotifications(ctx), deletedActivity(st.ID, actorID, st.Title, st.Description, st.StateID, st.Priority))
+		}
+		return nil
+	})
+}
+
+func deletedActivity(taskID, actorID uuid.UUID, title string, description pgtype.Text, stateID uuid.UUID, priority int32) activity.LogActivityParams {
+	return activity.LogActivityParams{
+		TaskID:       taskID,
 		ActivityType: activity.TaskDeleted,
 		ActorID:      actorID,
 		OldValue: map[string]interface{}{
-			"title":       task.Title,
-			"description": textToStringPtr(task.Description),
-			"state_id":    task.StateID.String(),
-			"priority":    task.Priority,
+			"title":       title,
+			"description": textToStringPtr(description),
+			"state_id":    stateID.String(),
+			"priority":    priority,
 		},
-	})
-
-	tx, err := h.pool.Begin(ctx)
-	if err != nil {
-		return err
 	}
-	defer tx.Rollback(ctx)
-	q := store.New(tx)
-	if err := q.CascadeSoftDeleteSubtasks(ctx, task.ID); err != nil {
-		return err
-	}
-	if err := q.SoftDeleteTask(ctx, task.ID); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
 }
 
 func (h *TaskHandler) getTaskAssignees(ctx context.Context, taskID uuid.UUID) []AssigneeResponse {
@@ -2739,36 +2792,51 @@ func (h *TaskHandler) notifyAssigned(ctx context.Context, baseURL string, actorI
 // applyWorkflowOnEnter runs the state's workflow actions (best-effort). They are
 // logged with via=workflow; actorID stays as the user whose move triggered them.
 func (h *TaskHandler) applyWorkflowOnEnter(ctx context.Context, baseURL string, projectID uuid.UUID, projectKey string, taskID uuid.UUID, taskNum int, title string, stateID, actorID uuid.UUID) {
-	added, removed, _ := workflow.ApplyOnEnter(ctx, h.store, projectID, taskID, stateID, actorID)
 	ctx = auth.WithVia(ctx, auth.ViaWorkflow)
-	for _, id := range added {
-		u, _ := h.store.GetUserByID(ctx, id)
-		h.activityService.LogActivity(ctx, activity.LogActivityParams{
-			TaskID:       taskID,
-			ActivityType: activity.AssigneeAdded,
-			ActorID:      actorID,
-			NewValue: map[string]interface{}{
-				"user_id":    id.String(),
-				"username":   u.Username,
-				"first_name": u.FirstName,
-				"last_name":  u.LastName,
-			},
-		})
-		h.notifyAssigned(ctx, baseURL, actorID, id, projectKey, taskNum, title)
+	var added []uuid.UUID
+	err := inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		var removed []uuid.UUID
+		var err error
+		added, removed, err = workflow.ApplyOnEnter(ctx, q, projectID, taskID, stateID, actorID)
+		if err != nil {
+			return err
+		}
+		for _, id := range added {
+			u, _ := q.GetUserByID(ctx, id)
+			feed.Log(ctx, activity.LogActivityParams{
+				TaskID:       taskID,
+				ActivityType: activity.AssigneeAdded,
+				ActorID:      actorID,
+				NewValue: map[string]interface{}{
+					"user_id":    id.String(),
+					"username":   u.Username,
+					"first_name": u.FirstName,
+					"last_name":  u.LastName,
+				},
+			})
+		}
+		for _, id := range removed {
+			u, _ := q.GetUserByID(ctx, id)
+			feed.Log(ctx, activity.LogActivityParams{
+				TaskID:       taskID,
+				ActivityType: activity.AssigneeRemoved,
+				ActorID:      actorID,
+				OldValue: map[string]interface{}{
+					"user_id":    id.String(),
+					"username":   u.Username,
+					"first_name": u.FirstName,
+					"last_name":  u.LastName,
+				},
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("workflow: failed to run on-enter actions for task %s: %v", taskID, err)
+		return
 	}
-	for _, id := range removed {
-		u, _ := h.store.GetUserByID(ctx, id)
-		h.activityService.LogActivity(ctx, activity.LogActivityParams{
-			TaskID:       taskID,
-			ActivityType: activity.AssigneeRemoved,
-			ActorID:      actorID,
-			OldValue: map[string]interface{}{
-				"user_id":    id.String(),
-				"username":   u.Username,
-				"first_name": u.FirstName,
-				"last_name":  u.LastName,
-			},
-		})
+	for _, id := range added {
+		h.notifyAssigned(ctx, baseURL, actorID, id, projectKey, taskNum, title)
 	}
 }
 
@@ -2779,18 +2847,25 @@ func (h *TaskHandler) applyWorkflowAutoAdvance(ctx context.Context, baseURL stri
 	if err != nil || !ok {
 		return
 	}
-	if _, err := h.store.UpdateTask(ctx, store.UpdateTaskParams{ID: taskID, ProjectID: projectID, StateID: pgtype.UUID{Bytes: to, Valid: true}}); err != nil {
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		if _, err := q.UpdateTask(ctx, store.UpdateTaskParams{ID: taskID, ProjectID: projectID, StateID: pgtype.UUID{Bytes: to, Valid: true}}); err != nil {
+			return err
+		}
+		fromState, _ := q.GetProjectStateByID(ctx, stateID)
+		toState, _ := q.GetProjectStateByID(ctx, to)
+		feed.Log(auth.WithVia(ctx, auth.ViaWorkflow), activity.LogActivityParams{
+			TaskID:       taskID,
+			ActivityType: activity.StateChanged,
+			ActorID:      actorID,
+			OldValue:     map[string]interface{}{"state_id": stateID.String(), "name": fromState.Name},
+			NewValue:     map[string]interface{}{"state_id": to.String(), "name": toState.Name},
+		})
+		return nil
+	})
+	if err != nil {
+		log.Printf("workflow: failed to auto-advance task %s: %v", taskID, err)
 		return
 	}
-	fromState, _ := h.store.GetProjectStateByID(ctx, stateID)
-	toState, _ := h.store.GetProjectStateByID(ctx, to)
-	h.activityService.LogActivity(auth.WithVia(ctx, auth.ViaWorkflow), activity.LogActivityParams{
-		TaskID:       taskID,
-		ActivityType: activity.StateChanged,
-		ActorID:      actorID,
-		OldValue:     map[string]interface{}{"state_id": stateID.String(), "name": fromState.Name},
-		NewValue:     map[string]interface{}{"state_id": to.String(), "name": toState.Name},
-	})
 	h.applyWorkflowOnEnter(ctx, baseURL, projectID, projectKey, taskID, taskNum, title, to, actorID)
 }
 

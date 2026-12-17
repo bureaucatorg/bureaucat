@@ -161,16 +161,46 @@ func (q *Queries) BlockerLinkWouldCycle(ctx context.Context, arg BlockerLinkWoul
 	return would_cycle, err
 }
 
-const cascadeSoftDeleteSubtasks = `-- name: CascadeSoftDeleteSubtasks :exec
+const cascadeSoftDeleteSubtasks = `-- name: CascadeSoftDeleteSubtasks :many
 UPDATE tasks
 SET deleted_at = NOW(), updated_at = NOW()
 WHERE parent_task_id = $1::uuid AND deleted_at IS NULL
+RETURNING id, title, description, state_id, priority
 `
 
+type CascadeSoftDeleteSubtasksRow struct {
+	ID          uuid.UUID   `json:"id"`
+	Title       string      `json:"title"`
+	Description pgtype.Text `json:"description"`
+	StateID     uuid.UUID   `json:"state_id"`
+	Priority    int32       `json:"priority"`
+}
+
 // Soft-delete all children of a task (cascade-together on parent delete).
-func (q *Queries) CascadeSoftDeleteSubtasks(ctx context.Context, parentID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, cascadeSoftDeleteSubtasks, parentID)
-	return err
+func (q *Queries) CascadeSoftDeleteSubtasks(ctx context.Context, parentID uuid.UUID) ([]CascadeSoftDeleteSubtasksRow, error) {
+	rows, err := q.db.Query(ctx, cascadeSoftDeleteSubtasks, parentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CascadeSoftDeleteSubtasksRow{}
+	for rows.Next() {
+		var i CascadeSoftDeleteSubtasksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.StateID,
+			&i.Priority,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countAllProjects = `-- name: CountAllProjects :one
@@ -354,9 +384,23 @@ func (q *Queries) CountUserProjectsFiltered(ctx context.Context, arg CountUserPr
 
 const createActivityLog = `-- name: CreateActivityLog :one
 
-INSERT INTO activity_log (task_id, activity_type, actor_id, field_name, old_value, new_value, checksum, created_at, via, checksum_version)
-VALUES ($1, $2, NULLIF($3::uuid, '00000000-0000-0000-0000-000000000000'::uuid), $4, $5, $6, $7, $8, $9, $10)
-RETURNING id
+WITH logged AS (
+    INSERT INTO activity_log (task_id, activity_type, actor_id, field_name, old_value, new_value, checksum, created_at, via, checksum_version)
+    VALUES ($1, $2, NULLIF($3::uuid, '00000000-0000-0000-0000-000000000000'::uuid), $4, $5, $6, $7, $8, $9, $10)
+    RETURNING id, task_id
+), queued AS (
+    INSERT INTO webhook_outbox (activity_id, batch_id, project_id, from_project_id)
+    SELECT l.id, $11::uuid, t.project_id, $12::uuid
+    FROM logged l
+    JOIN tasks t ON t.id = l.task_id
+    WHERE $13::boolean
+      AND EXISTS (
+        SELECT 1 FROM webhooks w
+        JOIN projects p ON p.workspace_id = w.workspace_id
+        WHERE w.enabled AND p.id IN (t.project_id, $12::uuid)
+      )
+)
+SELECT id FROM logged
 `
 
 type CreateActivityLogParams struct {
@@ -370,10 +414,14 @@ type CreateActivityLogParams struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	Via             string             `json:"via"`
 	ChecksumVersion int16              `json:"checksum_version"`
+	BatchID         uuid.UUID          `json:"batch_id"`
+	FromProjectID   pgtype.UUID        `json:"from_project_id"`
+	QueueWebhook    bool               `json:"queue_webhook"`
 }
 
 // ==================== ACTIVITY LOG ====================
-// A nil actor_id (git-driven activity) is stored as NULL.
+// A nil actor_id (git-driven activity) is stored as NULL. queue_webhook also queues the row for
+// outgoing webhooks in the same statement, if a workspace involved has an enabled one.
 func (q *Queries) CreateActivityLog(ctx context.Context, arg CreateActivityLogParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createActivityLog,
 		arg.TaskID,
@@ -386,6 +434,9 @@ func (q *Queries) CreateActivityLog(ctx context.Context, arg CreateActivityLogPa
 		arg.CreatedAt,
 		arg.Via,
 		arg.ChecksumVersion,
+		arg.BatchID,
+		arg.FromProjectID,
+		arg.QueueWebhook,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -2700,7 +2751,7 @@ const listTaskParticipants = `-- name: ListTaskParticipants :many
 SELECT DISTINCT user_id FROM (
   SELECT t.created_by AS user_id
   FROM tasks t
-  WHERE t.id = $1 AND t.deleted_at IS NULL
+  WHERE t.id = $1
 
   UNION
 

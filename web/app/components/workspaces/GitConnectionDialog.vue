@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Check, ChevronDown, Loader2 } from "lucide-vue-next";
+import { Loader2 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
-import type { GitConnection, GitProjectScope, GitProvider, Project, Workspace } from "~/types";
+import type { GitConnection, GitProjectScope, GitProvider, Workspace } from "~/types";
 import { GIT_PROVIDER_LABELS } from "~/types";
 
 const props = defineProps<{
@@ -13,35 +13,23 @@ const open = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ saved: [connection: GitConnection] }>();
 
 const { createConnection, updateConnection } = useGit();
-const { listWorkspaceProjects } = useWorkspaces();
 
 const providers = Object.keys(GIT_PROVIDER_LABELS) as GitProvider[];
 const provider = ref<GitProvider>("github");
 const name = ref("");
 const scope = ref<GitProjectScope>("all");
 const projectIds = ref<string[]>([]);
-const projects = ref<Project[]>([]);
-const pickerOpen = ref(false);
 const saving = ref(false);
 
 const isEdit = computed(() => !!props.connection);
-const selectedProjects = computed(() => projects.value.filter((p) => projectIds.value.includes(p.id)));
 
-watch(open, async (value) => {
+watch(open, (value) => {
   if (!value) return;
   provider.value = props.connection?.provider ?? "github";
   name.value = props.connection?.name ?? "";
   scope.value = props.connection?.project_scope ?? "all";
   projectIds.value = [...(props.connection?.project_ids ?? [])];
-  const result = await listWorkspaceProjects(props.workspace.id, 1, 100);
-  if (result.success && result.data) projects.value = result.data.projects ?? [];
 });
-
-function toggleProject(id: string) {
-  projectIds.value = projectIds.value.includes(id)
-    ? projectIds.value.filter((p) => p !== id)
-    : [...projectIds.value, id];
-}
 
 async function submit() {
   saving.value = true;
@@ -96,58 +84,12 @@ async function submit() {
           <Input id="git-connection-name" v-model="name" placeholder="e.g. acme on GitHub" maxlength="100" required />
         </div>
 
-        <div class="space-y-2">
-          <Label>Projects</Label>
-          <RadioGroup v-model="scope" class="gap-2">
-            <div class="flex items-center gap-2">
-              <RadioGroupItem id="git-scope-all" value="all" />
-              <Label for="git-scope-all" class="font-normal">All projects in this workspace</Label>
-            </div>
-            <div class="flex items-center gap-2">
-              <RadioGroupItem id="git-scope-only" value="only" />
-              <Label for="git-scope-only" class="font-normal">Only the projects I pick</Label>
-            </div>
-            <div class="flex items-center gap-2">
-              <RadioGroupItem id="git-scope-except" value="except" />
-              <Label for="git-scope-except" class="font-normal">All except the projects I pick</Label>
-            </div>
-          </RadioGroup>
-
-          <Popover v-if="scope !== 'all'" v-model:open="pickerOpen">
-            <PopoverTrigger as-child>
-              <Button variant="outline" class="w-full justify-between font-normal">
-                <span class="truncate">
-                  {{
-                    selectedProjects.length
-                      ? selectedProjects.map((p) => p.project_key).join(", ")
-                      : "Pick projects"
-                  }}
-                </span>
-                <ChevronDown class="size-3.5 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="start" class="w-[var(--reka-popover-trigger-width)] p-0">
-              <Command>
-                <CommandInput placeholder="Search projects..." />
-                <CommandList>
-                  <CommandEmpty>No project found.</CommandEmpty>
-                  <CommandGroup>
-                    <CommandItem
-                      v-for="p in projects"
-                      :key="p.id"
-                      :value="`${p.project_key} ${p.name}`"
-                      @select="toggleProject(p.id)"
-                    >
-                      <Check class="size-3.5" :class="projectIds.includes(p.id) ? 'opacity-100' : 'opacity-0'" />
-                      <span class="font-mono text-xs text-muted-foreground">{{ p.project_key }}</span>
-                      <span class="truncate">{{ p.name }}</span>
-                    </CommandItem>
-                  </CommandGroup>
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
-        </div>
+        <ProjectScopePicker
+          v-model:scope="scope"
+          v-model:project-ids="projectIds"
+          :workspace-id="workspace.id"
+          id-prefix="git"
+        />
 
         <DialogFooter>
           <Button type="button" variant="outline" :disabled="saving" @click="open = false">Cancel</Button>

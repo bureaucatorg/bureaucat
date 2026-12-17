@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
 	"bureaucat/internal/activity"
@@ -18,14 +19,16 @@ import (
 // CommentHandler handles comment and activity log endpoints.
 type CommentHandler struct {
 	store               store.Querier
+	pool                *pgxpool.Pool
 	activityService     *activity.Service
 	notificationService *notifier.Service
 }
 
 // NewCommentHandler creates a new comment handler.
-func NewCommentHandler(store store.Querier, activityService *activity.Service, notificationService *notifier.Service) *CommentHandler {
+func NewCommentHandler(store store.Querier, pool *pgxpool.Pool, activityService *activity.Service, notificationService *notifier.Service) *CommentHandler {
 	return &CommentHandler{
 		store:               store,
+		pool:                pool,
 		activityService:     activityService,
 		notificationService: notificationService,
 	}
@@ -193,28 +196,34 @@ func (h *CommentHandler) CreateComment(c *echo.Context) error {
 	}
 
 	// Create comment
-	comment, err := h.store.CreateComment(ctx, store.CreateCommentParams{
-		TaskID:    task.ID,
-		Content:   req.Content,
-		CreatedBy: userID,
+	var comment store.CreateCommentRow
+	var mentioned []uuid.UUID
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		var err error
+		comment, err = q.CreateComment(ctx, store.CreateCommentParams{
+			TaskID:    task.ID,
+			Content:   req.Content,
+			CreatedBy: userID,
+		})
+		if err != nil {
+			return err
+		}
+		mentioned = followMentions(ctx, q, projectID, task.ID, userID, notifier.ParseMentions(req.Content))
+		feed.Log(ctx, activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.CommentCreated,
+			ActorID:      userID,
+			NewValue: map[string]interface{}{
+				"comment_id": comment.ID.String(),
+				"content":    comment.Content,
+			},
+			Mentioned: mentioned,
+		})
+		return nil
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create comment")
 	}
-
-	mentioned := followMentions(ctx, h.store, projectID, task.ID, userID, notifier.ParseMentions(req.Content))
-
-	// Log activity
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.CommentCreated,
-		ActorID:      userID,
-		NewValue: map[string]interface{}{
-			"comment_id": comment.ID.String(),
-			"content":    comment.Content,
-		},
-		Mentioned: mentioned,
-	})
 
 	notifyMentions(ctx, h.notificationService, h.store, mentioned, userID, c.Request().Header.Get(auth.HeaderProjectKey), taskNum, task.Title, requestBaseURL(c))
 
@@ -314,34 +323,40 @@ func (h *CommentHandler) UpdateComment(c *echo.Context) error {
 	}
 
 	// Update comment
-	comment, err := h.store.UpdateComment(ctx, store.UpdateCommentParams{
-		ID:      commentID,
-		Content: req.Content,
+	var comment store.UpdateCommentRow
+	var mentioned []uuid.UUID
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		var err error
+		comment, err = q.UpdateComment(ctx, store.UpdateCommentParams{
+			ID:      commentID,
+			Content: req.Content,
+		})
+		if err != nil {
+			return err
+		}
+		mentioned = followMentions(ctx, q, projectID, task.ID, userID, notifier.DiffMentions(oldComment.Content, comment.Content))
+		feed.Log(ctx, activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.CommentUpdated,
+			ActorID:      userID,
+			FieldName:    activity.StringPtr("content"),
+			OldValue: map[string]interface{}{
+				"comment_id": commentID.String(),
+				"content":    oldComment.Content,
+				"version":    oldComment.Version,
+			},
+			NewValue: map[string]interface{}{
+				"comment_id": commentID.String(),
+				"content":    comment.Content,
+				"version":    comment.Version,
+			},
+			Mentioned: mentioned,
+		})
+		return nil
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update comment")
 	}
-
-	mentioned := followMentions(ctx, h.store, projectID, task.ID, userID, notifier.DiffMentions(oldComment.Content, comment.Content))
-
-	// Log activity
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.CommentUpdated,
-		ActorID:      userID,
-		FieldName:    activity.StringPtr("content"),
-		OldValue: map[string]interface{}{
-			"comment_id": commentID.String(),
-			"content":    oldComment.Content,
-			"version":    oldComment.Version,
-		},
-		NewValue: map[string]interface{}{
-			"comment_id": commentID.String(),
-			"content":    comment.Content,
-			"version":    comment.Version,
-		},
-		Mentioned: mentioned,
-	})
 
 	notifyMentions(ctx, h.notificationService, h.store, mentioned, userID, c.Request().Header.Get(auth.HeaderProjectKey), taskNum, task.Title, requestBaseURL(c))
 
@@ -431,20 +446,22 @@ func (h *CommentHandler) DeleteComment(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusForbidden, "can only delete your own comments")
 	}
 
-	// Log activity
-	h.activityService.LogActivity(ctx, activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.CommentDeleted,
-		ActorID:      userID,
-		OldValue: map[string]interface{}{
-			"comment_id": commentID.String(),
-			"content":    comment.Content,
-			"version":    comment.Version,
-		},
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		if err := q.SoftDeleteComment(ctx, commentID); err != nil {
+			return err
+		}
+		feed.Log(ctx, activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.CommentDeleted,
+			ActorID:      userID,
+			OldValue: map[string]interface{}{
+				"comment_id": commentID.String(),
+				"content":    comment.Content,
+				"version":    comment.Version,
+			},
+		})
+		return nil
 	})
-
-	// Soft delete
-	err = h.store.SoftDeleteComment(ctx, commentID)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to delete comment")
 	}

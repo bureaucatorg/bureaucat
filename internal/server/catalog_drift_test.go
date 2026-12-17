@@ -87,6 +87,16 @@ var nonCatalogRoutes = map[string]bool{
 	"POST /api/v1/workspaces/{}/git/connections/{}/rotate_secret": true,
 	"GET /api/v1/projects/{}/git/settings":                        true,
 	"PUT /api/v1/projects/{}/git/settings":                        true,
+
+	// Outgoing webhooks send workspace data elsewhere; UI-only.
+	"GET /api/v1/workspaces/{}/webhooks": true,
+	"POST /api/v1/workspaces/{}/webhooks": true,
+	"PATCH /api/v1/workspaces/{}/webhooks/{}": true,
+	"DELETE /api/v1/workspaces/{}/webhooks/{}": true,
+	"POST /api/v1/workspaces/{}/webhooks/{}/rotate_secret": true,
+	"POST /api/v1/workspaces/{}/webhooks/{}/test": true,
+	"GET /api/v1/workspaces/{}/webhooks/{}/deliveries": true,
+	"POST /api/v1/workspaces/{}/webhooks/{}/deliveries/{}/redeliver": true,
 }
 
 var routeParam = regexp.MustCompile(`:[A-Za-z_]+|\{[a-z_]+\}`)
@@ -121,6 +131,7 @@ func newRouteTestServer() *Server {
 		releasesHandler:      &handlers.ReleasesHandler{},
 		assistantHandler:     &handlers.AssistantHandler{},
 		notificationsHandler: &handlers.NotificationHandler{},
+		webhookHandler:       &handlers.WebhookHandler{},
 	}
 	s.registerRoutes()
 	return s

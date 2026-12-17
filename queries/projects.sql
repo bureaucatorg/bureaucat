@@ -400,11 +400,12 @@ JOIN project_states ps ON t.state_id = ps.id
 WHERE t.parent_task_id = sqlc.arg('parent_id')::uuid AND t.deleted_at IS NULL
 ORDER BY t.task_number ASC;
 
--- name: CascadeSoftDeleteSubtasks :exec
+-- name: CascadeSoftDeleteSubtasks :many
 -- Soft-delete all children of a task (cascade-together on parent delete).
 UPDATE tasks
 SET deleted_at = NOW(), updated_at = NOW()
-WHERE parent_task_id = sqlc.arg('parent_id')::uuid AND deleted_at IS NULL;
+WHERE parent_task_id = sqlc.arg('parent_id')::uuid AND deleted_at IS NULL
+RETURNING id, title, description, state_id, priority;
 
 -- name: ListSubtaskCandidates :many
 -- Picker source for "attach an existing task as a subtask". Returns project
@@ -733,10 +734,25 @@ SELECT COUNT(*) FROM comments WHERE task_id = $1 AND deleted_at IS NULL;
 -- ==================== ACTIVITY LOG ====================
 
 -- name: CreateActivityLog :one
--- A nil actor_id (git-driven activity) is stored as NULL.
-INSERT INTO activity_log (task_id, activity_type, actor_id, field_name, old_value, new_value, checksum, created_at, via, checksum_version)
-VALUES (sqlc.arg('task_id'), sqlc.arg('activity_type'), NULLIF(sqlc.arg('actor_id')::uuid, '00000000-0000-0000-0000-000000000000'::uuid), sqlc.arg('field_name'), sqlc.arg('old_value'), sqlc.arg('new_value'), sqlc.arg('checksum'), sqlc.arg('created_at'), sqlc.arg('via'), sqlc.arg('checksum_version'))
-RETURNING id;
+-- A nil actor_id (git-driven activity) is stored as NULL. queue_webhook also queues the row for
+-- outgoing webhooks in the same statement, if a workspace involved has an enabled one.
+WITH logged AS (
+    INSERT INTO activity_log (task_id, activity_type, actor_id, field_name, old_value, new_value, checksum, created_at, via, checksum_version)
+    VALUES (sqlc.arg('task_id'), sqlc.arg('activity_type'), NULLIF(sqlc.arg('actor_id')::uuid, '00000000-0000-0000-0000-000000000000'::uuid), sqlc.arg('field_name'), sqlc.arg('old_value'), sqlc.arg('new_value'), sqlc.arg('checksum'), sqlc.arg('created_at'), sqlc.arg('via'), sqlc.arg('checksum_version'))
+    RETURNING id, task_id
+), queued AS (
+    INSERT INTO webhook_outbox (activity_id, batch_id, project_id, from_project_id)
+    SELECT l.id, sqlc.arg('batch_id')::uuid, t.project_id, sqlc.narg('from_project_id')::uuid
+    FROM logged l
+    JOIN tasks t ON t.id = l.task_id
+    WHERE sqlc.arg('queue_webhook')::boolean
+      AND EXISTS (
+        SELECT 1 FROM webhooks w
+        JOIN projects p ON p.workspace_id = w.workspace_id
+        WHERE w.enabled AND p.id IN (t.project_id, sqlc.narg('from_project_id')::uuid)
+      )
+)
+SELECT id FROM logged;
 
 -- name: GetLastActivityChecksum :one
 SELECT checksum
@@ -902,7 +918,7 @@ ORDER BY activity_date ASC;
 SELECT DISTINCT user_id FROM (
   SELECT t.created_by AS user_id
   FROM tasks t
-  WHERE t.id = sqlc.arg('task_id') AND t.deleted_at IS NULL
+  WHERE t.id = sqlc.arg('task_id')
 
   UNION
 
