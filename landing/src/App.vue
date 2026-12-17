@@ -19,7 +19,7 @@ function scrollToStory() {
 const pillars = [
   { icon: Package, label: "One binary", body: "Server, web app, migrations and CLI in a single small file. Add PostgreSQL and an S3-compatible bucket." },
   { icon: Scale, label: "Open source", body: "AGPL-3.0, with no paid tier, seat limits or license server. Approvals, workflows and the audit log included." },
-  { icon: WifiOff, label: "Air-gapped", body: "No telemetry, no update checks. Copy it across the gap and point the AI assistant at a local model.", to: "/air-gapped" },
+  { icon: WifiOff, label: "Air-gapped", body: "No telemetry, optional update checks. Copy it across the gap and point the AI assistant at a local model.", to: "/air-gapped" },
 ];
 
 const primaryBtn =

@@ -26,7 +26,7 @@ set -a; . ./.env; set +a
 
 <template>
   <ProsePage eyebrow="Air-gapped" title="Air-Gapped Project Management">
-    <p>BureauCat is an open-source task manager that runs on networks with no internet access. It ships as one binary with the web app, database migrations and CLI built in, and makes no outbound connections unless you configure one. Approval workflows, the audit log, SSO and the AI assistant are all part of the free, AGPL-3.0 release. There is no enterprise tier and no license file.</p>
+    <p>BureauCat is an open-source task manager that runs on networks with no internet access. It ships as one binary with the web app, database migrations and CLI built in, and sends no telemetry. Approval workflows, the audit log, SSO and the AI assistant are all part of the free, AGPL-3.0 release. There is no enterprise tier and no license file.</p>
 
     <h2>What you need inside the network</h2>
     <ul>
@@ -61,13 +61,13 @@ set -a; . ./.env; set +a
     <p>The built-in assistant can use any OpenAI-compatible endpoint, such as Ollama, vLLM or llama.cpp. Under <strong>Admin → Integrations → Assistant</strong>, pick <em>OpenAI-compatible</em>, set the base URL (for example <code>http://ollama.internal:11434/v1</code>) and choose a model that supports tool calling. The API key is optional. The assistant stays off until you configure it.</p>
 
     <h2>What connects to what</h2>
-    <p>BureauCat sends no telemetry and does not check for updates. Every outbound connection is one you configure:</p>
+    <p>BureauCat sends no telemetry. Apart from optional update checks, every outbound connection is one you configure:</p>
     <ul>
       <li>PostgreSQL and the S3-compatible bucket</li>
       <li>SMTP for email digests, and a Mattermost server for DMs, both optional</li>
       <li>Your SSO provider and AI model endpoint, both optional</li>
     </ul>
-    <p>The one exception is the <strong>What's new</strong> dialog, which fetches release notes from GitHub when someone opens it. Offline, it shows an error and nothing else is affected.</p>
+    <p>Update checks look for new versions and the release notes shown under <strong>What's new</strong>. Offline, they are skipped quietly and nothing else is affected. You can switch them off under <strong>Admin → General</strong>.</p>
 
     <h2>Upgrading</h2>
     <p>Repeat steps 1 and 2 with the new version. Back up the PostgreSQL database and the attachment bucket, then swap the binary (or load the new image) and restart. Migrations run on start, and a failed migration stops startup instead of serving an outdated schema.</p>

@@ -4,7 +4,7 @@ BureauCat is an open-source task manager and project management tool that ships 
 
 - **One binary:** server, web app, migrations and CLI in a single small file. Add PostgreSQL and an S3-compatible bucket.
 - **Open source:** AGPL-3.0, with no paid tier, seat limits or license server. Approvals, workflows and the audit log included.
-- **Air-gapped:** no telemetry, no update checks. Copy it across the gap and point the AI assistant at a local model. See the [air-gapped install guide](https://www.bureaucat.org/air-gapped).
+- **Air-gapped:** no telemetry, optional update checks. Copy it across the gap and point the AI assistant at a local model. See the [air-gapped install guide](https://www.bureaucat.org/air-gapped).
 
 - Try it: [__APP_URL__/signup](__APP_URL__/signup)
 - Source: [github.com/bureaucatorg/bureaucat](https://github.com/bureaucatorg/bureaucat) (AGPL-3.0)
@@ -51,7 +51,7 @@ Yes. BureauCat is free and open source under the GNU Affero General Public Licen
 Run the single `bureaucat` binary or the `ghcr.io/bureaucatorg/bureaucat` container image with PostgreSQL and an S3-compatible bucket such as Garage or RustFS. Set `DATABASE_URL`, `JWT_SECRET` and the S3 settings, then start it with `bureaucat serve --migrate`. The web app and API are served from one port.
 
 ### Can BureauCat run air-gapped?
-Yes. Copy the binary or the container image into the isolated network, point it at PostgreSQL and local S3-compatible storage, and start it. It sends no telemetry and makes no outbound connections you have not configured. Sign in with passwords or a self-hosted Zitadel, and point the AI assistant at a local OpenAI-compatible model such as Ollama or vLLM.
+Yes. Copy the binary or the container image into the isolated network, point it at PostgreSQL and local S3-compatible storage, and start it. It sends no telemetry. Apart from optional update checks, it makes no outbound connections you have not configured. Sign in with passwords or a self-hosted Zitadel, and point the AI assistant at a local OpenAI-compatible model such as Ollama or vLLM.
 
 ### How do approvals work?
 Approval is a task state. The default workflow includes Approval Pending, so a request waiting for sign-off sits in its own column on the board, with assignees, followers and a full history, instead of in an email thread.

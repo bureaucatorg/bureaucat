@@ -48,7 +48,7 @@ The `bureaucat` binary is both the server and a CLI. Authenticate with `bureauca
 
 Run `bureaucat serve --migrate` with `DATABASE_URL` (PostgreSQL) and `JWT_SECRET` (32+ characters) set. An S3-compatible bucket (`S3_ENDPOINT`, `FILES_BUCKET_*`) is also required; Garage or RustFS work inside the same network. The web UI and API are served from the same port (default 1341).
 
-BureauCat sends no telemetry and makes no outbound connections except ones the admin configures (SSO, SMTP, Mattermost, the AI model endpoint). The in-app "What's new" dialog fetches release notes from GitHub when opened and fails cleanly offline. For air-gapped installs, sign in with passwords or a self-hosted Zitadel; Google SSO needs internet access.
+BureauCat sends no telemetry and makes no outbound connections except ones the admin configures (SSO, SMTP, Mattermost, the AI model endpoint) and optional update checks. For air-gapped installs, sign in with passwords or a self-hosted Zitadel; Google SSO needs internet access.
 
 - [Self-hosting guide](https://www.bureaucat.org/self-hosting): Docker Compose, binary install, environment variables, upgrades and backups
 - [Air-gapped install guide](https://www.bureaucat.org/air-gapped): Offline transfer, checksum verification, local AI models and upgrades

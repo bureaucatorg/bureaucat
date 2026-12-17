@@ -45,7 +45,7 @@
 
 - **One binary.** Server, web app, migrations and CLI in a single file. Add PostgreSQL and an S3-compatible bucket and you're running.
 - **Open source, no paid tier.** AGPL-3.0 with no seat limits or license server. Approvals, workflow rules, the audit log and SSO are all included.
-- **Runs air-gapped.** No telemetry, no update checks. Copy it across the gap and point the AI assistant at a local model. See the [air-gapped install guide](https://www.bureaucat.org/air-gapped).
+- **Runs air-gapped.** No telemetry, optional update checks. Copy it across the gap and point the AI assistant at a local model. See the [air-gapped install guide](https://www.bureaucat.org/air-gapped).
 
 ## Features
 
