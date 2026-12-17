@@ -1,8 +1,11 @@
 <script setup lang="ts">
-type Flake = { x: number; y: number; r: number; vy: number; sway: number; phase: number; alpha: number; angle: number; spin: number };
+type Flake = { x: number; y: number; r: number; vy: number; sway: number; phase: number; alpha: number; angle: number; spin: number; pushX: number; pushY: number };
 
 const SPRITE = 64;
 const CRYSTAL_MIN_R = 1.3;
+const PUSH_RADIUS = 220;
+const PUSH_SPEED = 7;
+const PUSH_DECAY = 0.94;
 
 const colorMode = useColorMode();
 const { festiveActive } = useFestive();
@@ -60,6 +63,8 @@ function makeFlake(y?: number): Flake {
     alpha: (0.15 + Math.random() * 0.3) * (isDark.value ? 1 : 1.2),
     angle: Math.random() * Math.PI * 2,
     spin: (Math.random() - 0.5) * 0.01,
+    pushX: 0,
+    pushY: 0,
   };
 }
 
@@ -84,9 +89,11 @@ function draw(t: number) {
   ctx.fillStyle = flakeColor();
   for (const f of flakes) {
     if (!reducedMotion) {
-      f.y += f.vy;
-      f.x += Math.sin(t / 2000 + f.phase) * f.sway * 0.3;
-      f.angle += f.spin;
+      f.y += f.vy + f.pushY;
+      f.x += Math.sin(t / 2000 + f.phase) * f.sway * 0.3 + f.pushX;
+      f.angle += f.spin + f.pushX * 0.03;
+      f.pushX *= PUSH_DECAY;
+      f.pushY *= PUSH_DECAY;
       const edge = f.r * 3;
       if (f.y - edge > height) Object.assign(f, makeFlake(-edge));
       if (f.x > width + edge) f.x = -edge;
@@ -127,17 +134,34 @@ function onResize() {
   if (reducedMotion) draw(0);
 }
 
+function onPointerDown(e: PointerEvent) {
+  // Touch is skipped because every scroll starts with a pointerdown.
+  if (!active.value || reducedMotion || e.pointerType === "touch" || e.button !== 0) return;
+  for (const f of flakes) {
+    const dx = f.x - e.clientX;
+    const dy = f.y - e.clientY;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= PUSH_RADIUS) continue;
+    const angle = dist > 0 ? Math.atan2(dy, dx) : f.phase;
+    const speed = PUSH_SPEED * (1 - dist / PUSH_RADIUS);
+    f.pushX += Math.cos(angle) * speed;
+    f.pushY += Math.sin(angle) * speed;
+  }
+}
+
 watch(active, (on) => nextTick(() => (on ? start() : stop())));
 watch(isDark, onResize);
 
 onMounted(() => {
   window.addEventListener("resize", onResize);
+  window.addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
   if (active.value) start();
 });
 
 onBeforeUnmount(() => {
   stop();
   window.removeEventListener("resize", onResize);
+  window.removeEventListener("pointerdown", onPointerDown, { capture: true });
 });
 </script>
 
