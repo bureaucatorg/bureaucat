@@ -11,6 +11,7 @@ import {
   X,
   Calendar as CalendarIcon,
   Clock,
+  Copy,
   Link,
   Paperclip,
   Circle,
@@ -539,6 +540,18 @@ async function handleDeleteTaskAttachment(attachmentId: string) {
 }
 
 const copiedLink = ref(false);
+const copiedId = ref(false);
+async function copyTaskId() {
+  try {
+    await navigator.clipboard.writeText(`${projectKey.value}-${taskNum.value}`);
+    copiedId.value = true;
+    toast.success("Task ID copied");
+    setTimeout(() => (copiedId.value = false), 2000);
+  } catch {
+    toast.error("Failed to copy task ID");
+  }
+}
+
 function copyLink() {
   navigator.clipboard.writeText(window.location.href);
   copiedLink.value = true;
@@ -614,8 +627,19 @@ onDataChanged(() => loadData(true));
               {{ taskNum }}
             </NuxtLink>
             <button
-              aria-label="Copy link"
+              type="button"
+              :aria-label="`Copy ${projectKey}-${taskNum}`"
+              :title="`Copy ${projectKey}-${taskNum}`"
               class="ml-1 rounded-md p-1 text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
+              @click="copyTaskId"
+            >
+              <Check v-if="copiedId" class="size-3.5 text-emerald-500" />
+              <Copy v-else class="size-3.5" />
+            </button>
+            <button
+              aria-label="Copy link"
+              title="Copy link"
+              class="-ml-1 rounded-md p-1 text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
               @click="copyLink"
             >
               <Check v-if="copiedLink" class="size-3.5 text-emerald-500" />
