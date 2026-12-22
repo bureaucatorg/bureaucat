@@ -11,41 +11,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const createAssistantAction = `-- name: CreateAssistantAction :one
-INSERT INTO assistant_actions (conversation_id, tool_call_id, tool_name, args)
-VALUES ($1, $2, $3, $4)
-RETURNING id, conversation_id, tool_call_id, tool_name, args, status, result, created_at, resolved_at
-`
-
-type CreateAssistantActionParams struct {
-	ConversationID uuid.UUID `json:"conversation_id"`
-	ToolCallID     string    `json:"tool_call_id"`
-	ToolName       string    `json:"tool_name"`
-	Args           []byte    `json:"args"`
-}
-
-func (q *Queries) CreateAssistantAction(ctx context.Context, arg CreateAssistantActionParams) (AssistantAction, error) {
-	row := q.db.QueryRow(ctx, createAssistantAction,
-		arg.ConversationID,
-		arg.ToolCallID,
-		arg.ToolName,
-		arg.Args,
-	)
-	var i AssistantAction
-	err := row.Scan(
-		&i.ID,
-		&i.ConversationID,
-		&i.ToolCallID,
-		&i.ToolName,
-		&i.Args,
-		&i.Status,
-		&i.Result,
-		&i.CreatedAt,
-		&i.ResolvedAt,
-	)
-	return i, err
-}
-
 const createAssistantConversation = `-- name: CreateAssistantConversation :one
 INSERT INTO assistant_conversations (user_id, title)
 VALUES ($1, $2)
@@ -150,33 +115,6 @@ func (q *Queries) DeleteAssistantConversation(ctx context.Context, arg DeleteAss
 	return result.RowsAffected(), nil
 }
 
-const getAssistantAction = `-- name: GetAssistantAction :one
-SELECT id, conversation_id, tool_call_id, tool_name, args, status, result, created_at, resolved_at FROM assistant_actions
-WHERE id = $1 AND conversation_id = $2
-`
-
-type GetAssistantActionParams struct {
-	ID             uuid.UUID `json:"id"`
-	ConversationID uuid.UUID `json:"conversation_id"`
-}
-
-func (q *Queries) GetAssistantAction(ctx context.Context, arg GetAssistantActionParams) (AssistantAction, error) {
-	row := q.db.QueryRow(ctx, getAssistantAction, arg.ID, arg.ConversationID)
-	var i AssistantAction
-	err := row.Scan(
-		&i.ID,
-		&i.ConversationID,
-		&i.ToolCallID,
-		&i.ToolName,
-		&i.Args,
-		&i.Status,
-		&i.Result,
-		&i.CreatedAt,
-		&i.ResolvedAt,
-	)
-	return i, err
-}
-
 const getAssistantConversation = `-- name: GetAssistantConversation :one
 SELECT id, user_id, title, created_at, updated_at FROM assistant_conversations
 WHERE id = $1 AND user_id = $2
@@ -234,42 +172,6 @@ func (q *Queries) GetAssistantToolOutput(ctx context.Context, arg GetAssistantTo
 	var content string
 	err := row.Scan(&content)
 	return content, err
-}
-
-const listAssistantActions = `-- name: ListAssistantActions :many
-SELECT id, conversation_id, tool_call_id, tool_name, args, status, result, created_at, resolved_at FROM assistant_actions
-WHERE conversation_id = $1
-ORDER BY created_at
-`
-
-func (q *Queries) ListAssistantActions(ctx context.Context, conversationID uuid.UUID) ([]AssistantAction, error) {
-	rows, err := q.db.Query(ctx, listAssistantActions, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AssistantAction{}
-	for rows.Next() {
-		var i AssistantAction
-		if err := rows.Scan(
-			&i.ID,
-			&i.ConversationID,
-			&i.ToolCallID,
-			&i.ToolName,
-			&i.Args,
-			&i.Status,
-			&i.Result,
-			&i.CreatedAt,
-			&i.ResolvedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listAssistantConversations = `-- name: ListAssistantConversations :many
@@ -343,42 +245,6 @@ func (q *Queries) ListAssistantMessages(ctx context.Context, conversationID uuid
 	return items, nil
 }
 
-const listPendingAssistantActions = `-- name: ListPendingAssistantActions :many
-SELECT id, conversation_id, tool_call_id, tool_name, args, status, result, created_at, resolved_at FROM assistant_actions
-WHERE conversation_id = $1 AND status = 'pending'
-ORDER BY created_at
-`
-
-func (q *Queries) ListPendingAssistantActions(ctx context.Context, conversationID uuid.UUID) ([]AssistantAction, error) {
-	rows, err := q.db.Query(ctx, listPendingAssistantActions, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AssistantAction{}
-	for rows.Next() {
-		var i AssistantAction
-		if err := rows.Scan(
-			&i.ID,
-			&i.ConversationID,
-			&i.ToolCallID,
-			&i.ToolName,
-			&i.Args,
-			&i.Status,
-			&i.Result,
-			&i.CreatedAt,
-			&i.ResolvedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const renameAssistantConversation = `-- name: RenameAssistantConversation :execrows
 UPDATE assistant_conversations
 SET title = $3
@@ -397,36 +263,6 @@ func (q *Queries) RenameAssistantConversation(ctx context.Context, arg RenameAss
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const resolveAssistantAction = `-- name: ResolveAssistantAction :one
-UPDATE assistant_actions
-SET status = $2, result = $3, resolved_at = NOW()
-WHERE id = $1 AND status = 'pending'
-RETURNING id, conversation_id, tool_call_id, tool_name, args, status, result, created_at, resolved_at
-`
-
-type ResolveAssistantActionParams struct {
-	ID     uuid.UUID `json:"id"`
-	Status string    `json:"status"`
-	Result string    `json:"result"`
-}
-
-func (q *Queries) ResolveAssistantAction(ctx context.Context, arg ResolveAssistantActionParams) (AssistantAction, error) {
-	row := q.db.QueryRow(ctx, resolveAssistantAction, arg.ID, arg.Status, arg.Result)
-	var i AssistantAction
-	err := row.Scan(
-		&i.ID,
-		&i.ConversationID,
-		&i.ToolCallID,
-		&i.ToolName,
-		&i.Args,
-		&i.Status,
-		&i.Result,
-		&i.CreatedAt,
-		&i.ResolvedAt,
-	)
-	return i, err
 }
 
 const touchAssistantConversation = `-- name: TouchAssistantConversation :exec

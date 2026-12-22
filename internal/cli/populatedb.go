@@ -1326,7 +1326,7 @@ func populate(ctx context.Context, o seedOptions) error {
 	}
 	if demoID, ok := userIDs["demo"]; ok {
 		fmt.Println("Creating sample assistant conversations...")
-		if err := seedShowcaseChats(ctx, pool, client, demoEmail, demoPassword, demoID, userIDs["admin"]); err != nil {
+		if err := seedShowcaseChats(ctx, pool, client, demoEmail, demoPassword, demoID); err != nil {
 			return fmt.Errorf("sample conversations: %w", err)
 		}
 	}

@@ -8,8 +8,8 @@ const chapters = [
   {
     form: "ASSISTANT",
     title: "Meet the cat.",
-    body: "Ask in plain words. The assistant looks things up and files tasks as you, and waits for your approval before risky changes like a delete. The same cat answers in Mattermost, and its tools plug into Claude Code, Codex and other MCP clients.",
-    blunt: "An AI assistant. Asks before it deletes. Also in Mattermost and MCP.",
+    body: "Ask in plain words. The assistant looks things up and files, updates and cleans up tasks as you, with your permissions. The same cat answers in Mattermost, and its tools plug into Claude Code, Codex and other MCP clients.",
+    blunt: "An AI assistant. Acts with your permissions. Also in Mattermost and MCP.",
   },
   {
     form: "STRUCTURE",

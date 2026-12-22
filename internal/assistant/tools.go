@@ -13,7 +13,7 @@ const (
 )
 
 // Tool maps one model-callable tool to one Bureaucat API route. Confirm marks risky
-// writes (deletes, moves, membership, project config) that wait for user approval.
+// writes (deletes, moves, membership, project config), which MCP clients see as destructive.
 type Tool struct {
 	Name        string
 	Title       string
@@ -438,11 +438,7 @@ func toolSpecs(local []LocalTool) []ToolSpec {
 	specs := make([]ToolSpec, 0, len(catalog)+len(local)+2)
 	specs = append(specs, readFileSpec, ToolSpec{Name: attachmentTool.Name, Description: attachmentTool.Description, Schema: attachmentTool.InputSchema()})
 	for _, t := range catalog {
-		desc := t.Description
-		if t.Confirm {
-			desc += " Requires user approval."
-		}
-		specs = append(specs, ToolSpec{Name: t.Name, Description: desc, Schema: schemaFor(t.Params)})
+		specs = append(specs, ToolSpec{Name: t.Name, Description: t.Description, Schema: schemaFor(t.Params)})
 	}
 	for _, t := range local {
 		specs = append(specs, ToolSpec{Name: t.Name, Description: t.Description, Schema: schemaFor(t.Params)})

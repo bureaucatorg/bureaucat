@@ -128,7 +128,6 @@ func (s *Server) registerRoutes() {
 			assistantGroup.PATCH("/conversations/:id", s.assistantHandler.RenameConversation)
 			assistantGroup.DELETE("/conversations/:id", s.assistantHandler.DeleteConversation)
 			assistantGroup.POST("/conversations/:id/messages", s.assistantHandler.SendMessage)
-			assistantGroup.POST("/conversations/:id/actions/:actionId", s.assistantHandler.ResolveAction)
 		}
 		// Workspace-level active cycles dashboard (across all projects)
 		if s.cycleHandler != nil {

@@ -216,9 +216,6 @@ func (b *Bot) handle(parent context.Context, c *client, cfg config, me mmUser, p
 		root = p.ID
 	}
 	r := &replier{ctx: ctx, client: c, channelID: p.ChannelID, rootID: root, appURL: cfg.AppURL}
-	if !direct {
-		r.answerPrefix = "@" + me.Username + " "
-	}
 
 	sender, err := b.mmUser(ctx, c, p.UserID)
 	if err != nil {
@@ -265,10 +262,9 @@ func (b *Bot) handle(parent context.Context, c *client, cfg config, me mmUser, p
 
 	r.react(me.ID, p.ID, reactionWorking)
 	stopTyping := r.typing(me.ID)
-	em := &emitter{r: r, users: b.store}
+	em := &emitter{r: r}
 	err = b.run(ctx, c, me, p, direct, userID, convID, text, em)
 	stopTyping()
-	em.flush()
 	r.unreact(me.ID, p.ID, reactionWorking)
 	r.react(me.ID, p.ID, reactionDone)
 	if errors.Is(err, assistant.ErrBusy) {
@@ -279,44 +275,19 @@ func (b *Bot) handle(parent context.Context, c *client, cfg config, me mmUser, p
 	}
 }
 
-// run answers pending approvals with a yes/no reply; anything else is a new message,
-// sent with unseen channel or thread messages when outside a DM.
+// run sends the post to the assistant, with unseen channel or thread messages when outside a DM.
 func (b *Bot) run(ctx context.Context, c *client, me mmUser, p post, direct bool, userID, convID uuid.UUID, text string, em *emitter) error {
-	pending, err := b.store.ListPendingAssistantActions(ctx, convID)
-	if err != nil {
-		return err
-	}
 	local := []assistant.LocalTool{b.fileTool(c, userID, convID)}
+	meta := assistant.Meta{Files: p.files()}
 	if !direct {
 		local = append(local, b.historyTool(c, me, p, convID))
-	}
-	approve, isDecision := decision(text)
-	if len(pending) == 0 || !isDecision {
-		meta := assistant.Meta{Files: p.files()}
-		if !direct {
-			if meta.Chat, err = b.chatContext(ctx, c, me, p, convID, contextMessages, true); err != nil {
-				log.Printf("mattermost assistant: load chat context: %v", err)
-			}
+		chat, err := b.chatContext(ctx, c, me, p, convID, contextMessages, true)
+		if err != nil {
+			log.Printf("mattermost assistant: load chat context: %v", err)
 		}
-		return b.agent.Send(ctx, userID, convID, text, nil, meta, em, local...)
+		meta.Chat = chat
 	}
-	for _, a := range pending {
-		err := b.agent.Resolve(ctx, userID, convID, a.ID, approve, em, local...)
-		if err != nil && !errors.Is(err, assistant.ErrNotPending) {
-			return err
-		}
-	}
-	return nil
-}
-
-func decision(text string) (approve, ok bool) {
-	switch strings.ToLower(strings.Trim(text, " .!")) {
-	case "yes", "y", "approve":
-		return true, true
-	case "no", "n", "reject":
-		return false, true
-	}
-	return false, false
+	return b.agent.Send(ctx, userID, convID, text, nil, meta, em, local...)
 }
 
 func mentionRe(username string) *regexp.Regexp {

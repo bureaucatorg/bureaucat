@@ -805,7 +805,7 @@ const importStats = computed(() => {
 
           <AdminSection
             title="Assistant"
-            description="An LLM chat assistant that acts with each user's own permissions. Changes need the user's approval."
+            description="An LLM chat assistant that acts with each user's own permissions. Changes it is asked for run immediately."
           >
             <template #action>
               <Switch

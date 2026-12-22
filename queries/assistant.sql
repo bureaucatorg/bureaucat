@@ -44,31 +44,6 @@ WHERE conversation_id = $1 AND role = 'tool' AND tool_call_id = $2
 ORDER BY seq DESC
 LIMIT 1;
 
--- name: CreateAssistantAction :one
-INSERT INTO assistant_actions (conversation_id, tool_call_id, tool_name, args)
-VALUES ($1, $2, $3, $4)
-RETURNING *;
-
--- name: GetAssistantAction :one
-SELECT * FROM assistant_actions
-WHERE id = $1 AND conversation_id = $2;
-
--- name: ListAssistantActions :many
-SELECT * FROM assistant_actions
-WHERE conversation_id = $1
-ORDER BY created_at;
-
--- name: ListPendingAssistantActions :many
-SELECT * FROM assistant_actions
-WHERE conversation_id = $1 AND status = 'pending'
-ORDER BY created_at;
-
--- name: ResolveAssistantAction :one
-UPDATE assistant_actions
-SET status = $2, result = $3, resolved_at = NOW()
-WHERE id = $1 AND status = 'pending'
-RETURNING *;
-
 -- name: GetAssistantMattermostThread :one
 SELECT conversation_id FROM assistant_mattermost_threads
 WHERE root_post_id = $1 AND user_id = $2;

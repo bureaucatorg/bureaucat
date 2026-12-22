@@ -1,9 +1,6 @@
 package mattermostbot
 
-import (
-	"encoding/json"
-	"testing"
-)
+import "testing"
 
 func TestSanitize(t *testing.T) {
 	const app = "https://bc.example.com/"
@@ -32,34 +29,5 @@ func TestSanitize(t *testing.T) {
 				t.Errorf("sanitize(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestDecision(t *testing.T) {
-	for in, want := range map[string][2]bool{
-		"yes": {true, true}, "Y": {true, true}, " Approve! ": {true, true},
-		"no": {false, true}, "Reject.": {false, true},
-		"yes please delete it": {false, false}, "": {false, false},
-	} {
-		approve, ok := decision(in)
-		if approve != want[0] || ok != want[1] {
-			t.Errorf("decision(%q) = %v, %v; want %v, %v", in, approve, ok, want[0], want[1])
-		}
-	}
-}
-
-func TestArgsListResolvesUsers(t *testing.T) {
-	names := map[string]string{"u1": "@alice", "u2": "@bob"}
-	username := func(id string) string {
-		if n, ok := names[id]; ok {
-			return n
-		}
-		return id
-	}
-	raw := json.RawMessage(`{"assignees":["u1","u2"],"user_id":"u1","title":"u1"}`)
-	got := argsList(raw, username)
-	want := "- assignees: `[\"@alice\",\"@bob\"]`\n- title: `u1`\n- user_id: `@alice`\n"
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
 	}
 }

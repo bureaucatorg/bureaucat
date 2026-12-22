@@ -2,29 +2,23 @@ package mattermostbot
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"bureaucat/internal/assistant"
-	"bureaucat/internal/store"
 )
 
 const maxPostRunes = 16000
 
 type replier struct {
-	ctx          context.Context
-	client       *client
-	channelID    string
-	rootID       string
-	appURL       string
-	answerPrefix string // mention users must include to answer outside DMs
+	ctx       context.Context
+	client    *client
+	channelID string
+	rootID    string
+	appURL    string
 }
 
 func (r *replier) post(msg string) {
@@ -71,132 +65,15 @@ func (r *replier) typing(botID string) func() {
 	return cancel
 }
 
-// emitter posts assistant replies as they arrive and batches approval requests into one post.
+// emitter posts assistant replies as they arrive.
 type emitter struct {
-	r       *replier
-	users   store.Querier
-	pending []*assistant.ActionView
-	actions []*assistant.ActionView
+	r *replier
 }
 
 func (e *emitter) Emit(ev assistant.Event) {
-	switch ev.Type {
-	case "message":
-		if strings.TrimSpace(ev.Text) != "" {
-			e.flushActions(true)
-			e.r.post(sanitize(ev.Text, e.r.appURL))
-		}
-	case "pending":
-		e.pending = append(e.pending, ev.Action)
-	case "action":
-		e.actions = append(e.actions, ev.Action)
+	if ev.Type == "message" && strings.TrimSpace(ev.Text) != "" {
+		e.r.post(sanitize(ev.Text, e.r.appURL))
 	}
-}
-
-func (e *emitter) flush() {
-	e.flushActions(false)
-	if len(e.pending) == 0 {
-		return
-	}
-	var b strings.Builder
-	b.WriteString("**Approval needed**\n")
-	for _, a := range e.pending {
-		fmt.Fprintf(&b, "\n**%s**\n%s", a.Title, argsList(a.Args, e.username))
-	}
-	if len(e.pending) > 1 {
-		fmt.Fprintf(&b, "\nReply `%[1]syes` to approve all of these or `%[1]sno` to reject them, in this thread.", e.r.answerPrefix)
-	} else {
-		fmt.Fprintf(&b, "\nReply `%[1]syes` to approve or `%[1]sno` to reject, in this thread.", e.r.answerPrefix)
-	}
-	e.r.post(b.String())
-	e.pending = nil
-}
-
-// flushActions posts resolved actions as one post, never rejections; when the assistant's
-// reply follows (summarized), only failures are kept since the reply covers the rest.
-func (e *emitter) flushActions(summarized bool) {
-	var lines []string
-	for _, a := range e.actions {
-		if a.Status == "rejected" || (summarized && a.Status == "approved") {
-			continue
-		}
-		lines = append(lines, actionLine(a))
-	}
-	e.actions = nil
-	if len(lines) > 0 {
-		e.r.post(strings.Join(lines, "\n"))
-	}
-}
-
-func actionLine(a *assistant.ActionView) string {
-	switch a.Status {
-	case "approved":
-		return "✅ Approved: " + a.Title
-	default:
-		return fmt.Sprintf("⚠️ Failed: %s %s", a.Title, code(a.Result, 300))
-	}
-}
-
-var userArgs = map[string]bool{"user_id": true, "assignees": true, "lead_id": true, "member_ids": true}
-
-// username turns a user UUID into @username, leaving anything it cannot resolve as is.
-func (e *emitter) username(id string) string {
-	uid, err := uuid.Parse(id)
-	if err != nil || e.users == nil {
-		return id
-	}
-	u, err := e.users.GetUserByID(e.r.ctx, uid)
-	if err != nil {
-		return id
-	}
-	return "@" + u.Username
-}
-
-func argsList(raw json.RawMessage, username func(string) string) string {
-	var args map[string]any
-	if json.Unmarshal(raw, &args) != nil || len(args) == 0 {
-		return ""
-	}
-	keys := make([]string, 0, len(args))
-	for k := range args {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	for _, k := range keys {
-		if userArgs[k] {
-			args[k] = resolveUsers(args[k], username)
-		}
-		v, _ := json.Marshal(args[k])
-		fmt.Fprintf(&b, "- %s: %s\n", k, code(strings.Trim(string(v), `"`), 200))
-	}
-	return b.String()
-}
-
-func resolveUsers(v any, username func(string) string) any {
-	switch t := v.(type) {
-	case string:
-		return username(t)
-	case []any:
-		for i, x := range t {
-			if s, ok := x.(string); ok {
-				t[i] = username(s)
-			}
-		}
-	}
-	return v
-}
-
-// code renders untrusted text as inline code so Mattermost shows no links, mentions or formatting.
-func code(s string, limit int) string {
-	s = strings.Join(strings.Fields(strings.ReplaceAll(s, "`", "'")), " ")
-	if r := []rune(s); len(r) > limit {
-		s = string(r[:limit]) + "…"
-	}
-	if s == "" {
-		return ""
-	}
-	return "`" + s + "`"
 }
 
 var (

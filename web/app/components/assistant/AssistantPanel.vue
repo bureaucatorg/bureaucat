@@ -2,7 +2,7 @@
 import { Bot, Check, ChevronsUpDown, Copy, ChevronRight, Loader2, SendHorizontal, MessageSquarePlus, MessagesSquare, Trash2, Pencil, X, CircleAlert, Paperclip, FileText, MapPin, Square } from "lucide-vue-next";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { toast } from "vue-sonner";
-import type { AssistantAction, AssistantAttachment } from "~/composables/useAssistant";
+import type { AssistantAttachment } from "~/composables/useAssistant";
 import { pageContextFromRoute, describePageContext } from "~/composables/useAssistant";
 import { renderAssistantMarkdown } from "~/utils/markdown";
 
@@ -14,7 +14,6 @@ const {
   conversations,
   current,
   messages,
-  actions,
   steps,
   busy,
   error,
@@ -27,7 +26,6 @@ const {
   fetchToolOutput,
   send,
   stop,
-  resolve,
 } = useAssistant();
 
 const { uploadFile } = useUploads();
@@ -44,8 +42,6 @@ const editingTitle = ref(false);
 const titleDraft = ref("");
 const titleInput = ref<{ $el: HTMLInputElement } | null>(null);
 const scroller = ref<HTMLElement | null>(null);
-
-const actionsByCall = computed(() => new Map(actions.value.map((a) => [a.tool_call_id, a])));
 
 const suggestions = [
   "What's assigned to me?",
@@ -183,17 +179,8 @@ async function removeCurrent() {
   await deleteConversation(current.value.id);
 }
 
-function statusClass(a: AssistantAction) {
-  return {
-    pending: "border-amber-500/40 bg-amber-500/5",
-    approved: "border-emerald-500/30",
-    rejected: "opacity-60",
-    failed: "border-destructive/40",
-  }[a.status];
-}
-
 watch(
-  () => [messages.value.length, actions.value.length, steps.value.length, busy.value],
+  () => [messages.value.length, steps.value.length, busy.value],
   async () => {
     await nextTick();
     scroller.value?.scrollTo({ top: scroller.value.scrollHeight });
@@ -311,7 +298,7 @@ watch(
         <Bot class="size-8 text-muted-foreground" />
         <p v-if="demo" class="text-sm text-muted-foreground">Pick a sample conversation from the list above.</p>
         <p v-else class="text-sm text-muted-foreground">
-          Ask about your tasks and projects. Any change needs your approval first.
+          Ask about your tasks and projects. Changes you ask for are made right away.
         </p>
         <div v-if="!demo" class="flex flex-col gap-2">
           <Button
@@ -390,73 +377,33 @@ watch(
           </div>
           <template v-else>
             <div v-if="m.content" class="prose max-w-none break-words text-sm" v-html="renderAssistantMarkdown(m.content)" />
-            <template v-for="tc in m.tool_calls" :key="tc.id">
-              <div
-                v-if="actionsByCall.get(tc.id)"
-                class="rounded-md border p-3 text-sm"
-                :class="statusClass(actionsByCall.get(tc.id)!)"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <p class="font-medium">{{ actionsByCall.get(tc.id)!.title }}</p>
-                  <Badge variant="outline" class="capitalize">{{ actionsByCall.get(tc.id)!.status }}</Badge>
-                </div>
-                <WorkflowActionPreview
-                  v-if="actionsByCall.get(tc.id)!.tool === 'save_workflow'"
-                  :action="actionsByCall.get(tc.id)!"
-                >
-                  <dl class="space-y-1">
-                    <div v-for="(v, k) in actionsByCall.get(tc.id)!.args" :key="k" class="flex gap-2">
+            <Collapsible v-for="tc in m.tool_calls" :key="tc.id" class="group" @update:open="loadToolOutput(tc.id, $event)">
+              <CollapsibleTrigger class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+                <CircleAlert v-if="tc.is_error" class="size-3 text-destructive" />
+                <Check v-else class="size-3" />
+                {{ toolLabel(tc.name) }}
+                <ChevronRight class="size-3 transition-transform group-data-[state=open]:rotate-90" />
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div class="mt-1 space-y-2 rounded-md border px-2.5 py-2 text-xs">
+                  <dl v-if="Object.keys(tc.args ?? {}).length" class="space-y-1">
+                    <div v-for="(v, k) in tc.args" :key="k" class="flex gap-2">
                       <dt class="shrink-0 text-muted-foreground">{{ toolLabel(String(k)) }}</dt>
                       <dd class="min-w-0 whitespace-pre-wrap break-words">{{ formatArg(v) }}</dd>
                     </div>
                   </dl>
-                </WorkflowActionPreview>
-                <dl v-else class="mt-2 space-y-1 text-xs">
-                  <div v-for="(v, k) in actionsByCall.get(tc.id)!.args" :key="k" class="flex gap-2">
-                    <dt class="shrink-0 text-muted-foreground">{{ toolLabel(String(k)) }}</dt>
-                    <dd class="min-w-0 whitespace-pre-wrap break-words">{{ formatArg(v) }}</dd>
-                  </div>
-                </dl>
-                <p v-if="actionsByCall.get(tc.id)!.result" class="mt-2 text-xs text-destructive">
-                  {{ actionsByCall.get(tc.id)!.result }}
-                </p>
-                <div v-if="actionsByCall.get(tc.id)!.status === 'pending' && !demo" class="mt-3 flex justify-end gap-2">
-                  <Button size="sm" variant="outline" :disabled="busy" @click="resolve(actionsByCall.get(tc.id)!, false)">
-                    Reject
-                  </Button>
-                  <Button size="sm" :disabled="busy" @click="resolve(actionsByCall.get(tc.id)!, true)">
-                    Approve
-                  </Button>
+                  <p v-if="!tc.has_output" class="text-muted-foreground">No output recorded.</p>
+                  <p v-else-if="toolOutputs[tc.id]?.loading" class="flex items-center gap-1.5 text-muted-foreground">
+                    <Loader2 class="size-3 animate-spin" /> Loading output…
+                  </p>
+                  <p v-else-if="toolOutputs[tc.id]?.failed" class="text-destructive">Could not load output.</p>
+                  <pre
+                    v-else-if="toolOutputs[tc.id]?.text !== undefined"
+                    class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 font-mono text-[11px]"
+                  >{{ formatOutput(toolOutputs[tc.id]!.text!) }}</pre>
                 </div>
-              </div>
-              <Collapsible v-else class="group" @update:open="loadToolOutput(tc.id, $event)">
-                <CollapsibleTrigger class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
-                  <CircleAlert v-if="tc.is_error" class="size-3 text-destructive" />
-                  <Check v-else class="size-3" />
-                  {{ toolLabel(tc.name) }}
-                  <ChevronRight class="size-3 transition-transform group-data-[state=open]:rotate-90" />
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <div class="mt-1 space-y-2 rounded-md border px-2.5 py-2 text-xs">
-                    <dl v-if="Object.keys(tc.args ?? {}).length" class="space-y-1">
-                      <div v-for="(v, k) in tc.args" :key="k" class="flex gap-2">
-                        <dt class="shrink-0 text-muted-foreground">{{ toolLabel(String(k)) }}</dt>
-                        <dd class="min-w-0 whitespace-pre-wrap break-words">{{ formatArg(v) }}</dd>
-                      </div>
-                    </dl>
-                    <p v-if="!tc.has_output" class="text-muted-foreground">No output recorded.</p>
-                    <p v-else-if="toolOutputs[tc.id]?.loading" class="flex items-center gap-1.5 text-muted-foreground">
-                      <Loader2 class="size-3 animate-spin" /> Loading output…
-                    </p>
-                    <p v-else-if="toolOutputs[tc.id]?.failed" class="text-destructive">Could not load output.</p>
-                    <pre
-                      v-else-if="toolOutputs[tc.id]?.text !== undefined"
-                      class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 font-mono text-[11px]"
-                    >{{ formatOutput(toolOutputs[tc.id]!.text!) }}</pre>
-                  </div>
-                </CollapsibleContent>
-              </Collapsible>
-            </template>
+              </CollapsibleContent>
+            </Collapsible>
             <Button
               v-if="m.content && !(busy && m.id === messages[messages.length - 1]?.id)"
               variant="ghost"

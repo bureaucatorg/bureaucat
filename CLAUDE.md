@@ -100,15 +100,14 @@ GET|PUT /api/v1/admin/settings/search  # typo_threshold (0.1-0.9, default 0.5)
 GET    /api/v1/assistant/status                              # Enabled + pinned model
 GET    /api/v1/assistant/conversations                       # List own conversations
 POST   /api/v1/assistant/conversations                       # Create conversation
-GET    /api/v1/assistant/conversations/:id                   # Messages + actions
+GET    /api/v1/assistant/conversations/:id                   # Messages
 GET    /api/v1/assistant/conversations/:id/tool-calls/:callId/output # Full tool output
 PATCH  /api/v1/assistant/conversations/:id                   # Rename conversation
 DELETE /api/v1/assistant/conversations/:id                   # Delete conversation
 POST   /api/v1/assistant/conversations/:id/messages          # Send message (SSE)
-POST   /api/v1/assistant/conversations/:id/actions/:actionId # Approve/reject write (SSE)
 ```
-The agent core lives in `internal/assistant` (channel-agnostic). Tools in `tools.go` map 1:1 to API routes and run in-process through the Echo router as the requesting user; write tools need user approval.
-`internal/mattermostbot` is the Mattermost adapter: the notification bot listens over WebSocket, maps the sender's email to a Bureaucat user, keys conversations by thread root + user, and takes `yes`/`no` replies for approvals. Outside DMs it only answers posts that @mention it, and passes up to 10 unseen top-level channel posts (or, in a thread, posts since the user's previous turn) as `Meta.Chat`, deduped by post ID. The `read_chat_history` local tool lets the agent read further back; a conversation holds at most 100 chat messages. Conversations with chat context require approval for every write.
+The agent core lives in `internal/assistant` (channel-agnostic). Tools in `tools.go` map 1:1 to API routes and run in-process through the Echo router as the requesting user. Writes run immediately, with no approval step; `Confirm` in the catalog only feeds the MCP `destructiveHint`.
+`internal/mattermostbot` is the Mattermost adapter: the notification bot listens over WebSocket, maps the sender's email to a Bureaucat user, and keys conversations by thread root + user. Outside DMs it only answers posts that @mention it, and passes up to 10 unseen top-level channel posts (or, in a thread, posts since the user's previous turn) as `Meta.Chat`, deduped by post ID. The `read_chat_history` local tool lets the agent read further back; a conversation holds at most 100 chat messages.
 Files: posts' `metadata.files` ride along as `ChatFile`s (in `Meta.Chat` messages, or `Meta.Files` for the user's own post), metadata only. The `fetch_chat_file` local tool downloads one shown file on request into an upload owned by the asker (`MAX_UPLOAD_SIZE` cap, reused per conversation), which attach tools then accept. The core `read_file` tool (web chat too) reads a conversation upload only when asked: text is inlined (50k runes), images/PDFs are re-sent from storage as native provider blocks (`internal/assistant/files.go`), stripped with a note if the model rejects them.
 `read_attachment` (`internal/assistant/attachments.go`) reads a file on a task or comment in the assistant, Mattermost bot, MCP and CLI. It isn't in the catalog because it spans two routes: it finds the file through the project's attachment list route, so project access applies, and a PAT needs Tasks and Uploads read. MCP returns images as image content (5 MB) and PDFs as an embedded resource (10 MB); the CLI saves any file type to disk and never overwrites.
 

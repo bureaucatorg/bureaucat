@@ -60,16 +60,6 @@ export interface AssistantMessage {
   created_at: string;
 }
 
-export interface AssistantAction {
-  id: string;
-  tool_call_id: string;
-  tool: string;
-  title: string;
-  args: Record<string, unknown>;
-  status: "pending" | "approved" | "rejected" | "failed";
-  result?: string;
-}
-
 export interface AssistantConversation {
   id: string;
   title: string;
@@ -77,12 +67,11 @@ export interface AssistantConversation {
 }
 
 interface AssistantEvent {
-  type: "step" | "message" | "pending" | "action" | "error" | "done";
+  type: "step" | "message" | "error" | "done";
   text?: string;
   tool?: string;
   status?: "running" | "done" | "error";
   write?: boolean;
-  action?: AssistantAction;
 }
 
 export interface AssistantStep {
@@ -151,7 +140,6 @@ const open = ref(false);
 const conversations = ref<AssistantConversation[]>([]);
 const current = ref<AssistantConversation | null>(null);
 const messages = ref<AssistantMessage[]>([]);
-const actions = ref<AssistantAction[]>([]);
 const steps = ref<AssistantStep[]>([]);
 const busy = ref(false);
 const error = ref("");
@@ -225,7 +213,6 @@ export function useAssistant() {
       current.value = { id: data.id, title: data.title, updated_at: data.updated_at };
       rememberConversation(data.id);
       messages.value = data.messages;
-      actions.value = data.actions;
     } catch {
       error.value = "Network error";
     }
@@ -235,7 +222,6 @@ export function useAssistant() {
     current.value = null;
     rememberConversation(null);
     messages.value = [];
-    actions.value = [];
     steps.value = [];
     error.value = "";
   }
@@ -284,9 +270,6 @@ export function useAssistant() {
       current.value = await res.json();
       rememberConversation(current.value!.id);
     }
-    for (const a of actions.value) {
-      if (a.status === "pending") a.status = "rejected";
-    }
     messages.value.push({
       id: `local-${Date.now()}`,
       role: "user",
@@ -301,12 +284,6 @@ export function useAssistant() {
       upload_ids: attachments.map((a) => a.upload_id),
       meta,
     });
-  }
-
-  async function resolve(action: AssistantAction, approve: boolean) {
-    if (busy.value || !current.value) return;
-    error.value = "";
-    await stream(`/conversations/${current.value.id}/actions/${action.id}`, { approve });
   }
 
   function stop() {
@@ -376,14 +353,6 @@ export function useAssistant() {
           created_at: new Date().toISOString(),
         });
         break;
-      case "pending":
-        if (ev.action) actions.value.push(ev.action);
-        break;
-      case "action": {
-        const i = actions.value.findIndex((a) => a.id === ev.action?.id);
-        if (i >= 0 && ev.action) actions.value[i] = ev.action;
-        break;
-      }
       case "error":
         error.value = ev.text || "Assistant error";
         break;
@@ -398,7 +367,6 @@ export function useAssistant() {
     conversations,
     current,
     messages,
-    actions,
     steps,
     busy,
     error,
@@ -413,6 +381,5 @@ export function useAssistant() {
     fetchToolOutput,
     send,
     stop,
-    resolve,
   };
 }

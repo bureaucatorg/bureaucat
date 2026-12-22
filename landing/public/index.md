@@ -22,7 +22,7 @@ BureauCat is an open-source task manager and project management tool that ships 
 
 ## Also included
 
-- **AI assistant:** Ask in plain words. It files and updates tasks as you, and asks before risky changes. Cloud or local models.
+- **AI assistant:** Ask in plain words. It files and updates tasks as you, with your permissions. Cloud or local models.
 - **MCP server:** The same tools in Claude Code, Codex and other MCP clients, with a personal token.
 - **Workflows:** Allowed transitions, who may move a task, auto-assign on entering a state.
 - **Templates:** Typed, required fields that render into the description.

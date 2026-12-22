@@ -49,7 +49,7 @@
 
 ## Features
 
-- **AI assistant** that files and updates tasks as you and asks before risky changes. Works with Anthropic, OpenAI, OpenRouter, AWS Bedrock or any OpenAI-compatible endpoint (Ollama, vLLM, llama.cpp)
+- **AI assistant** that files and updates tasks as you, with your permissions. Works with Anthropic, OpenAI, OpenRouter, AWS Bedrock or any OpenAI-compatible endpoint (Ollama, vLLM, llama.cpp)
 - **MCP server** so Claude Code, Codex and other MCP clients can manage tasks with a personal access token
 - **Tamper-evident audit log**: append-only, every entry SHA-256 hash-chained to the previous one, verifiable in one click
 - **Projects and tasks** with numbered keys (e.g. `DEVOPS-123`), priorities, labels, assignees, followers, subtasks and blockers

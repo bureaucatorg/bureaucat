@@ -103,7 +103,7 @@ interface Shared {
 const typed = (el: SVGElement, text: string, f: number) => setText(el, text.slice(0, Math.round(text.length * clamp(f))));
 const arrowHead = (cls = "fill-foreground/50") => h("path", { d: "M0 0 L-9 -5 L-9 5 Z", class: cls });
 
-// ─── § 01 · Meet the cat: the assistant files work, and asks before it deletes ───
+// ─── § 01 · Meet the cat: the assistant files work and cleans up ───
 function sceneAssistant(): Scene {
   const root = h("g");
   const PX = 190;
@@ -153,31 +153,19 @@ function sceneAssistant(): Scene {
   root.append(created);
 
   const msg2 = userMsg(308, "Also delete the duplicate, DEVOPS-772.");
-  const AY = 362;
-  const head = mono(L + 16, AY + 24, 10.5, "NEEDS YOUR APPROVAL", "fill-amber-700 dark:fill-amber-400", { "letter-spacing": 1.5, "font-weight": 700 });
-  const approveBtn = h("g", {}, [
-    h("rect", { x: L + 16, y: AY + 56, width: 92, height: 28, rx: 7, class: "fill-amber-500" }),
-    sans(L + 62, AY + 75, 13, "Approve", "fill-amber-950", { "text-anchor": "middle", "font-weight": 600 }),
+  const delTool = tool(362, "delete_task");
+  const deleted = h("g", {}, [
+    card(L, 398, 330, 60, 10),
+    mono(L + 16, 420, 11, "DEVOPS-772", "fill-muted-foreground"),
+    sans(L + 16, 444, 14, "Laptop for Kiran", "fill-muted-foreground", { "font-weight": 600, "text-decoration": "line-through" }),
+    mono(L + 314, 433, 11.5, "✓ deleted", "fill-emerald-700 dark:fill-emerald-400", { "text-anchor": "end", "font-weight": 600 }),
   ]);
-  const rejectBtn = h("g", {}, [
-    h("rect", { x: L + 118, y: AY + 56, width: 80, height: 28, rx: 7, class: "fill-card stroke-border", "stroke-width": 1.2 }),
-    sans(L + 158, AY + 75, 13, "Reject", "fill-foreground", { "text-anchor": "middle", "font-weight": 500 }),
-  ]);
-  const resolved = mono(L + 16, AY + 75, 11.5, "✓ approved · DEVOPS-772 deleted", "fill-emerald-700 dark:fill-emerald-400", { "font-weight": 600 });
-  const approval = h("g", {}, [
-    card(L, AY, 380, 100, 10, "fill-card stroke-amber-500/60"),
-    head,
-    sans(L + 16, AY + 46, 14, "delete_task · DEVOPS-772", "fill-foreground", { "font-weight": 600 }),
-    approveBtn,
-    rejectBtn,
-    resolved,
-  ]);
-  root.append(approval);
+  root.append(deleted);
 
   const chLabel = mono(L, 494, 10.5, "SAME CAT, ALSO IN", "fill-muted-foreground", { "letter-spacing": 1.5 });
   root.append(chLabel);
   let cx = L;
-  const channels = ["Web chat", "Mattermost · reply yes / no", "MCP · Claude Code, Codex"].map((name) => {
+  const channels = ["Web chat", "Mattermost", "MCP · Claude Code, Codex"].map((name) => {
     const w = name.length * 6.6 + 22;
     const g = h("g", {}, [
       h("rect", { x: cx, y: 506, width: w, height: 26, rx: 13, class: "fill-amber-500/10 stroke-amber-500/40", "stroke-width": 1 }),
@@ -188,10 +176,6 @@ function sceneAssistant(): Scene {
     return g;
   });
 
-  const cursor = h("path", { d: "M0 0 V17 L4.5 13 L7.5 20 L10.5 18.8 L7.5 12 H13 Z", class: "fill-foreground stroke-card", "stroke-width": 1.2, "stroke-linejoin": "round" });
-  root.append(cursor);
-
-  let wasResolved: boolean | null = null;
   return {
     root,
     update(p) {
@@ -208,25 +192,10 @@ function sceneAssistant(): Scene {
 
       op(msg2.g, range(p, 0.46, 0.49));
       typed(msg2.t, msg2.text, range(p, 0.47, 0.56));
-      const af = range(p, 0.57, 0.62);
-      tf(approval, 0, (1 - easeBack(af)) * 18);
-      op(approval, af);
-
-      const move = easeInOut(range(p, 0.62, 0.7));
-      tf(cursor, lerp(PX + PW - 60, L + 70, move), lerp(540, AY + 72, move));
-      op(cursor, range(p, 0.6, 0.63) * (1 - range(p, 0.78, 0.82)));
-      const press = range(p, 0.7, 0.73);
-      about(approveBtn, L + 62, AY + 70, 1 - Math.sin(press * Math.PI) * 0.08);
-
-      const done = p >= 0.73;
-      if (done !== wasResolved) {
-        wasResolved = done;
-        setText(head, done ? "APPROVED" : "NEEDS YOUR APPROVAL");
-      }
-      const gone = 1 - range(p, 0.73, 0.76);
-      op(approveBtn, gone);
-      op(rejectBtn, gone);
-      op(resolved, range(p, 0.74, 0.78));
+      op(delTool, range(p, 0.58, 0.61));
+      const df = range(p, 0.66, 0.73);
+      tf(deleted, 0, (1 - easeBack(df)) * 18);
+      op(deleted, df);
 
       op(chLabel, range(p, 0.8, 0.84));
       channels.forEach((g, i) => {

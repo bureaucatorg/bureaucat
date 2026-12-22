@@ -27,7 +27,6 @@ type chatSeed struct {
 	pool   *pgxpool.Pool
 	client *apiClient
 	demo   uuid.UUID
-	admin  uuid.UUID
 	conv   uuid.UUID
 	at     time.Time
 }
@@ -46,7 +45,7 @@ func (t chatTaskRow) link() string {
 	return fmt.Sprintf("[%s-%d](/projects/%s/tasks/%d)", t.key, t.num, t.key, t.num)
 }
 
-func seedShowcaseChats(ctx context.Context, pool *pgxpool.Pool, client *apiClient, demoEmail, demoPassword string, demoID, adminID uuid.UUID) error {
+func seedShowcaseChats(ctx context.Context, pool *pgxpool.Pool, client *apiClient, demoEmail, demoPassword string, demoID uuid.UUID) error {
 	resp, err := client.post("/api/v1/signin", map[string]string{"identifier": demoEmail, "password": demoPassword})
 	if err != nil {
 		return err
@@ -60,10 +59,9 @@ func seedShowcaseChats(ctx context.Context, pool *pgxpool.Pool, client *apiClien
 		pool:   pool,
 		client: &apiClient{baseURL: client.baseURL, http: client.http, token: auth.AccessToken},
 		demo:   demoID,
-		admin:  adminID,
 		at:     time.Now().UTC().Add(-6 * time.Hour),
 	}
-	for _, chat := range []func() error{s.chatRejectedDelete, s.chatWorkflowProposal, s.chatCreateTask, s.chatOpenRequests, s.chatMyTasks} {
+	for _, chat := range []func() error{s.chatCreateTask, s.chatOpenRequests, s.chatMyTasks} {
 		if err := chat(); err != nil {
 			return err
 		}
@@ -148,28 +146,7 @@ func (s *chatSeed) read(text, name string, args map[string]any) error {
 	return s.message("tool", out, nil, call.ID, name)
 }
 
-// action stores a write the assistant proposed, as an approval card in the given state.
-func (s *chatSeed) action(text, name string, args map[string]any, status, result string) error {
-	call := toolCall(name, args)
-	if err := s.message("assistant", text, []assistant.ToolCall{call}, "", ""); err != nil {
-		return err
-	}
-	var resolved *time.Time
-	if status != "pending" {
-		r := s.tick(40 * time.Second)
-		resolved = &r
-	}
-	if _, err := s.pool.Exec(s.ctx, `INSERT INTO assistant_actions (conversation_id, tool_call_id, tool_name, args, status, result, created_at, resolved_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, s.conv, call.ID, name, mustJSON(args), status, result, s.at, resolved); err != nil {
-		return err
-	}
-	if status == "pending" {
-		return nil
-	}
-	return s.message("tool", result, nil, call.ID, name)
-}
-
-// write runs an approved write as the demo user and records the card with the real result.
+// write runs a write tool as the demo user and records the call with its real result.
 func (s *chatSeed) write(text, name string, args map[string]any) (map[string]any, error) {
 	var tool *assistant.Tool
 	for _, t := range assistant.Catalog() {
@@ -198,7 +175,11 @@ func (s *chatSeed) write(text, name string, args map[string]any) (map[string]any
 	if err := json.Unmarshal(out, &res); err != nil {
 		return nil, err
 	}
-	return res, s.action(text, name, args, "approved", string(out))
+	call := toolCall(name, args)
+	if err := s.message("assistant", text, []assistant.ToolCall{call}, "", ""); err != nil {
+		return nil, err
+	}
+	return res, s.message("tool", string(out), nil, call.ID, name)
 }
 
 func (s *chatSeed) tasks(sql string, args ...any) ([]chatTaskRow, error) {
@@ -534,7 +515,7 @@ func (s *chatSeed) chatCreateTask() error {
 	for due.Weekday() != time.Friday || !due.After(s.at) {
 		due = due.Add(24 * time.Hour)
 	}
-	parent, err := s.write("Here's the task. Approve it and I'll create it.", "create_task", map[string]any{
+	parent, err := s.write("", "create_task", map[string]any{
 		"project_key": "INFRA",
 		"title":       "Rotate staging Postgres credentials",
 		"description": "Rotate the application and replication users on the staging Postgres cluster and update the secrets store.\n\n- Generate new passwords\n- Update the secrets store\n- Revoke the old credentials once services are healthy",
@@ -570,96 +551,6 @@ func (s *chatSeed) chatCreateTask() error {
 		return fmt.Errorf("create_task: no task_number in response")
 	}
 	if err := s.message("assistant", fmt.Sprintf("Added [INFRA-%d](/projects/INFRA/tasks/%d) as a subtask of %s.", int(sub), int(sub), link), nil, "", ""); err != nil {
-		return err
-	}
-	return s.finish()
-}
-
-func (s *chatSeed) chatRejectedDelete() error {
-	cancelled, err := s.tasks(taskSQL + `p.project_key = 'INFRA' AND s.state_type = 'cancelled' ORDER BY t.task_number LIMIT 1`)
-	if err != nil || len(cancelled) == 0 {
-		return err
-	}
-	t := cancelled[0]
-	args := map[string]any{"project_key": t.key, "task_number": t.num}
-	if err := s.start("Clean up the cancelled root access request"); err != nil {
-		return err
-	}
-	if err := s.user("Clean up the cancelled root access request in INFRA, we don't need it anymore."); err != nil {
-		return err
-	}
-	if err := s.read("", "get_task", args); err != nil {
-		return err
-	}
-	if err := s.action(fmt.Sprintf("%s (%s) is cancelled. I'll delete it along with its comments and history.", t.link(), t.title),
-		"delete_task", args, "rejected", "The user rejected this action."); err != nil {
-		return err
-	}
-	if err := s.user("Actually keep it, we may need it for the audit trail."); err != nil {
-		return err
-	}
-	if err := s.message("assistant", fmt.Sprintf("No problem, %s stays as it is. It's cancelled, so it won't show up in open task lists.", t.link()), nil, "", ""); err != nil {
-		return err
-	}
-	return s.finish()
-}
-
-func (s *chatSeed) chatWorkflowProposal() error {
-	rows, err := s.pool.Query(s.ctx, `SELECT s.id, s.name, s.is_default FROM project_states s JOIN projects p ON p.id = s.project_id
-		WHERE p.project_key = 'SEC' ORDER BY s.position`)
-	if err != nil {
-		return err
-	}
-	type state struct {
-		id        uuid.UUID
-		name      string
-		isDefault bool
-	}
-	var states []state
-	for rows.Next() {
-		var st state
-		if err := rows.Scan(&st.id, &st.name, &st.isDefault); err != nil {
-			rows.Close()
-			return err
-		}
-		states = append(states, st)
-	}
-	rows.Close()
-	if len(states) < 2 {
-		return nil
-	}
-
-	cfgStates := make([]map[string]any, len(states))
-	var transitions []map[string]any
-	for i, st := range states {
-		cfgStates[i] = map[string]any{"state_id": st.id, "is_entry": st.isDefault, "pos_x": float64(i * 240), "pos_y": 0.0,
-			"add_assignees": []uuid.UUID{}, "remove_assignees": []uuid.UUID{}}
-		if i == 0 {
-			continue
-		}
-		prev := states[i-1]
-		movers := []uuid.UUID{}
-		if prev.name == "Approval Pending" {
-			movers = []uuid.UUID{s.admin}
-		}
-		transitions = append(transitions,
-			map[string]any{"from_state_id": prev.id, "to_state_id": st.id, "allow_assignees": false, "allow_creator": false, "mover_ids": movers},
-			map[string]any{"from_state_id": st.id, "to_state_id": prev.id, "allow_assignees": false, "allow_creator": false, "mover_ids": []uuid.UUID{}})
-	}
-	cfg := map[string]any{"project_key": "SEC", "states": cfgStates, "transitions": transitions}
-
-	if err := s.start("Add an approval step to the SEC workflow"); err != nil {
-		return err
-	}
-	if err := s.user("Set up a workflow for SEC so only Ada can move requests out of Approval Pending."); err != nil {
-		return err
-	}
-	if err := s.read("", "get_workflow", map[string]any{"project_key": "SEC"}); err != nil {
-		return err
-	}
-	text := "SEC has no workflow yet. Here's a linear one following the existing states. Requests can move one step forward or back, " +
-		"and only **Ada Lovelace** can move them out of **Approval Pending**. Review the changes below and approve to save it."
-	if err := s.action(text, "save_workflow", cfg, "pending", ""); err != nil {
 		return err
 	}
 	return s.finish()

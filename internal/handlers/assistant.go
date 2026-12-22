@@ -42,11 +42,6 @@ type AssistantMessageRequest struct {
 	Meta      assistant.Meta `json:"meta"`
 }
 
-// AssistantActionRequest approves or rejects a pending write.
-type AssistantActionRequest struct {
-	Approve bool `json:"approve"`
-}
-
 // GetStatus returns whether the assistant is enabled.
 //
 //	@Summary		Assistant status
@@ -219,7 +214,7 @@ func (h *AssistantHandler) GetToolOutput(c *echo.Context) error {
 // SendMessage posts a user message and streams agent events as server-sent events.
 //
 //	@Summary		Send assistant message
-//	@Description	Streams events (step, message, pending, action, error, done) as text/event-stream.
+//	@Description	Streams events (step, message, error, done) as text/event-stream.
 //	@Tags			Assistant
 //	@Accept			json
 //	@Produce		text/event-stream
@@ -243,36 +238,6 @@ func (h *AssistantHandler) SendMessage(c *echo.Context) error {
 	}
 	return h.stream(c, func(ctx context.Context, emit assistant.Emitter) error {
 		return h.service.Send(ctx, userID, convID, text, req.UploadIDs, assistant.Meta{Page: req.Meta.Page}, emit)
-	})
-}
-
-// ResolveAction approves or rejects a pending write and streams the resumed run.
-//
-//	@Summary		Resolve assistant action
-//	@Tags			Assistant
-//	@Accept			json
-//	@Produce		text/event-stream
-//	@Param			id			path	string					true	"Conversation ID"
-//	@Param			actionId	path	string					true	"Action ID"
-//	@Param			body		body	AssistantActionRequest	true	"Decision"
-//	@Success		200
-//	@Security		BearerAuth
-//	@Router			/assistant/conversations/{id}/actions/{actionId} [post]
-func (h *AssistantHandler) ResolveAction(c *echo.Context) error {
-	userID, convID, err := conversationParams(c)
-	if err != nil {
-		return err
-	}
-	actionID, err := uuid.Parse(c.Param("actionId"))
-	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid action ID")
-	}
-	var req AssistantActionRequest
-	if err := c.Bind(&req); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
-	}
-	return h.stream(c, func(ctx context.Context, emit assistant.Emitter) error {
-		return h.service.Resolve(ctx, userID, convID, actionID, req.Approve, emit)
 	})
 }
 

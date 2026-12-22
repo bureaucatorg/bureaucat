@@ -120,7 +120,6 @@ type Querier interface {
 	// A nil actor_id (git-driven activity) is stored as NULL. queue_webhook also queues the row for
 	// outgoing webhooks in the same statement, if a workspace involved has an enabled one.
 	CreateActivityLog(ctx context.Context, arg CreateActivityLogParams) (uuid.UUID, error)
-	CreateAssistantAction(ctx context.Context, arg CreateAssistantActionParams) (AssistantAction, error)
 	CreateAssistantConversation(ctx context.Context, arg CreateAssistantConversationParams) (AssistantConversation, error)
 	CreateAssistantMattermostThread(ctx context.Context, arg CreateAssistantMattermostThreadParams) error
 	CreateAssistantMessage(ctx context.Context, arg CreateAssistantMessageParams) (AssistantMessage, error)
@@ -195,7 +194,6 @@ type Querier interface {
 	// ==================== TASK FOLLOWERS ====================
 	FollowTask(ctx context.Context, arg FollowTaskParams) error
 	GetAdminUserDetail(ctx context.Context, id uuid.UUID) (GetAdminUserDetailRow, error)
-	GetAssistantAction(ctx context.Context, arg GetAssistantActionParams) (AssistantAction, error)
 	GetAssistantConversation(ctx context.Context, arg GetAssistantConversationParams) (AssistantConversation, error)
 	GetAssistantMattermostThread(ctx context.Context, arg GetAssistantMattermostThreadParams) (uuid.UUID, error)
 	GetAssistantToolOutput(ctx context.Context, arg GetAssistantToolOutputParams) (string, error)
@@ -295,7 +293,6 @@ type Querier interface {
 	// Filtered list and count are now built dynamically by internal/store/tasks_filter.go
 	// from a FilterTree. The projection here is documented for reference by that runner.
 	ListAssigneesForTasks(ctx context.Context, taskIds []uuid.UUID) ([]ListAssigneesForTasksRow, error)
-	ListAssistantActions(ctx context.Context, conversationID uuid.UUID) ([]AssistantAction, error)
 	ListAssistantConversations(ctx context.Context, userID uuid.UUID) ([]AssistantConversation, error)
 	ListAssistantMessages(ctx context.Context, conversationID uuid.UUID) ([]AssistantMessage, error)
 	ListAttachmentsByEntity(ctx context.Context, arg ListAttachmentsByEntityParams) ([]ListAttachmentsByEntityRow, error)
@@ -331,7 +328,6 @@ type Querier interface {
 	ListModuleTasks(ctx context.Context, arg ListModuleTasksParams) ([]ListModuleTasksRow, error)
 	// A recipient's notifications, newest first, with task/project/actor display fields.
 	ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error)
-	ListPendingAssistantActions(ctx context.Context, conversationID uuid.UUID) ([]AssistantAction, error)
 	ListPersonalAccessTokenProjectsByUser(ctx context.Context, userID uuid.UUID) ([]ListPersonalAccessTokenProjectsByUserRow, error)
 	ListPersonalAccessTokensByUser(ctx context.Context, userID uuid.UUID) ([]ListPersonalAccessTokensByUserRow, error)
 	ListProjectCycles(ctx context.Context, arg ListProjectCyclesParams) ([]ListProjectCyclesRow, error)
@@ -495,7 +491,6 @@ type Querier interface {
 	RenameAssistantConversation(ctx context.Context, arg RenameAssistantConversationParams) (int64, error)
 	// Pass a JSON array of {id, new_position} objects.
 	ReorderProjectViews(ctx context.Context, arg ReorderProjectViewsParams) error
-	ResolveAssistantAction(ctx context.Context, arg ResolveAssistantActionParams) (AssistantAction, error)
 	// Tasks named by "KEY-NUM" refs in projects the connection covers.
 	ResolveGitTaskRefs(ctx context.Context, arg ResolveGitTaskRefsParams) ([]ResolveGitTaskRefsRow, error)
 	RestoreProject(ctx context.Context, id uuid.UUID) error

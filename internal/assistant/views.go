@@ -41,20 +41,9 @@ type ToolCallView struct {
 
 var toolErrorRe = regexp.MustCompile(`^HTTP [45]\d\d:`)
 
-type ActionView struct {
-	ID         uuid.UUID       `json:"id"`
-	ToolCallID string          `json:"tool_call_id"`
-	Tool       string          `json:"tool"`
-	Title      string          `json:"title"`
-	Args       json.RawMessage `json:"args"`
-	Status     string          `json:"status"`
-	Result     string          `json:"result,omitempty"`
-}
-
 type ConversationDetail struct {
 	ConversationView
 	Messages []MessageView `json:"messages"`
-	Actions  []ActionView  `json:"actions"`
 }
 
 func (s *Service) ListConversations(ctx context.Context, userID uuid.UUID) ([]ConversationView, error) {
@@ -111,7 +100,7 @@ func (s *Service) RenameConversation(ctx context.Context, userID, convID uuid.UU
 	return title, nil
 }
 
-// GetConversation returns user/assistant messages (tool output is omitted) and all actions.
+// GetConversation returns user/assistant messages (tool output is omitted).
 func (s *Service) GetConversation(ctx context.Context, userID, convID uuid.UUID) (ConversationDetail, error) {
 	conv, err := s.store.GetAssistantConversation(ctx, store.GetAssistantConversationParams{ID: convID, UserID: userID})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -124,15 +113,10 @@ func (s *Service) GetConversation(ctx context.Context, userID, convID uuid.UUID)
 	if err != nil {
 		return ConversationDetail{}, err
 	}
-	actions, err := s.store.ListAssistantActions(ctx, convID)
-	if err != nil {
-		return ConversationDetail{}, err
-	}
 
 	detail := ConversationDetail{
 		ConversationView: conversationView(conv),
 		Messages:         []MessageView{},
-		Actions:          make([]ActionView, 0, len(actions)),
 	}
 	outputs := map[string]string{}
 	for _, r := range rows {
@@ -161,9 +145,6 @@ func (s *Service) GetConversation(ctx context.Context, userID, convID uuid.UUID)
 			CreatedAt:   r.CreatedAt.Time,
 		})
 	}
-	for _, a := range actions {
-		detail.Actions = append(detail.Actions, *actionView(a))
-	}
 	return detail, nil
 }
 
@@ -185,24 +166,4 @@ func (s *Service) ToolOutput(ctx context.Context, userID, convID uuid.UUID, call
 
 func conversationView(c store.AssistantConversation) ConversationView {
 	return ConversationView{ID: c.ID, Title: c.Title, UpdatedAt: c.UpdatedAt.Time}
-}
-
-func actionView(a store.AssistantAction) *ActionView {
-	title := a.ToolName
-	if t := toolByName(a.ToolName); t != nil {
-		title = t.Title
-	}
-	result := ""
-	if a.Status == "failed" {
-		result = truncate(a.Result, 500)
-	}
-	return &ActionView{
-		ID:         a.ID,
-		ToolCallID: a.ToolCallID,
-		Tool:       a.ToolName,
-		Title:      title,
-		Args:       json.RawMessage(a.Args),
-		Status:     a.Status,
-		Result:     result,
-	}
 }
