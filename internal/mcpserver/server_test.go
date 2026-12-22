@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"bureaucat/internal/assistant"
 	"bureaucat/internal/auth"
 )
@@ -60,6 +62,20 @@ func TestAllowedTools(t *testing.T) {
 	}
 	if len(rw)+2 != len(assistant.Catalog()) {
 		t.Errorf("read_write should expose every catalog tool except the 2 upload tools, got %d of %d", len(rw), len(assistant.Catalog()))
+	}
+}
+
+func TestFileContent(t *testing.T) {
+	if got := fileContent("hi", nil); len(got) != 1 {
+		t.Errorf("text only = %d parts, want 1", len(got))
+	}
+	img := fileContent("hi", &assistant.FileData{MimeType: "image/png", Data: []byte("x")})
+	if c, ok := img[len(img)-1].(*mcp.ImageContent); !ok || c.MIMEType != "image/png" || string(c.Data) != "x" {
+		t.Errorf("image content = %+v", img)
+	}
+	pdf := fileContent("hi", &assistant.FileData{MimeType: "application/pdf", Data: []byte("x")})
+	if c, ok := pdf[len(pdf)-1].(*mcp.EmbeddedResource); !ok || c.Resource.MIMEType != "application/pdf" || string(c.Resource.Blob) != "x" {
+		t.Errorf("pdf content = %+v", pdf)
 	}
 }
 

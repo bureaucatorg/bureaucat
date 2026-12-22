@@ -722,7 +722,8 @@ WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListTaskComments :many
 SELECT c.id, c.task_id, c.content, c.version, c.created_by, c.created_at, c.updated_at, c.deleted_at,
-       u.username, u.first_name, u.last_name, u.avatar_url
+       u.username, u.first_name, u.last_name, u.avatar_url,
+       (SELECT COUNT(*) FROM attachments a WHERE a.entity_type = 'comment' AND a.entity_id = c.id)::int AS attachment_count
 FROM comments c
 JOIN users u ON c.created_by = u.id
 WHERE c.task_id = $1 AND c.deleted_at IS NULL

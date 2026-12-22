@@ -4,6 +4,7 @@ package mcpserver
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -53,7 +54,28 @@ func newServer(svc *assistant.Service, user store.GetUserByIDRow, grant *auth.PA
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out}}, IsError: isErr}, nil
 		})
 	}
+	if assistant.AttachmentToolAllowed(grant) {
+		server.AddTool(toMCPTool(assistant.AttachmentTool()), func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			text, file, isErr := svc.ReadAttachment(auth.WithPATGrant(ctx, grant), user, req.Params.Arguments, auth.ViaMCP)
+			return &mcp.CallToolResult{Content: fileContent(text, file), IsError: isErr}, nil
+		})
+	}
 	return server
+}
+
+func fileContent(text string, file *assistant.FileData) []mcp.Content {
+	content := []mcp.Content{&mcp.TextContent{Text: text}}
+	if file == nil {
+		return content
+	}
+	if strings.HasPrefix(file.MimeType, "image/") {
+		return append(content, &mcp.ImageContent{Data: file.Data, MIMEType: file.MimeType})
+	}
+	return append(content, &mcp.EmbeddedResource{Resource: &mcp.ResourceContents{
+		URI:      "bureaucat://uploads/" + file.UploadID.String(),
+		MIMEType: file.MimeType,
+		Blob:     file.Data,
+	}})
 }
 
 // allowedTools drops tools that need a chat upload or a permission the grant lacks.

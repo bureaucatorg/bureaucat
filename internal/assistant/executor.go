@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -87,26 +88,10 @@ func (e *executor) run(ctx context.Context, user store.GetUserByIDRow, tool *Too
 	if err != nil {
 		return err.Error(), true
 	}
-	var reqBody io.Reader
-	if body != nil {
-		reqBody = bytes.NewReader(body)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, tool.Method, target, reqBody)
+	rec, err := e.do(ctx, user, tool.Method, target, body, via)
 	if err != nil {
 		return err.Error(), true
 	}
-	token, _, err := e.auth.GenerateToolToken(user.ID, user.Username, user.UserType, via)
-	if err != nil {
-		return "failed to authenticate tool call", true
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	req.RemoteAddr = "127.0.0.1:0"
-
-	rec := httptest.NewRecorder()
-	e.router.ServeHTTP(rec, req)
-
 	out := truncate(rec.Body.String(), maxToolOutput)
 	if rec.Code >= 400 {
 		return fmt.Sprintf("HTTP %d: %s", rec.Code, out), true
@@ -115,6 +100,30 @@ func (e *executor) run(ctx context.Context, user store.GetUserByIDRow, tool *Too
 		out = fmt.Sprintf("HTTP %d: ok", rec.Code)
 	}
 	return out, false
+}
+
+// do sends one request through the router as the user and returns the full response.
+func (e *executor) do(ctx context.Context, user store.GetUserByIDRow, method, target string, body []byte, via string) (*httptest.ResponseRecorder, error) {
+	var reqBody io.Reader
+	if body != nil {
+		reqBody = bytes.NewReader(body)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, target, reqBody)
+	if err != nil {
+		return nil, err
+	}
+	token, _, err := e.auth.GenerateToolToken(user.ID, user.Username, user.UserType, via)
+	if err != nil {
+		return nil, errors.New("failed to authenticate tool call")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "127.0.0.1:0"
+
+	rec := httptest.NewRecorder()
+	e.router.ServeHTTP(rec, req)
+	return rec, nil
 }
 
 func scalar(v any) string {

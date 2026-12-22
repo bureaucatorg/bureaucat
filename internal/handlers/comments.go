@@ -47,6 +47,9 @@ type CommentResponse struct {
 	AvatarURL *string   `json:"avatar_url,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// Only set when listing comments.
+	AttachmentCount *int32 `json:"attachment_count,omitempty"`
 }
 
 // CreateCommentRequest represents the request to create a comment.
@@ -134,6 +137,8 @@ func (h *CommentHandler) ListComments(c *echo.Context) error {
 			AvatarURL: textToStringPtr(cm.AvatarUrl),
 			CreatedAt: cm.CreatedAt.Time,
 			UpdatedAt: cm.UpdatedAt.Time,
+
+			AttachmentCount: &cm.AttachmentCount,
 		}
 	}
 

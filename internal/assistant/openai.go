@@ -86,7 +86,7 @@ func (p *openAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 				}
 			}
 			if len(parts) > 0 {
-				intro := map[string]any{"type": "text", "text": "[Files returned by read_file, in order.]"}
+				intro := map[string]any{"type": "text", "text": "[Files returned by the tool calls above, in order.]"}
 				msgs = append(msgs, oaiMessage{Role: "user", Content: append([]map[string]any{intro}, parts...)})
 			}
 		}

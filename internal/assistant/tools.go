@@ -364,14 +364,16 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 		Params: []Param{pProject, pTask, pathStr("link_id", "Link UUID")}},
 
 	// Attachments. upload_id must be a file the user attached in this chat (enforced in agent.go).
-	{Name: "list_task_attachments", Title: "List task attachments", Description: "Files attached to a task.", Method: http.MethodGet, Path: ppt + "/attachments", Params: []Param{pProject, pTask}},
+	{Name: "list_task_attachments", Title: "List task attachments", Description: "Files attached to a task itself. Files on its comments are listed by list_comment_attachments.", Method: http.MethodGet, Path: ppt + "/attachments", Params: []Param{pProject, pTask}},
+	{Name: "list_comment_attachments", Title: "List comment attachments", Description: "Files attached to a comment.", Method: http.MethodGet, Path: ppt + "/comments/{comment_id}/attachments",
+		Params: []Param{pProject, pTask, pathStr("comment_id", "Comment UUID")}},
 	{Name: "attach_file_to_task", Title: "Attach file to task", Description: "Attach a file the user uploaded in this chat to a task.", Method: http.MethodPost, Path: ppt + "/attachments",
 		Params: []Param{pProject, pTask, pUpload}},
 	{Name: "attach_file_to_comment", Title: "Attach file to comment", Description: "Attach a file the user uploaded in this chat to a comment.", Method: http.MethodPost, Path: ppt + "/comments/{comment_id}/attachments",
 		Params: []Param{pProject, pTask, pathStr("comment_id", "Comment UUID"), pUpload}},
 
 	// Comments and activity
-	{Name: "list_comments", Title: "List comments", Description: "Comments on a task.", Method: http.MethodGet, Path: ppt + "/comments", Params: []Param{pProject, pTask}},
+	{Name: "list_comments", Title: "List comments", Description: "Comments on a task. attachment_count is the number of files on each comment.", Method: http.MethodGet, Path: ppt + "/comments", Params: []Param{pProject, pTask}},
 	{Name: "create_comment", Title: "Add comment", Description: "Comment on a task.", Method: http.MethodPost, Path: ppt + "/comments",
 		Params: []Param{pProject, pTask, body("content", "string", "Markdown. Mention users as [@Display Name](/profile/<user-uuid>)").req()}},
 	{Name: "update_comment", Title: "Edit comment", Description: "Edit the user's own comment.", Method: http.MethodPatch, Path: ppt + "/comments/{comment_id}",
@@ -433,8 +435,8 @@ func findLocal(tools []LocalTool, name string) *LocalTool {
 }
 
 func toolSpecs(local []LocalTool) []ToolSpec {
-	specs := make([]ToolSpec, 0, len(catalog)+len(local)+1)
-	specs = append(specs, readFileSpec)
+	specs := make([]ToolSpec, 0, len(catalog)+len(local)+2)
+	specs = append(specs, readFileSpec, ToolSpec{Name: attachmentTool.Name, Description: attachmentTool.Description, Schema: attachmentTool.InputSchema()})
 	for _, t := range catalog {
 		desc := t.Description
 		if t.Confirm {

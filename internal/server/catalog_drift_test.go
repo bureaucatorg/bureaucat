@@ -68,7 +68,6 @@ var nonCatalogRoutes = map[string]bool{
 	"PATCH /api/v1/projects/{}/views/reorder":                        true,
 	"GET /api/v1/projects/{}/tasks/{}/activity/verify":               true,
 	"DELETE /api/v1/projects/{}/tasks/{}/attachments/{}":             true,
-	"GET /api/v1/projects/{}/tasks/{}/comments/{}/attachments":       true,
 	"DELETE /api/v1/projects/{}/tasks/{}/comments/{}/attachments/{}": true,
 
 	// Emoji reactions are UI-only.

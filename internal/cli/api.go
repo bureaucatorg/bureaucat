@@ -24,6 +24,7 @@ func APICommand() *cli.Command {
 		}
 		cmds = append(cmds, toolCommand(t))
 	}
+	cmds = append(cmds, attachmentCommand())
 	return &cli.Command{
 		Name:     "api",
 		Usage:    "Call a Bureaucat API operation (JSON output)",

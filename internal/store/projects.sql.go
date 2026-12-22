@@ -2601,7 +2601,8 @@ func (q *Queries) ListTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) ([
 
 const listTaskComments = `-- name: ListTaskComments :many
 SELECT c.id, c.task_id, c.content, c.version, c.created_by, c.created_at, c.updated_at, c.deleted_at,
-       u.username, u.first_name, u.last_name, u.avatar_url
+       u.username, u.first_name, u.last_name, u.avatar_url,
+       (SELECT COUNT(*) FROM attachments a WHERE a.entity_type = 'comment' AND a.entity_id = c.id)::int AS attachment_count
 FROM comments c
 JOIN users u ON c.created_by = u.id
 WHERE c.task_id = $1 AND c.deleted_at IS NULL
@@ -2609,18 +2610,19 @@ ORDER BY c.created_at ASC
 `
 
 type ListTaskCommentsRow struct {
-	ID        uuid.UUID          `json:"id"`
-	TaskID    uuid.UUID          `json:"task_id"`
-	Content   string             `json:"content"`
-	Version   int32              `json:"version"`
-	CreatedBy uuid.UUID          `json:"created_by"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
-	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
-	Username  string             `json:"username"`
-	FirstName string             `json:"first_name"`
-	LastName  string             `json:"last_name"`
-	AvatarUrl pgtype.Text        `json:"avatar_url"`
+	ID              uuid.UUID          `json:"id"`
+	TaskID          uuid.UUID          `json:"task_id"`
+	Content         string             `json:"content"`
+	Version         int32              `json:"version"`
+	CreatedBy       uuid.UUID          `json:"created_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+	Username        string             `json:"username"`
+	FirstName       string             `json:"first_name"`
+	LastName        string             `json:"last_name"`
+	AvatarUrl       pgtype.Text        `json:"avatar_url"`
+	AttachmentCount int32              `json:"attachment_count"`
 }
 
 func (q *Queries) ListTaskComments(ctx context.Context, taskID uuid.UUID) ([]ListTaskCommentsRow, error) {
@@ -2645,6 +2647,7 @@ func (q *Queries) ListTaskComments(ctx context.Context, taskID uuid.UUID) ([]Lis
 			&i.FirstName,
 			&i.LastName,
 			&i.AvatarUrl,
+			&i.AttachmentCount,
 		); err != nil {
 			return nil, err
 		}
