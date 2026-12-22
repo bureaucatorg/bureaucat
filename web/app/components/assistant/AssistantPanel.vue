@@ -201,9 +201,10 @@ watch(
 <template>
   <aside
     v-if="open && !enabled && !demo && user?.user_type === 'admin'"
-    class="fixed inset-y-0 left-12 z-40 flex w-[calc(100vw-3rem)] flex-col border-r bg-background md:w-[28rem] lg:w-[36rem]"
+    class="fixed inset-y-0 left-12 z-40 flex w-[calc(100vw-3rem)] flex-col border-r bg-background md:w-[var(--assistant-width)]"
     aria-label="Assistant"
   >
+    <AssistantResizeHandle />
     <header class="flex h-12 shrink-0 items-center justify-between border-b px-4">
       <p class="font-medium">Assistant</p>
       <Button variant="ghost" size="icon" title="Close" @click="setOpen(false)">
@@ -222,9 +223,10 @@ watch(
   </aside>
   <aside
     v-else-if="open && (enabled || demo)"
-    class="fixed inset-y-0 left-12 z-40 flex w-[calc(100vw-3rem)] flex-col border-r bg-background md:w-[28rem] lg:w-[36rem]"
+    class="fixed inset-y-0 left-12 z-40 flex w-[calc(100vw-3rem)] flex-col border-r bg-background md:w-[var(--assistant-width)]"
     aria-label="Assistant"
   >
+    <AssistantResizeHandle />
     <header class="flex h-12 shrink-0 items-center gap-1 border-b px-2">
       <Input
         v-if="editingTitle"
