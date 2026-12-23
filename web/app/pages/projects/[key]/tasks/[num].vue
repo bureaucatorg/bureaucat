@@ -19,11 +19,14 @@ import {
   CheckCircle2,
   XCircle,
 } from "lucide-vue-next";
+import type { ComponentPublicInstance } from "vue";
 import { toast } from "vue-sonner";
 import { marked } from "marked";
 import { CalendarDate, type DateValue } from "@internationalized/date";
 import { PRIORITY_LABELS } from "~/types";
 import { renderRichText } from "~/utils/markdown";
+import { textBeforeClick } from "~/utils/clickToEdit";
+import { isHtmlEmpty } from "~/utils/trimHtml";
 
 const renderer = new marked.Renderer();
 renderer.link = ({ href, title, text }) => {
@@ -85,6 +88,10 @@ const editingTitle = ref(false);
 const editingDescription = ref(false);
 const editTitle = ref("");
 const editDescription = ref("");
+const initialDescription = ref("");
+const descriptionCaret = ref(0);
+const titleInput = ref<ComponentPublicInstance | null>(null);
+const savingTitle = ref(false);
 const updating = ref(false);
 const deleting = ref(false);
 const showDeleteConfirm = ref(false);
@@ -157,9 +164,23 @@ async function loadData(silent = false) {
   loading.value = false;
 }
 
-function startEditTitle() {
+async function focusTitle(caret: number) {
+  await nextTick();
+  const input = titleInput.value?.$el as HTMLTextAreaElement | undefined;
+  input?.focus();
+  input?.setSelectionRange(caret, caret);
+}
+
+function startEditTitle(caret?: number) {
   editTitle.value = currentTask.value?.title || "";
   editingTitle.value = true;
+  focusTitle(caret ?? editTitle.value.length);
+}
+
+function handleTitleClick(event: MouseEvent) {
+  if (!isMember.value) return;
+  const before = textBeforeClick(event);
+  if (before !== null) startEditTitle(before.length);
 }
 
 function cancelEditTitle() {
@@ -167,31 +188,58 @@ function cancelEditTitle() {
   editTitle.value = "";
 }
 
+function handleTitleBlur() {
+  // Switching tabs or windows also blurs the input; keep editing in that case.
+  if (document.hasFocus()) saveTitle();
+}
+
+function handleTitleEnter(event: KeyboardEvent) {
+  if (event.isComposing) return;
+  event.preventDefault();
+  saveTitle();
+}
+
 async function saveTitle() {
-  if (!editTitle.value.trim() || editTitle.value === currentTask.value?.title) {
+  if (!editingTitle.value || savingTitle.value) return;
+  const title = editTitle.value.trim().replace(/\s*\n\s*/g, " ");
+  const current = currentTask.value?.title || "";
+  if (!title || title === current) {
+    if (!title && current.trim()) toast.error("Title can't be empty");
     cancelEditTitle();
     return;
   }
 
-  updating.value = true;
-  const result = await updateTask(projectKey.value, taskNum.value, {
-    title: editTitle.value,
-  });
-  updating.value = false;
+  savingTitle.value = true;
+  const result = await updateTask(projectKey.value, taskNum.value, { title });
+  savingTitle.value = false;
 
   if (result.success) {
     toast.success("Title updated");
     cancelEditTitle();
   } else {
     toast.error(result.error || "Failed to update title");
+    focusTitle(editTitle.value.length);
   }
 }
 
-function startEditDescription() {
+function startEditDescription(caretOffset = 0) {
   const desc = currentTask.value?.description || "";
   // Convert markdown to HTML for the editor (handles legacy markdown descriptions)
   editDescription.value = desc.startsWith("<") ? desc : (marked(desc) as string);
+  initialDescription.value = editDescription.value;
+  descriptionCaret.value = caretOffset;
   editingDescription.value = true;
+}
+
+function handleEditorReady(html: string) {
+  initialDescription.value = html;
+  editDescription.value = html;
+}
+
+function handleDescriptionClick(event: MouseEvent) {
+  if (!isMember.value) return;
+  const before = textBeforeClick(event);
+  if (before !== null) startEditDescription(before.replace(/\s/g, "").length);
 }
 
 function cancelEditDescription() {
@@ -199,18 +247,26 @@ function cancelEditDescription() {
   editDescription.value = "";
 }
 
+function handleDescriptionEscape(event: KeyboardEvent) {
+  if (!event.defaultPrevented && editDescription.value === initialDescription.value) {
+    cancelEditDescription();
+  }
+}
+
 async function saveDescription() {
-  // Treat empty tiptap content as no description
-  const isEmpty = !editDescription.value || editDescription.value === "<p></p>";
-  const current = currentTask.value?.description || "";
-  if (editDescription.value === current) {
+  if (updating.value) return;
+  const isEmpty = isHtmlEmpty(editDescription.value);
+  if (
+    editDescription.value === initialDescription.value ||
+    (isEmpty && !currentTask.value?.description)
+  ) {
     cancelEditDescription();
     return;
   }
 
   updating.value = true;
   const result = await updateTask(projectKey.value, taskNum.value, {
-    description: isEmpty ? undefined : editDescription.value,
+    description: isEmpty ? "" : editDescription.value,
   });
   updating.value = false;
 
@@ -497,6 +553,7 @@ const renderedDescription = computed(() => {
   const desc = currentTask.value?.description;
   return renderRichText(desc);
 });
+const hasDescription = computed(() => !isHtmlEmpty(renderedDescription.value));
 
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString("en-US", {
@@ -662,40 +719,34 @@ onDataChanged(() => loadData(true));
             <div class="min-w-0 flex-1 space-y-6">
               <!-- Title -->
               <div>
-                <div v-if="editingTitle" class="space-y-2">
-                  <Input
-                    v-model="editTitle"
-                    class="text-xl font-bold"
-                    :disabled="updating"
-                    @keydown.enter="saveTitle"
-                    @keydown.escape="cancelEditTitle"
-                  />
-                  <div class="flex gap-2">
-                    <Button size="sm" :disabled="updating" @click="saveTitle">
-                      <Loader2 v-if="updating" class="mr-1.5 size-3 animate-spin" />
-                      <Check v-else class="mr-1.5 size-3" />
-                      Save
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      :disabled="updating"
-                      @click="cancelEditTitle"
-                    >
-                      <X class="mr-1.5 size-3" />
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
+                <Textarea
+                  v-if="editingTitle"
+                  ref="titleInput"
+                  v-model="editTitle"
+                  aria-label="Title"
+                  rows="1"
+                  class="block min-h-0 resize-none rounded-none border-0 bg-transparent py-0 pl-0 pr-9 text-2xl font-bold shadow-none focus-visible:ring-0 md:text-2xl dark:bg-transparent"
+                  :disabled="savingTitle"
+                  @keydown.enter="handleTitleEnter"
+                  @keydown.escape="cancelEditTitle"
+                  @blur="handleTitleBlur"
+                />
                 <div v-else class="group flex items-start gap-2">
-                  <h1 class="text-2xl font-bold">{{ currentTask.title }}</h1>
+                  <h1
+                    class="min-w-0 break-words text-2xl font-bold"
+                    :class="[
+                      isMember && 'cursor-text rounded-md transition-colors hover:bg-muted/50',
+                      !currentTask.title.trim() && 'italic text-muted-foreground',
+                    ]"
+                    @click="handleTitleClick"
+                  >{{ currentTask.title.trim() ? currentTask.title : "Untitled task" }}</h1>
                   <Button
                     v-if="isMember"
                     variant="ghost"
                     size="icon"
                     aria-label="Edit title"
                     class="mt-1 size-7 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
-                    @click="startEditTitle"
+                    @click="startEditTitle()"
                   >
                     <Pencil class="size-3.5" />
                   </Button>
@@ -736,19 +787,27 @@ onDataChanged(() => loadData(true));
                     Description
                   </h2>
                   <Button
-                    v-if="isMember && !editingDescription && currentTask.description"
+                    v-if="isMember && !editingDescription && hasDescription"
                     variant="ghost"
                     size="icon"
                     aria-label="Edit description"
                     class="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
-                    @click="startEditDescription"
+                    @click="startEditDescription()"
                   >
                     <Pencil class="size-3.5" />
                   </Button>
                 </div>
-                <div v-if="editingDescription" class="space-y-2">
+                <div
+                  v-if="editingDescription"
+                  class="space-y-2"
+                  @keydown.escape="handleDescriptionEscape"
+                  @keydown.ctrl.enter.capture.prevent.stop="saveDescription"
+                  @keydown.meta.enter.capture.prevent.stop="saveDescription"
+                >
                   <TiptapEditor
                     v-model="editDescription"
+                    :focus-offset="descriptionCaret"
+                    @ready="handleEditorReady"
                     :disabled="updating"
                     :uploading="descriptionUploading"
                     :members="members"
@@ -772,9 +831,11 @@ onDataChanged(() => loadData(true));
                   </div>
                 </div>
                 <div v-else>
-                  <div v-if="currentTask.description">
+                  <div v-if="hasDescription">
                     <div
                       class="prose prose-sm max-w-none dark:prose-invert"
+                      :class="isMember && 'cursor-text rounded-md transition-colors hover:bg-muted/50'"
+                      @click="handleDescriptionClick"
                       v-html="renderedDescription"
                     />
                   </div>
@@ -782,7 +843,7 @@ onDataChanged(() => loadData(true));
                     v-else-if="isMember"
                     type="button"
                     class="w-full rounded-lg border border-dashed p-4 text-left text-sm text-muted-foreground hover:border-solid hover:bg-muted/50"
-                    @click="startEditDescription"
+                    @click="startEditDescription()"
                   >
                     Add a description...
                   </button>

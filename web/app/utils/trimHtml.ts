@@ -26,3 +26,7 @@ export function trimHtmlContent(html: string): string {
   const textOnly = out.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
   return textOnly.length === 0 ? "" : out;
 }
+
+export function isHtmlEmpty(html: string): boolean {
+  return !/<(img|hr|table|video|audio)\b/i.test(html) && !trimHtmlContent(html);
+}
