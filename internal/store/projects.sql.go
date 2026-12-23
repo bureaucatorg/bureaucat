@@ -1685,8 +1685,12 @@ WHERE t.project_id = $1 AND t.deleted_at IS NULL
          OR (tb.blocker_task_id = $3::uuid AND tb.task_id = t.id)
   )
   AND ($4::text IS NULL
-       OR t.title ILIKE '%' || $4 || '%')
-ORDER BY t.created_at DESC
+       OR t.title ILIKE '%' || $4 || '%'
+       OR t.task_number::text LIKE $4 || '%'
+       OR (strpos($4::text, '-') > 0
+           AND p.project_key || '-' || t.task_number::text ILIKE $4 || '%'))
+ORDER BY (UPPER($4::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+         t.created_at DESC
 LIMIT $2
 `
 
@@ -2236,8 +2240,12 @@ WHERE t.project_id = $1 AND t.deleted_at IS NULL
       WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL
   )
   AND ($4::text IS NULL
-       OR t.title ILIKE '%' || $4 || '%')
-ORDER BY t.created_at DESC
+       OR t.title ILIKE '%' || $4 || '%'
+       OR t.task_number::text LIKE $4 || '%'
+       OR (strpos($4::text, '-') > 0
+           AND p.project_key || '-' || t.task_number::text ILIKE $4 || '%'))
+ORDER BY (UPPER($4::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+         t.created_at DESC
 LIMIT $2
 `
 

@@ -71,6 +71,7 @@ var (
 	pPerPage   = query("per_page", "integer", "Results per page, 1-100, default 20")
 	pLimit     = query("limit", "integer", "Max results, 1-200, default 50")
 	pSearch    = query("search", "string", "Case-insensitive title search")
+	pIDSearch  = query("search", "string", "Title text, task ID (e.g. DEVOP-123) or task number")
 	pTaskUUIDs = body("task_ids", "string[]", "Task UUIDs (the id field of a task, not task numbers)").req()
 	pPriority  = body("priority", "integer", "0 none, 1 low, 2 medium, 3 high, 4 urgent")
 	pEstimate  = body("estimate", "integer", "Story-point estimate, 0-999; omit when unknown (not estimated)")
@@ -337,14 +338,14 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 	// Subtasks and blockers
 	{Name: "list_subtasks", Title: "List subtasks", Description: "Subtasks of a task.", Method: http.MethodGet, Path: ppt + "/subtasks", Params: []Param{pProject, pTask}},
 	{Name: "list_subtask_candidates", Title: "List subtask candidates", Description: "Tasks that can be attached as subtasks.", Method: http.MethodGet, Path: ppt + "/subtasks/candidates",
-		Params: []Param{pProject, pTask, pLimit, pSearch}},
+		Params: []Param{pProject, pTask, pLimit, pIDSearch}},
 	{Name: "attach_subtasks", Title: "Attach subtasks", Description: "Make tasks subtasks of this top-level task (also re-parents).", Method: http.MethodPost, Path: ppt + "/subtasks",
 		Params: []Param{pProject, pTask, pTaskUUIDs}},
 	{Name: "detach_subtask", Title: "Detach subtask", Description: "Make a subtask top-level again.", Method: http.MethodDelete, Path: ppt + "/subtasks/{task_id}",
 		Params: []Param{pProject, pTask, pathStr("task_id", "Subtask UUID")}},
 	{Name: "list_blockers", Title: "List blockers", Description: "Tasks blocking this task and tasks it blocks.", Method: http.MethodGet, Path: ppt + "/blockers", Params: []Param{pProject, pTask}},
 	{Name: "list_blocker_candidates", Title: "List blocker candidates", Description: "Tasks that can be linked as blockers.", Method: http.MethodGet, Path: ppt + "/blockers/candidates",
-		Params: []Param{pProject, pTask, pLimit, pSearch}},
+		Params: []Param{pProject, pTask, pLimit, pIDSearch}},
 	{Name: "add_blockers", Title: "Add blockers", Description: "Link blocker relations within the same project; no cycles allowed.", Method: http.MethodPost, Path: ppt + "/blockers",
 		Params: []Param{pProject, pTask, pTaskUUIDs,
 			body("relation", "string", "blocked_by: listed tasks block this task; blocking: this task blocks listed tasks").req().oneOf("blocked_by", "blocking")}},

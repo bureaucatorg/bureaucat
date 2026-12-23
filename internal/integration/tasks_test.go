@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -95,5 +97,36 @@ func TestLabelsStayWithinTheirProject(t *testing.T) {
 	alice.must(t, http.MethodGet, p.path("/tasks/%d", tk.TaskNumber), nil, http.StatusOK, &got)
 	if len(got.Labels) != 1 || got.Labels[0].ID != own.ID {
 		t.Errorf("labels = %+v, want only %s", got.Labels, own.ID)
+	}
+}
+
+func TestTaskPickersSearchByTaskID(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	alice := newUser(t)
+	p.addMember(t, alice, "member")
+
+	current := alice.createTask(t, p, map[string]any{"title": "Current task"})
+	target := alice.createTask(t, p, map[string]any{"title": "Rotate certificates"})
+	for range 20 {
+		alice.createTask(t, p, map[string]any{"title": "Filler"})
+	}
+
+	for _, picker := range []string{"subtasks", "blockers"} {
+		for _, search := range []string{target.TaskID, strings.ToLower(target.TaskID), fmt.Sprint(target.TaskNumber), "certificates"} {
+			var got []struct {
+				ID uuid.UUID `json:"id"`
+			}
+			path := p.path("/tasks/%d/%s/candidates?limit=1&search=%s", current.TaskNumber, picker, url.QueryEscape(search))
+			alice.must(t, http.MethodGet, path, nil, http.StatusOK, &got)
+			if len(got) != 1 || got[0].ID != target.ID {
+				t.Errorf("%s search %q = %+v, want %s first", picker, search, got, target.TaskID)
+			}
+		}
+		var got []struct{}
+		alice.must(t, http.MethodGet, p.path("/tasks/%d/%s/candidates?search=%s-9999", current.TaskNumber, picker, p.Key), nil, http.StatusOK, &got)
+		if len(got) != 0 {
+			t.Errorf("%s search for an unknown task ID returned %d tasks", picker, len(got))
+		}
 	}
 }

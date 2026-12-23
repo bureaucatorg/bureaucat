@@ -597,7 +597,7 @@ function removeLabel(labelId: string) {
 
         <div class="relative">
           <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input v-model="pickerSearch" placeholder="Search tasks..." class="pl-9" />
+          <Input v-model="pickerSearch" placeholder="Search by title or task ID..." class="pl-9" />
         </div>
 
         <div class="overflow-hidden rounded-md border">

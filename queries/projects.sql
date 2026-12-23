@@ -429,8 +429,12 @@ WHERE t.project_id = $1 AND t.deleted_at IS NULL
       WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL
   )
   AND (sqlc.narg('search')::text IS NULL
-       OR t.title ILIKE '%' || sqlc.narg('search') || '%')
-ORDER BY t.created_at DESC
+       OR t.title ILIKE '%' || sqlc.narg('search') || '%'
+       OR t.task_number::text LIKE sqlc.narg('search') || '%'
+       OR (strpos(sqlc.narg('search')::text, '-') > 0
+           AND p.project_key || '-' || t.task_number::text ILIKE sqlc.narg('search') || '%'))
+ORDER BY (UPPER(sqlc.narg('search')::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+         t.created_at DESC
 LIMIT $2;
 
 -- name: GetTaskAttachEligibility :one
@@ -623,8 +627,12 @@ WHERE t.project_id = $1 AND t.deleted_at IS NULL
          OR (tb.blocker_task_id = sqlc.arg('task_id')::uuid AND tb.task_id = t.id)
   )
   AND (sqlc.narg('search')::text IS NULL
-       OR t.title ILIKE '%' || sqlc.narg('search') || '%')
-ORDER BY t.created_at DESC
+       OR t.title ILIKE '%' || sqlc.narg('search') || '%'
+       OR t.task_number::text LIKE sqlc.narg('search') || '%'
+       OR (strpos(sqlc.narg('search')::text, '-') > 0
+           AND p.project_key || '-' || t.task_number::text ILIKE sqlc.narg('search') || '%'))
+ORDER BY (UPPER(sqlc.narg('search')::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+         t.created_at DESC
 LIMIT $2;
 
 -- name: GetBlockerTaskRef :one

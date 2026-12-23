@@ -125,7 +125,7 @@ func (h *TaskHandler) ListTaskBlockers(c *echo.Context) error {
 //	@Produce		json
 //	@Param			projectKey	path		string	true	"Project key"
 //	@Param			taskNum		path		int		true	"Task number"
-//	@Param			search		query		string	false	"Title search"
+//	@Param			search		query		string	false	"Title or task ID search"
 //	@Param			limit		query		int		false	"Max results (default 50, max 200)"
 //	@Success		200			{array}		SubtaskCandidateResponse
 //	@Failure		404			{object}	ErrorResponse
