@@ -23,7 +23,7 @@ const emit = defineEmits<{ updated: [] }>();
       <SheetDescription class="sr-only">Task details</SheetDescription>
       <TaskDetailCard
         v-if="taskNumber != null"
-        :key="taskNumber"
+        :key="`${projectKey}-${taskNumber}`"
         :project-key="projectKey"
         :task-number="taskNumber"
         :states="states ?? []"

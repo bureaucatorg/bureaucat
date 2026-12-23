@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,11 +22,13 @@ const (
 	blockerRelationBlocking  = "blocking"
 )
 
-// TaskBlockersResponse lists the tasks blocking this task and the tasks it
-// blocks, shaped like subtasks so the UI can reuse the subtask list.
+// TaskBlockersResponse lists both sides of a task's blocker links, shaped like
+// subtasks. Linked tasks in projects the caller can't open are only counted.
 type TaskBlockersResponse struct {
-	BlockedBy []SubtaskResponse `json:"blocked_by"`
-	Blocking  []SubtaskResponse `json:"blocking"`
+	BlockedBy       []SubtaskResponse `json:"blocked_by"`
+	Blocking        []SubtaskResponse `json:"blocking"`
+	BlockedByHidden int               `json:"blocked_by_hidden"`
+	BlockingHidden  int               `json:"blocking_hidden"`
 }
 
 // AddTaskBlockersRequest links existing tasks to this task. Relation is
@@ -70,15 +74,27 @@ func (h *TaskHandler) ListTaskBlockers(c *echo.Context) error {
 		return err
 	}
 
+	viewerID, viewerIsAdmin, err := activityViewer(c)
+	if err != nil {
+		return err
+	}
+
 	ctx := c.Request().Context()
-	rows, err := h.store.ListTaskBlockerLinks(ctx, task.ID)
+	rows, err := h.store.ListTaskBlockerLinks(ctx, store.ListTaskBlockerLinksParams{
+		TaskID:            task.ID,
+		ViewerID:          viewerID,
+		ViewerIsAdmin:     viewerIsAdmin,
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list blockers")
 	}
 
-	ids := make([]uuid.UUID, len(rows))
-	for i, r := range rows {
-		ids[i] = r.ID
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		if r.Visible {
+			ids = append(ids, r.ID)
+		}
 	}
 	assigneesByTask, err := h.assigneesForTasks(ctx, ids)
 	if err != nil {
@@ -87,6 +103,14 @@ func (h *TaskHandler) ListTaskBlockers(c *echo.Context) error {
 
 	out := TaskBlockersResponse{BlockedBy: []SubtaskResponse{}, Blocking: []SubtaskResponse{}}
 	for _, r := range rows {
+		if !r.Visible {
+			if r.IsBlockedBy {
+				out.BlockedByHidden++
+			} else {
+				out.BlockingHidden++
+			}
+			continue
+		}
 		assignees := assigneesByTask[r.ID]
 		if assignees == nil {
 			assignees = []AssigneeResponse{}
@@ -117,8 +141,8 @@ func (h *TaskHandler) ListTaskBlockers(c *echo.Context) error {
 	return c.JSON(http.StatusOK, out)
 }
 
-// ListBlockerCandidates serves the blocker picker: same-project tasks not yet
-// linked to this task.
+// ListBlockerCandidates serves the blocker picker: tasks not yet linked to this
+// task, from every project of its workspace that the caller can open.
 //
 //	@Summary		List blocker candidates
 //	@Tags			Task Blockers
@@ -137,6 +161,11 @@ func (h *TaskHandler) ListBlockerCandidates(c *echo.Context) error {
 		return err
 	}
 
+	viewerID, viewerIsAdmin, err := activityViewer(c)
+	if err != nil {
+		return err
+	}
+
 	limit, _ := strconv.Atoi(c.QueryParam("limit"))
 	if limit < 1 || limit > 200 {
 		limit = 50
@@ -146,11 +175,15 @@ func (h *TaskHandler) ListBlockerCandidates(c *echo.Context) error {
 		searchParam = pgtype.Text{String: s, Valid: true}
 	}
 
-	rows, err := h.store.ListBlockerCandidates(c.Request().Context(), store.ListBlockerCandidatesParams{
-		ProjectID: task.ProjectID,
-		TaskID:    task.ID,
-		Limit:     int32(limit),
-		Search:    searchParam,
+	ctx := c.Request().Context()
+	rows, err := h.store.ListBlockerCandidates(ctx, store.ListBlockerCandidatesParams{
+		ProjectID:         task.ProjectID,
+		TaskID:            task.ID,
+		Limit:             int32(limit),
+		Search:            searchParam,
+		ViewerID:          viewerID,
+		ViewerIsAdmin:     viewerIsAdmin,
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list candidate tasks")
@@ -174,9 +207,8 @@ func (h *TaskHandler) ListBlockerCandidates(c *echo.Context) error {
 	return c.JSON(http.StatusOK, out)
 }
 
-// AddTaskBlockers links existing same-project tasks to this task in the given
-// direction. All links are validated (including cycle checks) before any is
-// written, and the whole batch is applied in one transaction.
+// AddTaskBlockers links tasks of the same workspace that the caller can open. The
+// batch is validated (including cycle checks) and written in one transaction.
 //
 //	@Summary		Add task blockers
 //	@Tags			Task Blockers
@@ -191,9 +223,9 @@ func (h *TaskHandler) ListBlockerCandidates(c *echo.Context) error {
 //	@Security		BearerAuth
 //	@Router			/projects/{projectKey}/tasks/{taskNum}/blockers [post]
 func (h *TaskHandler) AddTaskBlockers(c *echo.Context) error {
-	userID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderUserID))
+	userID, isAdmin, err := activityViewer(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusUnauthorized, "invalid user")
+		return err
 	}
 
 	var req AddTaskBlockersRequest
@@ -220,7 +252,7 @@ func (h *TaskHandler) AddTaskBlockers(c *echo.Context) error {
 	defer tx.Rollback(ctx)
 	q := store.New(tx)
 
-	if err := q.LockProjectBlockers(ctx, task.ProjectID); err != nil {
+	if err := q.LockTaskBlockers(ctx); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add blockers")
 	}
 
@@ -233,12 +265,15 @@ func (h *TaskHandler) AddTaskBlockers(c *echo.Context) error {
 		if otherID == task.ID {
 			return echo.NewHTTPError(http.StatusBadRequest, "a task cannot block itself")
 		}
-		other, err := q.GetBlockerTaskRef(ctx, otherID)
+		other, err := q.GetBlockerTaskRef(ctx, blockerRefParams(ctx, task.ID, otherID, userID, isAdmin))
 		if err != nil {
 			return echo.NewHTTPError(http.StatusNotFound, "task not found: "+idStr)
 		}
-		if other.ProjectID != task.ProjectID {
-			return echo.NewHTTPError(http.StatusBadRequest, "task does not belong to this project: "+idStr)
+		if !other.SameWorkspace {
+			return echo.NewHTTPError(http.StatusBadRequest, blockerTaskKey(other)+" is in another workspace")
+		}
+		if other.Disabled {
+			return echo.NewHTTPError(http.StatusBadRequest, "project "+other.ProjectKey+" is disabled (read-only)")
 		}
 		blockedID, blockerID := blockerPair(task.ID, other.ID, req.Relation)
 		cycle, err := q.BlockerLinkWouldCycle(ctx, store.BlockerLinkWouldCycleParams{
@@ -249,7 +284,7 @@ func (h *TaskHandler) AddTaskBlockers(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to add blockers")
 		}
 		if cycle {
-			return echo.NewHTTPError(http.StatusBadRequest, "linking "+task.ProjectKey+"-"+strconv.Itoa(int(other.TaskNumber))+" would create a circular dependency")
+			return echo.NewHTTPError(http.StatusBadRequest, "linking "+blockerTaskKey(other)+" would create a circular dependency")
 		}
 		others = append(others, other)
 	}
@@ -294,9 +329,9 @@ func (h *TaskHandler) AddTaskBlockers(c *echo.Context) error {
 //	@Security		BearerAuth
 //	@Router			/projects/{projectKey}/tasks/{taskNum}/blockers/{taskId} [delete]
 func (h *TaskHandler) RemoveTaskBlocker(c *echo.Context) error {
-	userID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderUserID))
+	userID, isAdmin, err := activityViewer(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusUnauthorized, "invalid user")
+		return err
 	}
 	otherID, err := uuid.Parse(c.Param("taskId"))
 	if err != nil {
@@ -309,8 +344,8 @@ func (h *TaskHandler) RemoveTaskBlocker(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	other, err := h.store.GetBlockerTaskRef(ctx, otherID)
-	if err != nil || other.ProjectID != task.ProjectID {
+	other, err := h.store.GetBlockerTaskRef(ctx, blockerRefParams(ctx, task.ID, otherID, userID, isAdmin))
+	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "task not found")
 	}
 
@@ -336,6 +371,20 @@ func (h *TaskHandler) RemoveTaskBlocker(c *echo.Context) error {
 	return c.JSON(http.StatusOK, MessageResponse{Message: "blocker removed"})
 }
 
+func blockerRefParams(ctx context.Context, linkedTo, otherID, viewerID uuid.UUID, viewerIsAdmin bool) store.GetBlockerTaskRefParams {
+	return store.GetBlockerTaskRefParams{
+		ID:                otherID,
+		LinkedTo:          linkedTo,
+		ViewerID:          viewerID,
+		ViewerIsAdmin:     viewerIsAdmin,
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
+	}
+}
+
+func blockerTaskKey(t store.GetBlockerTaskRefRow) string {
+	return t.ProjectKey + "-" + strconv.Itoa(int(t.TaskNumber))
+}
+
 // blockerPair returns (blocked, blocker) for a link between task and other.
 func blockerPair(taskID, otherID uuid.UUID, relation string) (uuid.UUID, uuid.UUID) {
 	if relation == blockerRelationBlockedBy {
@@ -357,10 +406,12 @@ func (h *TaskHandler) logBlockerActivity(ctx context.Context, t activity.Activit
 		ref      map[string]interface{}
 	}{
 		{task.ID, relation, map[string]interface{}{
-			"task_id": task.ProjectKey + "-" + strconv.Itoa(int(other.TaskNumber)),
+			"id":      other.ID.String(),
+			"task_id": blockerTaskKey(other),
 			"title":   other.Title,
 		}},
 		{other.ID, inverse, map[string]interface{}{
+			"id":      task.ID.String(),
 			"task_id": task.ProjectKey + "-" + strconv.Itoa(int(task.TaskNumber)),
 			"title":   task.Title,
 		}},
@@ -379,4 +430,62 @@ func (h *TaskHandler) logBlockerActivity(ctx context.Context, t activity.Activit
 		}
 		h.activityService.LogActivity(ctx, params)
 	}
+}
+
+// blockerActivity points at the values of one activity row, so a blocker entry
+// naming a task the viewer can't open can be redacted in place.
+type blockerActivity struct {
+	activityType string
+	oldValue     *[]byte
+	newValue     *[]byte
+}
+
+var hiddenBlockerValue = []byte(`{"hidden":true}`)
+
+// linkedTaskID returns the task a blocker entry names. Entries from before
+// cross-project links carry no id; they only name tasks of the same project.
+func (a blockerActivity) linkedTaskID() (*[]byte, uuid.UUID) {
+	var value *[]byte
+	switch activity.ActivityType(a.activityType) {
+	case activity.BlockerAdded:
+		value = a.newValue
+	case activity.BlockerRemoved:
+		value = a.oldValue
+	default:
+		return nil, uuid.Nil
+	}
+	var ref struct {
+		ID uuid.UUID `json:"id"`
+	}
+	if json.Unmarshal(*value, &ref) != nil {
+		return value, uuid.Nil
+	}
+	return value, ref.ID
+}
+
+func redactHiddenBlockers(ctx context.Context, q store.Querier, rows []blockerActivity, viewerID uuid.UUID, viewerIsAdmin bool) error {
+	var ids []uuid.UUID
+	for _, r := range rows {
+		if _, id := r.linkedTaskID(); id != uuid.Nil {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	openable, err := q.ListOpenableTaskIDs(ctx, store.ListOpenableTaskIDsParams{
+		TaskIds:           ids,
+		ViewerID:          viewerID,
+		ViewerIsAdmin:     viewerIsAdmin,
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
+	})
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if value, id := r.linkedTaskID(); id != uuid.Nil && !slices.Contains(openable, id) {
+			*value = hiddenBlockerValue
+		}
+	}
+	return nil
 }

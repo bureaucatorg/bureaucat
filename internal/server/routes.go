@@ -320,7 +320,7 @@ func (s *Server) registerRoutes() {
 				// Detach a subtask (it becomes a top-level task again).
 				projectGroup.DELETE("/tasks/:taskNum/subtasks/:taskId", s.taskHandler.DetachSubtask, auth.ProjectRoleMiddleware("member"))
 
-				// Task blockers (same-project links, both directions)
+				// Task blockers (same-workspace links, both directions)
 				projectGroup.GET("/tasks/:taskNum/blockers", s.taskHandler.ListTaskBlockers)
 				projectGroup.GET("/tasks/:taskNum/blockers/candidates", s.taskHandler.ListBlockerCandidates)
 				projectGroup.POST("/tasks/:taskNum/blockers", s.taskHandler.AddTaskBlockers, auth.ProjectRoleMiddleware("member"))

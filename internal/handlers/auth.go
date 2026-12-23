@@ -619,6 +619,15 @@ func (h *AuthHandler) GetUserActivity(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list user activity")
 	}
 
+	blockerRows := make([]blockerActivity, len(activities))
+	for i := range activities {
+		a := &activities[i]
+		blockerRows[i] = blockerActivity{a.ActivityType, &a.OldValue, &a.NewValue}
+	}
+	if err := redactHiddenBlockers(ctx, h.store, blockerRows, viewerID, viewerIsAdmin); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list user activity")
+	}
+
 	total, err := h.store.CountUserActivity(ctx, store.CountUserActivityParams{
 		ActorID:           userID,
 		ViewerIsAdmin:     viewerIsAdmin,

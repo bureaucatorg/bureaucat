@@ -587,11 +587,16 @@ onDataChanged(() => {
           <!-- State -->
           <div class="flex items-center justify-between gap-2">
             <p class="text-xs text-muted-foreground">State</p>
+            <span v-if="states.length === 0" class="flex items-center gap-1.5 text-xs font-medium">
+              <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: task.state_color }" />
+              {{ task.state_name }}
+            </span>
             <TaskStateSelector
+              v-else
               :states="states"
               :model-value="task.state_id"
               :task="task"
-              :disabled="!isMember || updating || states.length === 0"
+              :disabled="!isMember || updating"
               compact
               dense
               @update:model-value="handleStateChange"

@@ -2254,9 +2254,8 @@ type movedTask struct {
 	newState   string
 }
 
-// moveTaskTx moves one task to destProject inside a transaction, remapping the
-// state and labels and dropping cycle/module links. It returns the new
-// (destination-local) task number.
+// moveTaskTx moves a task, remapping state and labels and dropping cycle/module links and
+// blocker links that would span workspaces. It returns the new task number.
 func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjectAndNumberRow, dest store.Project, actorID uuid.UUID, baseURL string) (int32, error) {
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -2265,6 +2264,9 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 	defer tx.Rollback(ctx)
 	q := store.New(tx)
 
+	if err := q.LockTaskBlockers(ctx); err != nil {
+		return 0, err
+	}
 	task, err = lockTaskByNumber(ctx, q, task.ProjectID, task.TaskNumber)
 	if err != nil {
 		return 0, err
@@ -2295,6 +2297,14 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 			return 0, err
 		}
 		entered = append(entered, movedTask{row: moved, oldNumber: child.TaskNumber, oldStateID: child.StateID, oldState: child.StateName, newState: newState})
+	}
+
+	movedIDs := make([]uuid.UUID, len(entered))
+	for i, m := range entered {
+		movedIDs[i] = m.row.ID
+	}
+	if err := q.DeleteCrossWorkspaceBlockerLinks(ctx, movedIDs); err != nil {
+		return 0, err
 	}
 
 	feed := h.activityService.Feed(q)
@@ -2336,7 +2346,7 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 
 // moveOneWithinTx moves a single task to dest within an existing transaction:
 // lands it in entry (when set) or remaps its state by name, remaps labels and
-// drops cycle/module/blocker links. The task's parent_task_id is preserved.
+// drops cycle/module links. The task's parent_task_id is preserved.
 func (h *TaskHandler) moveOneWithinTx(ctx context.Context, q *store.Queries, taskID uuid.UUID, stateName string, dest store.Project, entry *store.ProjectState, actorID uuid.UUID) (store.MoveTaskRow, string, error) {
 	var newStateID uuid.UUID
 	var newStateName string
@@ -2370,14 +2380,11 @@ func (h *TaskHandler) moveOneWithinTx(ctx context.Context, q *store.Queries, tas
 		return store.MoveTaskRow{}, "", err
 	}
 
-	// Drop project-scoped cycle/module/blocker associations.
+	// Drop project-scoped cycle/module associations.
 	if err := q.DeleteTaskCycleLinks(ctx, taskID); err != nil {
 		return store.MoveTaskRow{}, "", err
 	}
 	if err := q.DeleteTaskModuleLinks(ctx, taskID); err != nil {
-		return store.MoveTaskRow{}, "", err
-	}
-	if err := q.DeleteTaskBlockerLinks(ctx, taskID); err != nil {
 		return store.MoveTaskRow{}, "", err
 	}
 

@@ -45,7 +45,14 @@ function openDetail(subtask: Subtask) {
 }
 
 // Inline state editing is only offered to members who have states to pick from.
+// Rows from other projects (blockers) have their own states, so they're read-only.
 const canEditState = computed(() => props.isMember && props.states.length > 0);
+
+function isForeign(subtask: Subtask) {
+  return subtask.project_key !== props.projectKey;
+}
+
+const openIsForeign = computed(() => !!openSubtask.value && isForeign(openSubtask.value));
 
 async function changeState(subtask: Subtask, stateId: string) {
   if (stateId === subtask.state_id || updatingId.value) return;
@@ -103,7 +110,7 @@ function involvedPeople(subtask: Subtask) {
       >
         <!-- Col 1: Task ID (opens the full page) -->
         <NuxtLink
-          :to="`/projects/${projectKey}/tasks/${subtask.task_number}`"
+          :to="`/projects/${subtask.project_key}/tasks/${subtask.task_number}`"
           :title="`Open ${subtask.task_id}`"
           class="-my-2.5 flex w-fit items-center gap-1.5 rounded-md px-2 py-2.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           @click.stop
@@ -123,7 +130,7 @@ function involvedPeople(subtask: Subtask) {
         <!-- Col 3: State badge (editable for members) -->
         <div class="justify-self-end" @click.stop.prevent>
           <TaskStateSelector
-            v-if="canEditState"
+            v-if="canEditState && !isForeign(subtask)"
             :states="states"
             :model-value="subtask.state_id"
             :task="subtask"
@@ -197,13 +204,13 @@ function involvedPeople(subtask: Subtask) {
 
     <TaskDetailSheet
       v-model:open="sheetOpen"
-      :project-key="projectKey"
+      :project-key="openSubtask?.project_key ?? projectKey"
       :task-number="openSubtask?.task_number ?? null"
       :title="openSubtask ? `${openSubtask.task_id}: ${openSubtask.title}` : undefined"
-      :states="states"
-      :members="members"
-      :labels="labels"
-      :is-member="isMember"
+      :states="openIsForeign ? [] : states"
+      :members="openIsForeign ? [] : members"
+      :labels="openIsForeign ? [] : labels"
+      :is-member="isMember && !openIsForeign"
       @updated="emit('updated')"
     />
   </div>

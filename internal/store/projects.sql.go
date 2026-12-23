@@ -729,6 +729,19 @@ func (q *Queries) CreateTaskTemplate(ctx context.Context, arg CreateTaskTemplate
 	return i, err
 }
 
+const deleteCrossWorkspaceBlockerLinks = `-- name: DeleteCrossWorkspaceBlockerLinks :exec
+DELETE FROM task_blockers tb
+WHERE (tb.task_id = ANY($1::uuid[]) OR tb.blocker_task_id = ANY($1::uuid[]))
+  AND (SELECT bp.workspace_id FROM tasks bt JOIN projects bp ON bp.id = bt.project_id WHERE bt.id = tb.task_id)
+   <> (SELECT kp.workspace_id FROM tasks kt JOIN projects kp ON kp.id = kt.project_id WHERE kt.id = tb.blocker_task_id)
+`
+
+// Drops the given tasks' blocker links to tasks in another workspace.
+func (q *Queries) DeleteCrossWorkspaceBlockerLinks(ctx context.Context, taskIds []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteCrossWorkspaceBlockerLinks, taskIds)
+	return err
+}
+
 const deleteProjectLabel = `-- name: DeleteProjectLabel :execrows
 DELETE FROM project_labels WHERE id = $1 AND project_id = $2
 `
@@ -761,15 +774,6 @@ func (q *Queries) DeleteProjectState(ctx context.Context, arg DeleteProjectState
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const deleteTaskBlockerLinks = `-- name: DeleteTaskBlockerLinks :exec
-DELETE FROM task_blockers WHERE task_id = $1 OR blocker_task_id = $1
-`
-
-func (q *Queries) DeleteTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteTaskBlockerLinks, taskID)
-	return err
 }
 
 const deleteTaskCycleLinks = `-- name: DeleteTaskCycleLinks :exec
@@ -838,26 +842,53 @@ func (q *Queries) FollowTask(ctx context.Context, arg FollowTaskParams) error {
 }
 
 const getBlockerTaskRef = `-- name: GetBlockerTaskRef :one
-SELECT id, project_id, task_number, title
-FROM tasks
-WHERE id = $1 AND deleted_at IS NULL
+SELECT t.id, t.task_number, t.title, p.project_key, p.disabled,
+       (p.workspace_id = (
+           SELECT op.workspace_id FROM tasks ot JOIN projects op ON op.id = ot.project_id
+           WHERE ot.id = $1::uuid))::boolean AS same_workspace
+FROM tasks t
+JOIN projects p ON t.project_id = p.id
+WHERE t.id = $2::uuid AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+  AND ($3::uuid[] IS NULL OR t.project_id = ANY($3::uuid[]))
+  AND ($4::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = $5::uuid))
 `
 
-type GetBlockerTaskRefRow struct {
-	ID         uuid.UUID `json:"id"`
-	ProjectID  uuid.UUID `json:"project_id"`
-	TaskNumber int32     `json:"task_number"`
-	Title      string    `json:"title"`
+type GetBlockerTaskRefParams struct {
+	LinkedTo          uuid.UUID   `json:"linked_to"`
+	ID                uuid.UUID   `json:"id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool        `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID   `json:"viewer_id"`
 }
 
-func (q *Queries) GetBlockerTaskRef(ctx context.Context, id uuid.UUID) (GetBlockerTaskRefRow, error) {
-	row := q.db.QueryRow(ctx, getBlockerTaskRef, id)
+type GetBlockerTaskRefRow struct {
+	ID            uuid.UUID `json:"id"`
+	TaskNumber    int32     `json:"task_number"`
+	Title         string    `json:"title"`
+	ProjectKey    string    `json:"project_key"`
+	Disabled      bool      `json:"disabled"`
+	SameWorkspace bool      `json:"same_workspace"`
+}
+
+// The other side of a blocker link, only if the viewer can open its project.
+func (q *Queries) GetBlockerTaskRef(ctx context.Context, arg GetBlockerTaskRefParams) (GetBlockerTaskRefRow, error) {
+	row := q.db.QueryRow(ctx, getBlockerTaskRef,
+		arg.LinkedTo,
+		arg.ID,
+		arg.AllowedProjectIds,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
+	)
 	var i GetBlockerTaskRefRow
 	err := row.Scan(
 		&i.ID,
-		&i.ProjectID,
 		&i.TaskNumber,
 		&i.Title,
+		&i.ProjectKey,
+		&i.Disabled,
+		&i.SameWorkspace,
 	)
 	return i, err
 }
@@ -1677,28 +1708,37 @@ SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
-WHERE t.project_id = $1 AND t.deleted_at IS NULL
-  AND t.id <> $3::uuid
+WHERE p.workspace_id = (SELECT op.workspace_id FROM projects op WHERE op.id = $1::uuid)
+  AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND NOT p.disabled
+  AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
+  AND ($3::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = $4::uuid))
+  AND t.id <> $5::uuid
   AND NOT EXISTS (
       SELECT 1 FROM task_blockers tb
-      WHERE (tb.task_id = $3::uuid AND tb.blocker_task_id = t.id)
-         OR (tb.blocker_task_id = $3::uuid AND tb.task_id = t.id)
+      WHERE (tb.task_id = $5::uuid AND tb.blocker_task_id = t.id)
+         OR (tb.blocker_task_id = $5::uuid AND tb.task_id = t.id)
   )
-  AND ($4::text IS NULL
-       OR t.title ILIKE '%' || $4 || '%'
-       OR t.task_number::text LIKE $4 || '%'
-       OR (strpos($4::text, '-') > 0
-           AND p.project_key || '-' || t.task_number::text ILIKE $4 || '%'))
-ORDER BY (UPPER($4::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+  AND ($6::text IS NULL
+       OR t.title ILIKE '%' || $6 || '%'
+       OR t.task_number::text LIKE $6 || '%'
+       OR (strpos($6::text, '-') > 0
+           AND p.project_key || '-' || t.task_number::text ILIKE $6 || '%'))
+ORDER BY (UPPER($6::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+         (t.project_id = $1::uuid) DESC,
          t.created_at DESC
-LIMIT $2
+LIMIT $7::int
 `
 
 type ListBlockerCandidatesParams struct {
-	ProjectID uuid.UUID   `json:"project_id"`
-	Limit     int32       `json:"limit"`
-	TaskID    uuid.UUID   `json:"task_id"`
-	Search    pgtype.Text `json:"search"`
+	ProjectID         uuid.UUID   `json:"project_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool        `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID   `json:"viewer_id"`
+	TaskID            uuid.UUID   `json:"task_id"`
+	Search            pgtype.Text `json:"search"`
+	Limit             int32       `json:"limit"`
 }
 
 type ListBlockerCandidatesRow struct {
@@ -1714,14 +1754,17 @@ type ListBlockerCandidatesRow struct {
 	StateColor pgtype.Text `json:"state_color"`
 }
 
-// Project tasks that can be linked to the given task in either direction:
-// excludes the task itself and tasks already linked to it.
+// Tasks in the project's workspace that the viewer can open and that aren't linked to the
+// given task yet, own project first. Disabled projects are read-only, so they're left out.
 func (q *Queries) ListBlockerCandidates(ctx context.Context, arg ListBlockerCandidatesParams) ([]ListBlockerCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listBlockerCandidates,
 		arg.ProjectID,
-		arg.Limit,
+		arg.AllowedProjectIds,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
 		arg.TaskID,
 		arg.Search,
+		arg.Limit,
 	)
 	if err != nil {
 		return nil, err
@@ -1855,6 +1898,50 @@ func (q *Queries) ListLabelsForTasks(ctx context.Context, taskIds []uuid.UUID) (
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenableTaskIDs = `-- name: ListOpenableTaskIDs :many
+SELECT t.id
+FROM tasks t
+JOIN projects p ON t.project_id = p.id
+WHERE t.id = ANY($1::uuid[]) AND p.deleted_at IS NULL
+  AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
+  AND ($3::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = $4::uuid))
+`
+
+type ListOpenableTaskIDsParams struct {
+	TaskIds           []uuid.UUID `json:"task_ids"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool        `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID   `json:"viewer_id"`
+}
+
+// The given tasks whose project the viewer can open.
+func (q *Queries) ListOpenableTaskIDs(ctx context.Context, arg ListOpenableTaskIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOpenableTaskIDs,
+		arg.TaskIds,
+		arg.AllowedProjectIds,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2539,6 +2626,10 @@ func (q *Queries) ListTaskAssignees(ctx context.Context, taskID uuid.UUID) ([]Li
 const listTaskBlockerLinks = `-- name: ListTaskBlockerLinks :many
 
 SELECT (tb.task_id = $1::uuid)::boolean AS is_blocked_by,
+       (($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
+        AND ($3::boolean OR EXISTS (
+            SELECT 1 FROM project_access pa
+            WHERE pa.project_id = t.project_id AND pa.user_id = $4::uuid)))::boolean AS visible,
        t.id, t.task_number, t.title, t.state_id, t.priority,
        t.created_by, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
@@ -2548,12 +2639,20 @@ JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
 JOIN users u ON t.created_by = u.id
 WHERE (tb.task_id = $1::uuid OR tb.blocker_task_id = $1::uuid)
-  AND t.deleted_at IS NULL
-ORDER BY t.task_number ASC
+  AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+ORDER BY p.project_key ASC, t.task_number ASC
 `
+
+type ListTaskBlockerLinksParams struct {
+	TaskID            uuid.UUID   `json:"task_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool        `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID   `json:"viewer_id"`
+}
 
 type ListTaskBlockerLinksRow struct {
 	IsBlockedBy      bool        `json:"is_blocked_by"`
+	Visible          bool        `json:"visible"`
 	ID               uuid.UUID   `json:"id"`
 	TaskNumber       int32       `json:"task_number"`
 	Title            string      `json:"title"`
@@ -2570,10 +2669,15 @@ type ListTaskBlockerLinksRow struct {
 }
 
 // ==================== TASK BLOCKERS ====================
-// Both sides of a task's blocker links: is_blocked_by is true when the row is a
-// blocker of the given task, false when the given task blocks it.
-func (q *Queries) ListTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) ([]ListTaskBlockerLinksRow, error) {
-	rows, err := q.db.Query(ctx, listTaskBlockerLinks, taskID)
+// Both sides of a task's blocker links: is_blocked_by is true when the row blocks the
+// given task. visible is false when the viewer can't open the linked task's project.
+func (q *Queries) ListTaskBlockerLinks(ctx context.Context, arg ListTaskBlockerLinksParams) ([]ListTaskBlockerLinksRow, error) {
+	rows, err := q.db.Query(ctx, listTaskBlockerLinks,
+		arg.TaskID,
+		arg.AllowedProjectIds,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2583,6 +2687,7 @@ func (q *Queries) ListTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) ([
 		var i ListTaskBlockerLinksRow
 		if err := rows.Scan(
 			&i.IsBlockedBy,
+			&i.Visible,
 			&i.ID,
 			&i.TaskNumber,
 			&i.Title,
@@ -3180,16 +3285,6 @@ func (q *Queries) ListUserProjectsFiltered(ctx context.Context, arg ListUserProj
 	return items, nil
 }
 
-const lockProjectBlockers = `-- name: LockProjectBlockers :exec
-SELECT pg_advisory_xact_lock(hashtextextended('task_blockers:' || $1::uuid::text, 0))
-`
-
-// Serializes blocker writes per project so concurrent adds can't form a cycle.
-func (q *Queries) LockProjectBlockers(ctx context.Context, projectID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, lockProjectBlockers, projectID)
-	return err
-}
-
 const lockTask = `-- name: LockTask :one
 SELECT id FROM tasks
 WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL
@@ -3209,6 +3304,17 @@ func (q *Queries) LockTask(ctx context.Context, arg LockTaskParams) (uuid.UUID, 
 	return id, err
 }
 
+const lockTaskBlockers = `-- name: LockTaskBlockers :exec
+SELECT pg_advisory_xact_lock(hashtextextended('task_blockers', 0))
+`
+
+// Serializes blocker adds and task moves, so concurrent ones can't form a cycle
+// or leave a link between workspaces. Take it before any task row lock.
+func (q *Queries) LockTaskBlockers(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockTaskBlockers)
+	return err
+}
+
 const moveProjectToWorkspace = `-- name: MoveProjectToWorkspace :one
 WITH added AS (
     INSERT INTO workspace_members (workspace_id, user_id)
@@ -3226,6 +3332,19 @@ WITH added AS (
         WHERE wm.workspace_id = $1::uuid AND wm.user_id = pm.user_id
       )
     RETURNING pm.id
+), unlinked AS (
+    DELETE FROM task_blockers tb
+    WHERE EXISTS (
+        SELECT 1
+        FROM tasks bt
+        JOIN projects bp ON bp.id = bt.project_id
+        JOIN tasks kt ON kt.id = tb.blocker_task_id
+        JOIN projects kp ON kp.id = kt.project_id
+        WHERE bt.id = tb.task_id
+          AND ((bp.id = $2::uuid AND kp.id <> bp.id AND kp.workspace_id <> $1::uuid)
+            OR (kp.id = $2::uuid AND bp.id <> kp.id AND bp.workspace_id <> $1::uuid))
+    )
+    RETURNING tb.task_id
 )
 UPDATE projects mp
 SET workspace_id = $1::uuid, updated_at = NOW()
@@ -3239,8 +3358,8 @@ type MoveProjectToWorkspaceParams struct {
 	AddMembers  bool      `json:"add_members"`
 }
 
-// Members missing from the destination workspace are added to it when
-// add_members is true, otherwise dropped from the project.
+// Members missing from the destination workspace are added to it if add_members, else dropped
+// from the project. Blocker links that would span workspaces are dropped.
 func (q *Queries) MoveProjectToWorkspace(ctx context.Context, arg MoveProjectToWorkspaceParams) (Project, error) {
 	row := q.db.QueryRow(ctx, moveProjectToWorkspace, arg.WorkspaceID, arg.ProjectID, arg.AddMembers)
 	var i Project

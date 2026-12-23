@@ -398,6 +398,7 @@ function getActivityDetail(activity: ActivityLogEntry): string | null {
 
   if (type === "blocker_added" || type === "blocker_removed") {
     const data = parseActivityValue(type === "blocker_added" ? activity.new_value : activity.old_value);
+    if (data?.hidden) return "a task in a project you can't access";
     if (data?.task_id) {
       return data.title ? `${data.task_id} ${data.title}` : (data.task_id as string);
     }

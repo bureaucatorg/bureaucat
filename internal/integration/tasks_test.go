@@ -130,3 +130,116 @@ func TestTaskPickersSearchByTaskID(t *testing.T) {
 		}
 	}
 }
+
+type blockerLinks struct {
+	BlockedBy       []task `json:"blocked_by"`
+	Blocking        []task `json:"blocking"`
+	BlockedByHidden int    `json:"blocked_by_hidden"`
+	BlockingHidden  int    `json:"blocking_hidden"`
+}
+
+func (c *client) blockers(t *testing.T, p project, num int) blockerLinks {
+	t.Helper()
+	var got blockerLinks
+	c.must(t, http.MethodGet, p.path("/tasks/%d/blockers", num), nil, http.StatusOK, &got)
+	return got
+}
+
+func blockedBy(ids ...uuid.UUID) map[string]any {
+	return map[string]any{"task_ids": ids, "relation": "blocked_by"}
+}
+
+func TestBlockersAcrossProjects(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	open := newProjectIn(t, p.WorkspaceKey, p.WorkspaceID)
+	secret := newProjectIn(t, p.WorkspaceKey, p.WorkspaceID)
+	env.admin.must(t, http.MethodPatch, secret.path(""), map[string]bool{"is_private": true}, http.StatusOK, nil)
+	foreign := newProject(t)
+
+	alice, bob := newUser(t), newUser(t)
+	p.addMember(t, alice, "member")
+	p.addMember(t, bob, "member")
+	secret.addMember(t, alice, "member")
+	foreign.addMember(t, alice, "member")
+
+	tk := alice.createTask(t, p, map[string]any{"title": "Ship"})
+	openTask := env.admin.createTask(t, open, map[string]any{"title": "Open dependency"})
+	secretTask := alice.createTask(t, secret, map[string]any{"title": "Secret dependency"})
+	foreignTask := alice.createTask(t, foreign, map[string]any{"title": "Foreign dependency"})
+	links := p.path("/tasks/%d/blockers", tk.TaskNumber)
+
+	var candidates []task
+	bob.must(t, http.MethodGet, links+"/candidates?search=dependency", nil, http.StatusOK, &candidates)
+	if len(candidates) != 1 || candidates[0].ID != openTask.ID {
+		t.Errorf("bob's candidates = %+v, want only %s", candidates, openTask.TaskID)
+	}
+
+	bob.expect(t, http.MethodPost, links, blockedBy(secretTask.ID), http.StatusNotFound)
+	alice.expect(t, http.MethodPost, links, blockedBy(foreignTask.ID), http.StatusBadRequest)
+	alice.expect(t, http.MethodPost, links, blockedBy(openTask.ID, secretTask.ID), http.StatusOK)
+	alice.expect(t, http.MethodPost, secret.path("/tasks/%d/blockers", secretTask.TaskNumber), blockedBy(tk.ID), http.StatusBadRequest)
+
+	if got := alice.blockers(t, p, tk.TaskNumber); len(got.BlockedBy) != 2 || got.BlockedByHidden != 0 {
+		t.Errorf("alice sees %+v, want both blockers", got)
+	}
+	got := bob.blockers(t, p, tk.TaskNumber)
+	if len(got.BlockedBy) != 1 || got.BlockedBy[0].TaskID != openTask.TaskID || got.BlockedByHidden != 1 {
+		t.Errorf("bob sees %+v, want %s and one hidden", got, openTask.TaskID)
+	}
+
+	limited, _ := alice.pat(t, selected(map[string]string{"tasks": "write"}, p.ID))
+	if got := limited.blockers(t, p, tk.TaskNumber); len(got.BlockedBy) != 0 || got.BlockedByHidden != 2 {
+		t.Errorf("project-limited token sees %+v, want two hidden", got)
+	}
+
+	for _, path := range []string{p.path("/tasks/%d/activity", tk.TaskNumber), "/users/" + alice.User.ID.String() + "/activity"} {
+		status, body := bob.call(http.MethodGet, path, nil)
+		if status != http.StatusOK || !strings.Contains(string(body), "Open dependency") {
+			t.Errorf("GET %s: status %d without the open blocker: %s", path, status, body)
+		}
+		if strings.Contains(string(body), "Secret dependency") || strings.Contains(string(body), secretTask.TaskID) {
+			t.Errorf("GET %s leaks the secret blocker: %s", path, body)
+		}
+	}
+
+	bob.expect(t, http.MethodDelete, links+"/"+secretTask.ID.String(), nil, http.StatusNotFound)
+	bob.expect(t, http.MethodDelete, links+"/"+openTask.ID.String(), nil, http.StatusOK)
+}
+
+func TestBlockersSurviveMovesWithinWorkspace(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	sibling := newProjectIn(t, p.WorkspaceKey, p.WorkspaceID)
+	foreign := newProject(t)
+
+	parent := env.admin.createTask(t, p, map[string]any{"title": "Parent"})
+	child := env.admin.createTask(t, p, map[string]any{"title": "Child", "parent_task_number": parent.TaskNumber})
+	blocker := env.admin.createTask(t, p, map[string]any{"title": "Blocker"})
+	env.admin.expect(t, http.MethodPost, p.path("/tasks/%d/blockers", parent.TaskNumber), blockedBy(child.ID, blocker.ID), http.StatusOK)
+
+	move := func(from, to project, num int) int {
+		t.Helper()
+		var moved task
+		env.admin.must(t, http.MethodPost, from.path("/tasks/%d/move", num), map[string]string{"target_project_key": to.Key}, http.StatusOK, &moved)
+		return moved.TaskNumber
+	}
+
+	num := move(p, sibling, parent.TaskNumber)
+	if got := env.admin.blockers(t, sibling, num); len(got.BlockedBy) != 2 {
+		t.Errorf("after a move within the workspace: %+v, want both blockers", got)
+	}
+	num = move(sibling, foreign, num)
+	if got := env.admin.blockers(t, foreign, num); len(got.BlockedBy) != 1 || got.BlockedBy[0].ID != child.ID {
+		t.Errorf("after a move to another workspace: %+v, want only the subtask", got)
+	}
+
+	other := env.admin.createTask(t, sibling, map[string]any{"title": "Other"})
+	env.admin.expect(t, http.MethodPost, p.path("/tasks/%d/blockers", blocker.TaskNumber), blockedBy(other.ID), http.StatusOK)
+	env.admin.expect(t, http.MethodPatch, sibling.path("/workspace"), map[string]string{
+		"workspace_key": foreign.WorkspaceKey, "missing_members": "add",
+	}, http.StatusOK)
+	if got := env.admin.blockers(t, p, blocker.TaskNumber); len(got.BlockedBy) != 0 {
+		t.Errorf("after moving the project away: %+v, want no blockers", got)
+	}
+}

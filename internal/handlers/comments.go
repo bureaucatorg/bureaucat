@@ -518,6 +518,19 @@ func (h *CommentHandler) GetActivity(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list activity")
 	}
 
+	viewerID, viewerIsAdmin, err := activityViewer(c)
+	if err != nil {
+		return err
+	}
+	blockerRows := make([]blockerActivity, len(activities))
+	for i := range activities {
+		a := &activities[i]
+		blockerRows[i] = blockerActivity{a.ActivityType, &a.OldValue, &a.NewValue}
+	}
+	if err := redactHiddenBlockers(ctx, h.store, blockerRows, viewerID, viewerIsAdmin); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list activity")
+	}
+
 	activityResponses := make([]ActivityLogResponse, len(activities))
 	for i, a := range activities {
 		var fieldName *string

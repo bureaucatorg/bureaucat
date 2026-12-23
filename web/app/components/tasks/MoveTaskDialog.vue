@@ -110,7 +110,7 @@ async function handleMove() {
         <DialogDescription>
           Pick a destination project. The task gets a new ID in that project;
           its state and labels are matched by name, and cycle/module links are
-          cleared.
+          cleared. Blocker links are kept within the same workspace.
         </DialogDescription>
       </DialogHeader>
 

@@ -147,6 +147,14 @@ Opt-in per project. Enforced in `internal/workflow` from `CreateTask` (entry sta
 Moves (`moveTaskTx`): only the task's creator or a project admin can move it out (same rule as delete). A move into a workflow-enabled project lands in its entry state (default if entry, else first by position) and is refused if it has none, then follows that state's automatic transition if satisfied (the move counts as a visit). Every moved task, subtasks included, logs `task_moved`.
 Automatic transitions (`is_auto` + `required_state_ids`) can't be made by hand: after a manual state change in `UpdateTask`, `workflow.AutoAdvance` moves the task on once its activity log shows every required state (one hop, at most one per state). Saving the workflow or enabling it re-checks tasks already parked in an auto edge's source state, without notifications.
 
+### Blocker Routes (project-scoped)
+```
+GET|POST /api/v1/projects/:key/tasks/:num/blockers             # Both directions / link (member) {task_ids, relation}
+GET      /api/v1/projects/:key/tasks/:num/blockers/candidates  # Linkable tasks, own project first
+DELETE   /api/v1/projects/:key/tasks/:num/blockers/:taskId     # Unlink (member)
+```
+Links may cross projects within one workspace; the caller must be able to open the other task's project (any role). Linked tasks in projects the viewer can't open are only counted (`blocked_by_hidden`, `blocking_hidden`), and `redactHiddenBlockers` hides them in activity on read. Links survive task moves within the workspace; ones that would span workspaces are dropped when a task or project moves. Informational only, no cycles.
+
 ### Template Routes (project-scoped)
 ```
 GET|POST         /api/v1/projects/:key/templates              # List (any role) / create (project admin)

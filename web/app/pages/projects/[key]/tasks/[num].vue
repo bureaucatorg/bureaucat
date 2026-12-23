@@ -472,23 +472,25 @@ async function onSubtaskCreated() {
   await Promise.all([loadSubtasks(), refreshTask()]);
 }
 
-// Blockers (same-project links in both directions)
+// Blockers (links in both directions, across the workspace's projects)
 const blockedBy = ref<import("~/types").Subtask[]>([]);
 const blocking = ref<import("~/types").Subtask[]>([]);
+const blockedByHidden = ref(0);
+const blockingHidden = ref(0);
 const blockersLoading = ref(false);
 const removingBlockerId = ref<string | null>(null);
 const showBlockerPicker = ref(false);
 const blockerRelation = ref<import("~/types").BlockerRelation>("blocked_by");
 
 const blockerSections = computed(() => [
-  { relation: "blocked_by" as const, label: "Blocked by", tasks: blockedBy.value, empty: "Nothing is blocking this task." },
-  { relation: "blocking" as const, label: "Blocking", tasks: blocking.value, empty: "This task isn't blocking anything." },
+  { relation: "blocked_by" as const, label: "Blocked by", tasks: blockedBy.value, hidden: blockedByHidden.value, empty: "Nothing is blocking this task." },
+  { relation: "blocking" as const, label: "Blocking", tasks: blocking.value, hidden: blockingHidden.value, empty: "This task isn't blocking anything." },
 ]);
 
 const blockerPickerCopy = computed(() =>
   blockerRelation.value === "blocked_by"
-    ? { title: "Add blockers", description: "Pick tasks that block this one, or create a new one." }
-    : { title: "Add blocked tasks", description: "Pick tasks that this one blocks, or create a new one." }
+    ? { title: "Add blockers", description: "Pick tasks from any project in this workspace that block this one, or create a new one here." }
+    : { title: "Add blocked tasks", description: "Pick tasks from any project in this workspace that this one blocks, or create a new one here." }
 );
 
 async function loadBlockers() {
@@ -497,6 +499,8 @@ async function loadBlockers() {
   if (result.success && result.data) {
     blockedBy.value = result.data.blocked_by;
     blocking.value = result.data.blocking;
+    blockedByHidden.value = result.data.blocked_by_hidden;
+    blockingHidden.value = result.data.blocking_hidden;
   }
   blockersLoading.value = false;
 }
@@ -930,7 +934,7 @@ onDataChanged(() => loadData(true));
                 <div class="flex items-center justify-between">
                   <h2 class="text-sm font-semibold text-muted-foreground">
                     {{ section.label }}
-                    <span v-if="section.tasks.length" class="ml-1 font-normal">({{ section.tasks.length }})</span>
+                    <span v-if="section.tasks.length + section.hidden" class="ml-1 font-normal">({{ section.tasks.length + section.hidden }})</span>
                   </h2>
                   <Button
                     v-if="isMember"
@@ -957,8 +961,12 @@ onDataChanged(() => loadData(true));
                   @updated="loadBlockers"
                   @remove="handleRemoveBlocker"
                 />
-                <p v-else-if="!blockersLoading" class="text-sm italic text-muted-foreground">
+                <p v-else-if="!blockersLoading && !section.hidden" class="text-sm italic text-muted-foreground">
                   {{ section.empty }}
+                </p>
+                <p v-if="section.hidden" class="text-sm text-muted-foreground">
+                  {{ section.hidden }} {{ section.tasks.length ? "more " : "" }}{{ section.hidden === 1 ? "task" : "tasks" }}
+                  in projects you can't access
                 </p>
               </div>
 

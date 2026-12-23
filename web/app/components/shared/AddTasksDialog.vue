@@ -52,7 +52,8 @@ async function loadExisting() {
   existingLoading.value = true;
   const result = await props.loadTasks(search.value, 100);
   existingLoading.value = false;
-  if (result.success) existingTasks.value = result.data || [];
+  existingTasks.value = result.success ? result.data || [] : [];
+  error.value = result.success ? null : result.error || "Failed to load tasks";
 }
 
 watch(open, async (isOpen) => {

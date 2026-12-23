@@ -78,6 +78,9 @@ export type BlockerRelation = "blocked_by" | "blocking";
 export interface TaskBlockers {
   blocked_by: Subtask[];
   blocking: Subtask[];
+  // Linked tasks in projects the viewer can't open.
+  blocked_by_hidden: number;
+  blocking_hidden: number;
 }
 
 export interface PaginatedTasksResponse {

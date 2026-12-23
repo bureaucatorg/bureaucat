@@ -1,7 +1,8 @@
 -- ==================== PROJECT STATS ====================
 
 -- name: ProjectStatsTotals :one
--- Blocked/blocking only count links where neither task is completed or cancelled.
+-- Blocked/blocking only count links where both tasks are open; the other task may be
+-- in another project.
 WITH pt AS (
     SELECT t.id, t.parent_task_id, ps.state_type
     FROM tasks t
@@ -21,14 +22,19 @@ pa AS (
 open_blocks AS (
     SELECT tb.task_id, tb.blocker_task_id
     FROM task_blockers tb
-    JOIN pt b ON b.id = tb.task_id AND b.state_type NOT IN ('completed', 'cancelled')
-    JOIN pt k ON k.id = tb.blocker_task_id AND k.state_type NOT IN ('completed', 'cancelled')
+    JOIN tasks b ON b.id = tb.task_id AND b.deleted_at IS NULL
+    JOIN projects bp ON bp.id = b.project_id AND bp.deleted_at IS NULL
+    JOIN project_states bs ON bs.id = b.state_id AND bs.state_type NOT IN ('completed', 'cancelled')
+    JOIN tasks k ON k.id = tb.blocker_task_id AND k.deleted_at IS NULL
+    JOIN projects kp ON kp.id = k.project_id AND kp.deleted_at IS NULL
+    JOIN project_states ks ON ks.id = k.state_id AND ks.state_type NOT IN ('completed', 'cancelled')
+    WHERE b.project_id = sqlc.arg('project_id')::uuid OR k.project_id = sqlc.arg('project_id')::uuid
 )
 SELECT
     (SELECT COUNT(*) FROM pt WHERE parent_task_id IS NULL)::bigint AS tasks,
     (SELECT COUNT(*) FROM pt WHERE parent_task_id IS NOT NULL)::bigint AS subtasks,
-    (SELECT COUNT(DISTINCT task_id) FROM open_blocks)::bigint AS blocked_tasks,
-    (SELECT COUNT(DISTINCT blocker_task_id) FROM open_blocks)::bigint AS blocking_tasks,
+    (SELECT COUNT(DISTINCT ob.task_id) FROM open_blocks ob JOIN pt ON pt.id = ob.task_id)::bigint AS blocked_tasks,
+    (SELECT COUNT(DISTINCT ob.blocker_task_id) FROM open_blocks ob JOIN pt ON pt.id = ob.blocker_task_id)::bigint AS blocking_tasks,
     (SELECT COUNT(*) FROM pt
         WHERE state_type NOT IN ('completed', 'cancelled')
           AND NOT EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = pt.id))::bigint AS unassigned_open,

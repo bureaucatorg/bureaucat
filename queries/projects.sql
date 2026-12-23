@@ -47,8 +47,8 @@ WHERE pm.project_id = $1
 ORDER BY u.first_name ASC, u.last_name ASC;
 
 -- name: MoveProjectToWorkspace :one
--- Members missing from the destination workspace are added to it when
--- add_members is true, otherwise dropped from the project.
+-- Members missing from the destination workspace are added to it if add_members, else dropped
+-- from the project. Blocker links that would span workspaces are dropped.
 WITH added AS (
     INSERT INTO workspace_members (workspace_id, user_id)
     SELECT sqlc.arg('workspace_id')::uuid, pm.user_id
@@ -65,6 +65,19 @@ WITH added AS (
         WHERE wm.workspace_id = sqlc.arg('workspace_id')::uuid AND wm.user_id = pm.user_id
       )
     RETURNING pm.id
+), unlinked AS (
+    DELETE FROM task_blockers tb
+    WHERE EXISTS (
+        SELECT 1
+        FROM tasks bt
+        JOIN projects bp ON bp.id = bt.project_id
+        JOIN tasks kt ON kt.id = tb.blocker_task_id
+        JOIN projects kp ON kp.id = kt.project_id
+        WHERE bt.id = tb.task_id
+          AND ((bp.id = sqlc.arg('project_id')::uuid AND kp.id <> bp.id AND kp.workspace_id <> sqlc.arg('workspace_id')::uuid)
+            OR (kp.id = sqlc.arg('project_id')::uuid AND bp.id <> kp.id AND bp.workspace_id <> sqlc.arg('workspace_id')::uuid))
+    )
+    RETURNING tb.task_id
 )
 UPDATE projects mp
 SET workspace_id = sqlc.arg('workspace_id')::uuid, updated_at = NOW()
@@ -596,9 +609,13 @@ ORDER BY tf.followed_at ASC;
 -- ==================== TASK BLOCKERS ====================
 
 -- name: ListTaskBlockerLinks :many
--- Both sides of a task's blocker links: is_blocked_by is true when the row is a
--- blocker of the given task, false when the given task blocks it.
+-- Both sides of a task's blocker links: is_blocked_by is true when the row blocks the
+-- given task. visible is false when the viewer can't open the linked task's project.
 SELECT (tb.task_id = sqlc.arg('task_id')::uuid)::boolean AS is_blocked_by,
+       ((sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
+        AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+            SELECT 1 FROM project_access pa
+            WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid)))::boolean AS visible,
        t.id, t.task_number, t.title, t.state_id, t.priority,
        t.created_by, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
@@ -608,18 +625,23 @@ JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
 JOIN users u ON t.created_by = u.id
 WHERE (tb.task_id = sqlc.arg('task_id')::uuid OR tb.blocker_task_id = sqlc.arg('task_id')::uuid)
-  AND t.deleted_at IS NULL
-ORDER BY t.task_number ASC;
+  AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+ORDER BY p.project_key ASC, t.task_number ASC;
 
 -- name: ListBlockerCandidates :many
--- Project tasks that can be linked to the given task in either direction:
--- excludes the task itself and tasks already linked to it.
+-- Tasks in the project's workspace that the viewer can open and that aren't linked to the
+-- given task yet, own project first. Disabled projects are read-only, so they're left out.
 SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
        p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
-WHERE t.project_id = $1 AND t.deleted_at IS NULL
+WHERE p.workspace_id = (SELECT op.workspace_id FROM projects op WHERE op.id = sqlc.arg('project_id')::uuid)
+  AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND NOT p.disabled
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
+  AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid))
   AND t.id <> sqlc.arg('task_id')::uuid
   AND NOT EXISTS (
       SELECT 1 FROM task_blockers tb
@@ -632,13 +654,34 @@ WHERE t.project_id = $1 AND t.deleted_at IS NULL
        OR (strpos(sqlc.narg('search')::text, '-') > 0
            AND p.project_key || '-' || t.task_number::text ILIKE sqlc.narg('search') || '%'))
 ORDER BY (UPPER(sqlc.narg('search')::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+         (t.project_id = sqlc.arg('project_id')::uuid) DESC,
          t.created_at DESC
-LIMIT $2;
+LIMIT sqlc.arg('limit')::int;
 
 -- name: GetBlockerTaskRef :one
-SELECT id, project_id, task_number, title
-FROM tasks
-WHERE id = $1 AND deleted_at IS NULL;
+-- The other side of a blocker link, only if the viewer can open its project.
+SELECT t.id, t.task_number, t.title, p.project_key, p.disabled,
+       (p.workspace_id = (
+           SELECT op.workspace_id FROM tasks ot JOIN projects op ON op.id = ot.project_id
+           WHERE ot.id = sqlc.arg('linked_to')::uuid))::boolean AS same_workspace
+FROM tasks t
+JOIN projects p ON t.project_id = p.id
+WHERE t.id = sqlc.arg('id')::uuid AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
+  AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid));
+
+-- name: ListOpenableTaskIDs :many
+-- The given tasks whose project the viewer can open.
+SELECT t.id
+FROM tasks t
+JOIN projects p ON t.project_id = p.id
+WHERE t.id = ANY(sqlc.arg('task_ids')::uuid[]) AND p.deleted_at IS NULL
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
+  AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid));
 
 -- name: BlockerLinkWouldCycle :one
 -- True if blocked_id already (transitively) blocks blocker_id, so adding
@@ -658,9 +701,10 @@ SELECT EXISTS (
     SELECT 1 FROM downstream WHERE task_id = sqlc.arg('blocker_id')::uuid
 )::boolean AS would_cycle;
 
--- name: LockProjectBlockers :exec
--- Serializes blocker writes per project so concurrent adds can't form a cycle.
-SELECT pg_advisory_xact_lock(hashtextextended('task_blockers:' || sqlc.arg('project_id')::uuid::text, 0));
+-- name: LockTaskBlockers :exec
+-- Serializes blocker adds and task moves, so concurrent ones can't form a cycle
+-- or leave a link between workspaces. Take it before any task row lock.
+SELECT pg_advisory_xact_lock(hashtextextended('task_blockers', 0));
 
 -- name: AddTaskBlocker :execrows
 INSERT INTO task_blockers (task_id, blocker_task_id)
@@ -674,8 +718,12 @@ WHERE (task_id = sqlc.arg('a_id')::uuid AND blocker_task_id = sqlc.arg('b_id')::
    OR (task_id = sqlc.arg('b_id')::uuid AND blocker_task_id = sqlc.arg('a_id')::uuid)
 RETURNING task_id, blocker_task_id;
 
--- name: DeleteTaskBlockerLinks :exec
-DELETE FROM task_blockers WHERE task_id = $1 OR blocker_task_id = $1;
+-- name: DeleteCrossWorkspaceBlockerLinks :exec
+-- Drops the given tasks' blocker links to tasks in another workspace.
+DELETE FROM task_blockers tb
+WHERE (tb.task_id = ANY(sqlc.arg('task_ids')::uuid[]) OR tb.blocker_task_id = ANY(sqlc.arg('task_ids')::uuid[]))
+  AND (SELECT bp.workspace_id FROM tasks bt JOIN projects bp ON bp.id = bt.project_id WHERE bt.id = tb.task_id)
+   <> (SELECT kp.workspace_id FROM tasks kt JOIN projects kp ON kp.id = kt.project_id WHERE kt.id = tb.blocker_task_id);
 
 -- ==================== TASK LABELS ====================
 

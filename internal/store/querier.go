@@ -165,6 +165,8 @@ type Querier interface {
 	DeleteAssistantConversation(ctx context.Context, arg DeleteAssistantConversationParams) (int64, error)
 	DeleteAttachment(ctx context.Context, arg DeleteAttachmentParams) (int64, error)
 	DeleteAttachmentsByEntity(ctx context.Context, arg DeleteAttachmentsByEntityParams) error
+	// Drops the given tasks' blocker links to tasks in another workspace.
+	DeleteCrossWorkspaceBlockerLinks(ctx context.Context, taskIds []uuid.UUID) error
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 	DeleteGitConnection(ctx context.Context, id uuid.UUID) error
 	DeleteOldWebhookEvents(ctx context.Context) error
@@ -172,7 +174,6 @@ type Querier interface {
 	DeletePersonalAccessTokenProjects(ctx context.Context, tokenID uuid.UUID) error
 	DeleteProjectLabel(ctx context.Context, arg DeleteProjectLabelParams) (int64, error)
 	DeleteProjectState(ctx context.Context, arg DeleteProjectStateParams) (int64, error)
-	DeleteTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) error
 	DeleteTaskCycleLinks(ctx context.Context, taskID uuid.UUID) error
 	DeleteTaskLink(ctx context.Context, arg DeleteTaskLinkParams) error
 	DeleteTaskModuleLinks(ctx context.Context, taskID uuid.UUID) error
@@ -198,7 +199,8 @@ type Querier interface {
 	GetAssistantMattermostThread(ctx context.Context, arg GetAssistantMattermostThreadParams) (uuid.UUID, error)
 	GetAssistantToolOutput(ctx context.Context, arg GetAssistantToolOutputParams) (string, error)
 	GetAutoWorkflowTransition(ctx context.Context, fromStateID uuid.UUID) (GetAutoWorkflowTransitionRow, error)
-	GetBlockerTaskRef(ctx context.Context, id uuid.UUID) (GetBlockerTaskRefRow, error)
+	// The other side of a blocker link, only if the viewer can open its project.
+	GetBlockerTaskRef(ctx context.Context, arg GetBlockerTaskRefParams) (GetBlockerTaskRefRow, error)
 	GetCommentByID(ctx context.Context, id uuid.UUID) (GetCommentByIDRow, error)
 	GetCycleByID(ctx context.Context, id uuid.UUID) (GetCycleByIDRow, error)
 	GetCycleMetrics(ctx context.Context, cycleID uuid.UUID) (GetCycleMetricsRow, error)
@@ -296,8 +298,8 @@ type Querier interface {
 	ListAssistantConversations(ctx context.Context, userID uuid.UUID) ([]AssistantConversation, error)
 	ListAssistantMessages(ctx context.Context, conversationID uuid.UUID) ([]AssistantMessage, error)
 	ListAttachmentsByEntity(ctx context.Context, arg ListAttachmentsByEntityParams) ([]ListAttachmentsByEntityRow, error)
-	// Project tasks that can be linked to the given task in either direction:
-	// excludes the task itself and tasks already linked to it.
+	// Tasks in the project's workspace that the viewer can open and that aren't linked to the
+	// given task yet, own project first. Disabled projects are read-only, so they're left out.
 	ListBlockerCandidates(ctx context.Context, arg ListBlockerCandidatesParams) ([]ListBlockerCandidatesRow, error)
 	// Blocker links where both tasks are already on the graph.
 	ListBlockerLinksForGraph(ctx context.Context, taskIds []uuid.UUID) ([]ListBlockerLinksForGraphRow, error)
@@ -328,6 +330,8 @@ type Querier interface {
 	ListModuleTasks(ctx context.Context, arg ListModuleTasksParams) ([]ListModuleTasksRow, error)
 	// A recipient's notifications, newest first, with task/project/actor display fields.
 	ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error)
+	// The given tasks whose project the viewer can open.
+	ListOpenableTaskIDs(ctx context.Context, arg ListOpenableTaskIDsParams) ([]uuid.UUID, error)
 	ListPersonalAccessTokenProjectsByUser(ctx context.Context, userID uuid.UUID) ([]ListPersonalAccessTokenProjectsByUserRow, error)
 	ListPersonalAccessTokensByUser(ctx context.Context, userID uuid.UUID) ([]ListPersonalAccessTokensByUserRow, error)
 	ListProjectCycles(ctx context.Context, arg ListProjectCyclesParams) ([]ListProjectCyclesRow, error)
@@ -376,9 +380,9 @@ type Querier interface {
 	// The usernames filter keeps whole tasks the user created or is assigned to.
 	ListTaskAssignmentsForGraph(ctx context.Context, arg ListTaskAssignmentsForGraphParams) ([]ListTaskAssignmentsForGraphRow, error)
 	// ==================== TASK BLOCKERS ====================
-	// Both sides of a task's blocker links: is_blocked_by is true when the row is a
-	// blocker of the given task, false when the given task blocks it.
-	ListTaskBlockerLinks(ctx context.Context, taskID uuid.UUID) ([]ListTaskBlockerLinksRow, error)
+	// Both sides of a task's blocker links: is_blocked_by is true when the row blocks the
+	// given task. visible is false when the viewer can't open the linked task's project.
+	ListTaskBlockerLinks(ctx context.Context, arg ListTaskBlockerLinksParams) ([]ListTaskBlockerLinksRow, error)
 	ListTaskCommentReactions(ctx context.Context, taskID uuid.UUID) ([]ListTaskCommentReactionsRow, error)
 	ListTaskComments(ctx context.Context, taskID uuid.UUID) ([]ListTaskCommentsRow, error)
 	ListTaskFollowers(ctx context.Context, taskID uuid.UUID) ([]ListTaskFollowersRow, error)
@@ -433,10 +437,11 @@ type Querier interface {
 	// ==================== NOTIFICATIONS ====================
 	// Serializes find-or-create per (recipient, task) so concurrent activity can't create duplicate rows.
 	LockNotificationSlot(ctx context.Context, arg LockNotificationSlotParams) error
-	// Serializes blocker writes per project so concurrent adds can't form a cycle.
-	LockProjectBlockers(ctx context.Context, projectID uuid.UUID) error
 	// Row-locks a task for the rest of the transaction; no row once it left the project.
 	LockTask(ctx context.Context, arg LockTaskParams) (uuid.UUID, error)
+	// Serializes blocker adds and task moves, so concurrent ones can't form a cycle
+	// or leave a link between workspaces. Take it before any task row lock.
+	LockTaskBlockers(ctx context.Context) error
 	MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
 	// Returns when the current failure streak started.
@@ -451,8 +456,8 @@ type Querier interface {
 	MergeCopyWorkspaceMembers(ctx context.Context, arg MergeCopyWorkspaceMembersParams) (int64, error)
 	MergeFollowSourceTasks(ctx context.Context, arg MergeFollowSourceTasksParams) (int64, error)
 	ModulesCreatedPerDay(ctx context.Context, arg ModulesCreatedPerDayParams) ([]ModulesCreatedPerDayRow, error)
-	// Members missing from the destination workspace are added to it when
-	// add_members is true, otherwise dropped from the project.
+	// Members missing from the destination workspace are added to it if add_members, else dropped
+	// from the project. Blocker links that would span workspaces are dropped.
 	MoveProjectToWorkspace(ctx context.Context, arg MoveProjectToWorkspaceParams) (Project, error)
 	// Move a task to a different project, assigning a new project-local task number
 	// and state. Cycle/module links and labels are handled separately by the caller.
@@ -464,7 +469,8 @@ type Querier interface {
 	// One row per day in the range. "completed" counts top-level tasks moved into a completed state that day.
 	ProjectStatsSeries(ctx context.Context, arg ProjectStatsSeriesParams) ([]ProjectStatsSeriesRow, error)
 	// ==================== PROJECT STATS ====================
-	// Blocked/blocking only count links where neither task is completed or cancelled.
+	// Blocked/blocking only count links where both tasks are open; the other task may be
+	// in another project.
 	ProjectStatsTotals(ctx context.Context, projectID uuid.UUID) (ProjectStatsTotalsRow, error)
 	ProjectTasksByPriority(ctx context.Context, projectID uuid.UUID) ([]ProjectTasksByPriorityRow, error)
 	// Top-level tasks per project state, in the project's state order.
