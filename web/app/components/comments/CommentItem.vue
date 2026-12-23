@@ -290,7 +290,7 @@ onMounted(() => {
       <!-- Display -->
       <template v-else>
         <div
-          class="prose prose-sm max-w-none overflow-hidden break-words dark:prose-invert"
+          class="prose prose-sm -ml-4 max-w-none overflow-hidden pl-4 break-words dark:prose-invert"
           v-html="renderedContent"
         />
 

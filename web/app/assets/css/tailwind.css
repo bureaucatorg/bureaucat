@@ -245,6 +245,7 @@
 }
 .prose ol {
   list-style-type: decimal;
+  padding-left: 2em;
 }
 .prose li {
   margin-top: 0.25em;
