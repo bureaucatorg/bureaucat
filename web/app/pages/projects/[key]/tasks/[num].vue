@@ -89,7 +89,6 @@ const editingDescription = ref(false);
 const editTitle = ref("");
 const editDescription = ref("");
 const initialDescription = ref("");
-const descriptionCaret = ref(0);
 const titleInput = ref<ComponentPublicInstance | null>(null);
 const savingTitle = ref(false);
 const updating = ref(false);
@@ -172,13 +171,13 @@ async function focusTitle(caret: number) {
 }
 
 function startEditTitle(caret?: number) {
+  if (!isMember.value) return;
   editTitle.value = currentTask.value?.title || "";
   editingTitle.value = true;
   focusTitle(caret ?? editTitle.value.length);
 }
 
 function handleTitleClick(event: MouseEvent) {
-  if (!isMember.value) return;
   const before = textBeforeClick(event);
   if (before !== null) startEditTitle(before.length);
 }
@@ -222,24 +221,17 @@ async function saveTitle() {
   }
 }
 
-function startEditDescription(caretOffset = 0) {
+function startEditDescription() {
   const desc = currentTask.value?.description || "";
   // Convert markdown to HTML for the editor (handles legacy markdown descriptions)
   editDescription.value = desc.startsWith("<") ? desc : (marked(desc) as string);
   initialDescription.value = editDescription.value;
-  descriptionCaret.value = caretOffset;
   editingDescription.value = true;
 }
 
 function handleEditorReady(html: string) {
   initialDescription.value = html;
   editDescription.value = html;
-}
-
-function handleDescriptionClick(event: MouseEvent) {
-  if (!isMember.value) return;
-  const before = textBeforeClick(event);
-  if (before !== null) startEditDescription(before.replace(/\s/g, "").length);
 }
 
 function cancelEditDescription() {
@@ -729,32 +721,23 @@ onDataChanged(() => loadData(true));
                   v-model="editTitle"
                   aria-label="Title"
                   rows="1"
-                  class="block min-h-0 resize-none rounded-none border-0 bg-transparent py-0 pl-0 pr-9 text-2xl font-bold shadow-none focus-visible:ring-0 md:text-2xl dark:bg-transparent"
+                  class="block min-h-0 resize-none rounded-none border-0 bg-transparent p-0 text-2xl font-bold shadow-none focus-visible:ring-0 md:text-2xl dark:bg-transparent"
                   :disabled="savingTitle"
                   @keydown.enter="handleTitleEnter"
                   @keydown.escape="cancelEditTitle"
                   @blur="handleTitleBlur"
                 />
-                <div v-else class="group flex items-start gap-2">
-                  <h1
-                    class="min-w-0 break-words text-2xl font-bold"
-                    :class="[
-                      isMember && 'cursor-text rounded-md transition-colors hover:bg-muted/50',
-                      !currentTask.title.trim() && 'italic text-muted-foreground',
-                    ]"
-                    @click="handleTitleClick"
-                  >{{ currentTask.title.trim() ? currentTask.title : "Untitled task" }}</h1>
-                  <Button
-                    v-if="isMember"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Edit title"
-                    class="mt-1 size-7 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
-                    @click="startEditTitle()"
-                  >
-                    <Pencil class="size-3.5" />
-                  </Button>
-                </div>
+                <h1
+                  v-else
+                  class="w-fit max-w-full break-words text-2xl font-bold"
+                  :class="[
+                    isMember && 'cursor-text rounded-md transition-colors hover:bg-muted/50',
+                    !currentTask.title.trim() && 'italic text-muted-foreground',
+                  ]"
+                  :tabindex="isMember ? 0 : undefined"
+                  @click="handleTitleClick"
+                  @keydown.enter.prevent="startEditTitle()"
+                >{{ currentTask.title.trim() ? currentTask.title : "Untitled task" }}</h1>
                 <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                   <div v-if="currentState" class="flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
                     <component
@@ -795,7 +778,7 @@ onDataChanged(() => loadData(true));
                     variant="ghost"
                     size="icon"
                     aria-label="Edit description"
-                    class="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                    class="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100"
                     @click="startEditDescription()"
                   >
                     <Pencil class="size-3.5" />
@@ -810,7 +793,7 @@ onDataChanged(() => loadData(true));
                 >
                   <TiptapEditor
                     v-model="editDescription"
-                    :focus-offset="descriptionCaret"
+                    autofocus
                     @ready="handleEditorReady"
                     :disabled="updating"
                     :uploading="descriptionUploading"
@@ -838,8 +821,6 @@ onDataChanged(() => loadData(true));
                   <div v-if="hasDescription">
                     <div
                       class="prose prose-sm max-w-none dark:prose-invert"
-                      :class="isMember && 'cursor-text rounded-md transition-colors hover:bg-muted/50'"
-                      @click="handleDescriptionClick"
                       v-html="renderedDescription"
                     />
                   </div>

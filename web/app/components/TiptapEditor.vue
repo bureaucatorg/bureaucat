@@ -54,8 +54,7 @@ const props = defineProps<{
   // as a separate attachment list (tasks/comments behaviour).
   uploadHandler?: (files: File[]) => Promise<EditorUpload[]>;
   members?: ProjectMember[];
-  // When set, focuses on mount with the caret after this many non-whitespace characters.
-  focusOffset?: number;
+  autofocus?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -302,25 +301,6 @@ function looksLikeMarkdown(text: string): boolean {
   );
 }
 
-function positionAtOffset(ed: Editor, offset: number): number | "start" {
-  let remaining = offset;
-  let position: number | "start" = "start";
-  let found = false;
-  ed.state.doc.descendants((node, pos) => {
-    if (found) return false;
-    const text = node.text ?? "";
-    for (let i = 0; i < text.length && !found; i++) {
-      if (remaining > 0 && /\S/.test(text.charAt(i))) remaining--;
-      if (remaining === 0) {
-        position = pos + (offset === 0 ? i : i + 1);
-        found = true;
-      }
-    }
-    return !found;
-  });
-  return position;
-}
-
 const editor = useEditor({
   content: props.modelValue,
   editable: !props.disabled,
@@ -367,9 +347,7 @@ const editor = useEditor({
     },
   },
   onCreate: ({ editor }) => {
-    if (props.focusOffset !== undefined) {
-      editor.commands.focus(positionAtOffset(editor, props.focusOffset));
-    }
+    if (props.autofocus) editor.commands.focus("start");
     emit("ready", editor.getHTML());
   },
   onUpdate: ({ editor }) => {
