@@ -1,0 +1,25 @@
+name: Release without tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: Version bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/publish.yml
+    with:
+      kind: ${{ inputs.kind }}
