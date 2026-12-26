@@ -898,7 +898,7 @@ onDataChanged(() => loadData(true));
                     @click="showCreateSubtask = true"
                   >
                     <Plus class="size-3.5" />
-                    Add subtask
+                    Add
                   </Button>
                 </div>
                 <SubtaskList
