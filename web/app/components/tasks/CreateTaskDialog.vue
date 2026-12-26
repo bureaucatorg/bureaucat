@@ -600,16 +600,8 @@ function removeLabel(labelId: string) {
           <Input v-model="pickerSearch" placeholder="Search by title or task ID..." class="pl-9" />
         </div>
 
-        <div class="overflow-hidden rounded-md border">
-          <div
-            class="grid items-center gap-3 border-b bg-muted/40 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
-            style="grid-template-columns: 20px 90px minmax(0, 1fr);"
-          >
-            <span></span>
-            <span>Task ID</span>
-            <span>Title</span>
-          </div>
-          <div class="max-h-96 overflow-y-auto [scrollbar-gutter:stable]">
+        <div class="overflow-hidden rounded-lg border border-border/50">
+          <div class="max-h-96 overflow-y-auto">
             <div
               v-if="candidatesLoading"
               class="flex items-center justify-center py-10 text-sm text-muted-foreground"
@@ -622,22 +614,15 @@ function removeLabel(labelId: string) {
             >
               No eligible tasks found.
             </div>
-            <label
-              v-for="task in candidates"
+            <SubtaskList
               v-else
-              :key="task.id"
-              class="grid cursor-pointer items-center gap-3 border-b border-border/40 px-3 py-2 last:border-0 hover:bg-muted/40"
-              style="grid-template-columns: 20px 90px minmax(0, 1fr);"
+              :subtasks="candidates"
+              :project-key="projectKey ?? ''"
+              selectable
+              :selected-ids="selectedIds"
+              @toggle="toggleCandidate"
             >
-              <Checkbox
-                :model-value="selectedIds.has(task.id)"
-                @update:model-value="toggleCandidate(task.id)"
-              />
-              <span class="shrink-0 font-mono text-[11px] text-muted-foreground">
-                {{ task.task_id }}
-              </span>
-              <span class="min-w-0">
-                <span class="block truncate text-sm">{{ task.title }}</span>
+              <template #note="{ subtask: task }">
                 <span
                   v-if="task.parent_task_id"
                   class="block truncate text-[11px] text-amber-600 dark:text-amber-400"
@@ -651,8 +636,8 @@ function removeLabel(labelId: string) {
                 >
                   already subtask of a task in a project you can't access
                 </span>
-              </span>
-            </label>
+              </template>
+            </SubtaskList>
           </div>
         </div>
 

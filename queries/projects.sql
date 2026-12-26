@@ -465,10 +465,12 @@ WHERE par.id = c.parent_task_id AND cp.id = c.project_id AND parp.id = par.proje
 -- Workspace tasks the viewer can open and attach under the given parent, own project first.
 -- Children of other parents are included, since attaching re-parents them.
 SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
+       t.created_by, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
+JOIN users u ON t.created_by = u.id
 WHERE p.workspace_id = (SELECT op.workspace_id FROM projects op WHERE op.id = sqlc.arg('project_id')::uuid)
   AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND NOT p.disabled
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
@@ -682,10 +684,12 @@ ORDER BY p.project_key ASC, t.task_number ASC;
 -- Tasks in the project's workspace that the viewer can open and that aren't linked to the
 -- given task yet, own project first. Disabled projects are read-only, so they're left out.
 SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
+       t.created_by, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
+JOIN users u ON t.created_by = u.id
 WHERE p.workspace_id = (SELECT op.workspace_id FROM projects op WHERE op.id = sqlc.arg('project_id')::uuid)
   AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND NOT p.disabled
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))

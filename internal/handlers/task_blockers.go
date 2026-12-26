@@ -189,20 +189,38 @@ func (h *TaskHandler) ListBlockerCandidates(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list candidate tasks")
 	}
 
+	ids := make([]uuid.UUID, len(rows))
+	for i, t := range rows {
+		ids[i] = t.ID
+	}
+	assigneesByTask, err := h.assigneesForTasks(ctx, ids)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load candidate assignees")
+	}
+
 	out := make([]SubtaskCandidateResponse, len(rows))
 	for i, t := range rows {
-		out[i] = SubtaskCandidateResponse{
-			ID:         t.ID,
-			ProjectKey: t.ProjectKey,
-			TaskNumber: int(t.TaskNumber),
-			TaskID:     t.ProjectKey + "-" + strconv.Itoa(int(t.TaskNumber)),
-			Title:      t.Title,
-			StateID:    t.StateID,
-			StateName:  t.StateName,
-			StateType:  t.StateType,
-			StateColor: textToString(t.StateColor, "#6B7280"),
-			Priority:   int(t.Priority),
+		assignees := assigneesByTask[t.ID]
+		if assignees == nil {
+			assignees = []AssigneeResponse{}
 		}
+		out[i] = SubtaskCandidateResponse{SubtaskResponse: SubtaskResponse{
+			ID:               t.ID,
+			ProjectKey:       t.ProjectKey,
+			TaskNumber:       int(t.TaskNumber),
+			TaskID:           t.ProjectKey + "-" + strconv.Itoa(int(t.TaskNumber)),
+			Title:            t.Title,
+			StateID:          t.StateID,
+			StateName:        t.StateName,
+			StateType:        t.StateType,
+			StateColor:       textToString(t.StateColor, "#6B7280"),
+			Priority:         int(t.Priority),
+			CreatedBy:        t.CreatedBy,
+			CreatorFirstName: t.CreatorFirstName,
+			CreatorLastName:  t.CreatorLastName,
+			CreatorAvatarURL: textToStringPtr(t.CreatorAvatarUrl),
+			Assignees:        assignees,
+		}}
 	}
 	return c.JSON(http.StatusOK, out)
 }

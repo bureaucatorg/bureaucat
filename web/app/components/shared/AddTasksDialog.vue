@@ -1,16 +1,7 @@
-<script setup lang="ts" generic="T extends PickerTask">
+<script setup lang="ts" generic="T extends Subtask">
 import { Loader2, Search } from "lucide-vue-next";
 import { toast } from "vue-sonner";
-import type { ProjectState } from "~/types";
-
-// Minimum shape the picker needs from each task row.
-interface PickerTask {
-  id: string;
-  title: string;
-  task_id: string;
-  state_name: string;
-  state_color: string;
-}
+import type { ProjectState, Subtask } from "~/types";
 
 type PickResult<R> = { success: boolean; data?: R; error?: string };
 type AckResult = { success: boolean; error?: string };
@@ -41,7 +32,7 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 
 const search = ref("");
-const existingTasks = ref<T[]>([]);
+const existingTasks = shallowRef<T[]>([]);
 const existingLoading = ref(false);
 const selectedIds = ref<Set<string>>(new Set());
 let searchDebounce: ReturnType<typeof setTimeout> | null = null;
@@ -154,17 +145,8 @@ async function handleCreateNew() {
             <Input v-model="search" placeholder="Search tasks..." class="pl-9" />
           </div>
 
-          <div class="overflow-hidden rounded-md border">
-            <div
-              class="grid items-center gap-3 border-b bg-muted/40 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
-              style="grid-template-columns: 20px 160px minmax(0, 1fr) 80px;"
-            >
-              <span></span>
-              <span>State</span>
-              <span>Title</span>
-              <span>ID</span>
-            </div>
-            <div class="max-h-96 overflow-y-auto [scrollbar-gutter:stable]">
+          <div class="overflow-hidden rounded-lg border border-border/50">
+            <div class="max-h-96 overflow-y-auto">
               <div
                 v-if="existingLoading"
                 class="flex items-center justify-center py-10 text-sm text-muted-foreground"
@@ -177,31 +159,14 @@ async function handleCreateNew() {
               >
                 {{ emptyHint || "No tasks found." }}
               </div>
-              <label
-                v-for="task in existingTasks"
+              <SubtaskList
                 v-else
-                :key="task.id"
-                class="grid cursor-pointer items-center gap-3 border-b border-border/40 px-3 py-2 last:border-0 hover:bg-muted/40"
-                style="grid-template-columns: 20px 160px minmax(0, 1fr) 80px;"
-              >
-                <Checkbox
-                  :model-value="selectedIds.has(task.id)"
-                  @update:model-value="toggleSelect(task.id)"
-                />
-                <span
-                  class="inline-flex w-fit max-w-full items-center truncate rounded px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider"
-                  :style="{
-                    backgroundColor: (task.state_color || '#6B7280') + '22',
-                    color: task.state_color || '#6B7280',
-                  }"
-                >
-                  {{ task.state_name }}
-                </span>
-                <span class="min-w-0 truncate text-sm">{{ task.title }}</span>
-                <span class="font-mono text-[11px] text-muted-foreground">
-                  {{ task.task_id }}
-                </span>
-              </label>
+                :subtasks="existingTasks"
+                :project-key="projectKey"
+                selectable
+                :selected-ids="selectedIds"
+                @toggle="toggleSelect"
+              />
             </div>
           </div>
         </TabsContent>

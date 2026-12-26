@@ -1465,16 +1465,7 @@ func (h *TaskHandler) assigneesForTasks(ctx context.Context, ids []uuid.UUID) (m
 // SubtaskCandidateResponse is a task offered in the "attach existing subtask"
 // picker.
 type SubtaskCandidateResponse struct {
-	ID         uuid.UUID `json:"id"`
-	ProjectKey string    `json:"project_key"`
-	TaskNumber int       `json:"task_number"`
-	TaskID     string    `json:"task_id"`
-	Title      string    `json:"title"`
-	StateID    uuid.UUID `json:"state_id"`
-	StateName  string    `json:"state_name"`
-	StateType  string    `json:"state_type"`
-	StateColor string    `json:"state_color"`
-	Priority   int       `json:"priority"`
+	SubtaskResponse
 	// Set when the task is already a subtask elsewhere, so attaching re-parents it.
 	// ParentHidden replaces the others when the caller can't open that parent's project.
 	ParentTaskID *string `json:"parent_task_id,omitempty"`
@@ -1526,20 +1517,34 @@ func (h *TaskHandler) ListSubtaskCandidates(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load candidate parents")
 	}
 
+	assigneesByTask, err := h.assigneesForTasks(ctx, ids)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load candidate assignees")
+	}
+
 	out := make([]SubtaskCandidateResponse, len(rows))
 	for i, t := range rows {
-		out[i] = SubtaskCandidateResponse{
-			ID:         t.ID,
-			ProjectKey: t.ProjectKey,
-			TaskNumber: int(t.TaskNumber),
-			TaskID:     t.ProjectKey + "-" + strconv.Itoa(int(t.TaskNumber)),
-			Title:      t.Title,
-			StateID:    t.StateID,
-			StateName:  t.StateName,
-			StateType:  t.StateType,
-			StateColor: textToString(t.StateColor, "#6B7280"),
-			Priority:   int(t.Priority),
+		assignees := assigneesByTask[t.ID]
+		if assignees == nil {
+			assignees = []AssigneeResponse{}
 		}
+		out[i] = SubtaskCandidateResponse{SubtaskResponse: SubtaskResponse{
+			ID:               t.ID,
+			ProjectKey:       t.ProjectKey,
+			TaskNumber:       int(t.TaskNumber),
+			TaskID:           t.ProjectKey + "-" + strconv.Itoa(int(t.TaskNumber)),
+			Title:            t.Title,
+			StateID:          t.StateID,
+			StateName:        t.StateName,
+			StateType:        t.StateType,
+			StateColor:       textToString(t.StateColor, "#6B7280"),
+			Priority:         int(t.Priority),
+			CreatedBy:        t.CreatedBy,
+			CreatorFirstName: t.CreatorFirstName,
+			CreatorLastName:  t.CreatorLastName,
+			CreatorAvatarURL: textToStringPtr(t.CreatorAvatarUrl),
+			Assignees:        assignees,
+		}}
 		if p, ok := parents[t.ID]; ok {
 			if p.Visible {
 				key := p.ProjectKey + "-" + strconv.Itoa(int(p.TaskNumber))

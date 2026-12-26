@@ -1,11 +1,12 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends Subtask">
+import { NuxtLink } from "#components";
 import { Loader2, Maximize2, X } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { Subtask, ProjectState, ProjectMember, ProjectLabel } from "~/types";
 
 const props = withDefaults(
   defineProps<{
-    subtasks: Subtask[];
+    subtasks: T[];
     projectKey: string;
     states?: ProjectState[];
     members?: ProjectMember[];
@@ -15,6 +16,9 @@ const props = withDefaults(
     removable?: boolean;
     removingId?: string | null;
     strikeResolved?: boolean;
+    // Picker mode: rows toggle a checkbox (emits `toggle`) and nothing links or edits.
+    selectable?: boolean;
+    selectedIds?: Set<string>;
   }>(),
   {
     states: () => [],
@@ -24,10 +28,14 @@ const props = withDefaults(
     removable: false,
     removingId: null,
     strikeResolved: false,
+    selectable: false,
+    selectedIds: () => new Set<string>(),
   }
 );
 
-const emit = defineEmits<{ updated: []; remove: [subtask: Subtask] }>();
+const emit = defineEmits<{ updated: []; remove: [subtask: T]; toggle: [id: string] }>();
+
+defineSlots<{ note?: (props: { subtask: T }) => unknown }>();
 
 function isResolved(subtask: Subtask) {
   return subtask.state_type === "completed" || subtask.state_type === "cancelled";
@@ -40,13 +48,20 @@ const openSubtask = ref<Subtask | null>(null);
 const sheetOpen = ref(false);
 
 function openDetail(subtask: Subtask) {
+  if (props.selectable) return;
   openSubtask.value = subtask;
   sheetOpen.value = true;
 }
 
+function isolateClick(event: Event) {
+  if (props.selectable) return;
+  event.stopPropagation();
+  event.preventDefault();
+}
+
 // Inline state editing is only offered to members who have states to pick from.
 // Rows from other projects have their own states, so they're read-only.
-const canEditState = computed(() => props.isMember && props.states.length > 0);
+const canEditState = computed(() => !props.selectable && props.isMember && props.states.length > 0);
 
 function isForeign(subtask: Subtask) {
   return subtask.project_key !== props.projectKey;
@@ -96,20 +111,34 @@ function involvedPeople(subtask: Subtask) {
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg border border-border/50 divide-y divide-border/50">
-    <button
+  <div
+    class="divide-y divide-border/50"
+    :class="{ 'overflow-hidden rounded-lg border border-border/50': !selectable }"
+  >
+    <component
+      :is="selectable ? 'label' : 'button'"
       v-for="subtask in subtasks"
       :key="subtask.id"
-      type="button"
-      class="block w-full text-left"
+      :type="selectable ? undefined : 'button'"
+      class="block w-full cursor-pointer text-left"
       @click="openDetail(subtask)"
     >
       <div
         class="subtask-row group grid items-center bg-background/50 px-3 py-2.5 transition-colors hover:bg-muted/50"
-        :class="{ 'subtask-row--removable': removable }"
+        :class="{ 'subtask-row--removable': removable, 'subtask-row--selectable': selectable }"
       >
+        <Checkbox
+          v-if="selectable"
+          :model-value="selectedIds.has(subtask.id)"
+          @update:model-value="emit('toggle', subtask.id)"
+        />
+
         <!-- Col 1: Task ID (opens the full page) -->
+        <span v-if="selectable" class="truncate px-2 font-mono text-sm text-muted-foreground">
+          {{ subtask.task_id }}
+        </span>
         <NuxtLink
+          v-else
           :to="`/projects/${subtask.project_key}/tasks/${subtask.task_number}`"
           :title="`Open ${subtask.task_id}`"
           class="-my-2.5 flex w-fit items-center gap-1.5 rounded-md px-2 py-2.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -120,15 +149,18 @@ function involvedPeople(subtask: Subtask) {
         </NuxtLink>
 
         <!-- Col 2: Title -->
-        <span
-          class="truncate text-sm font-medium min-w-0"
-          :class="strikeResolved && isResolved(subtask) ? 'text-muted-foreground line-through' : ''"
-        >
-          {{ subtask.title }}
-        </span>
+        <div class="min-w-0">
+          <span
+            class="block truncate text-sm font-medium"
+            :class="strikeResolved && isResolved(subtask) ? 'text-muted-foreground line-through' : ''"
+          >
+            {{ subtask.title }}
+          </span>
+          <slot name="note" :subtask="subtask" />
+        </div>
 
         <!-- Col 3: State badge (editable for members) -->
-        <div class="justify-self-end" @click.stop.prevent>
+        <div class="min-w-0 justify-self-end" @click="isolateClick">
           <TaskStateSelector
             v-if="canEditState && !isForeign(subtask)"
             :states="states"
@@ -152,15 +184,16 @@ function involvedPeople(subtask: Subtask) {
         </div>
 
         <!-- Col 4: Stacked avatars -->
-        <div class="flex items-center justify-end">
+        <div class="items-center justify-end" :class="selectable ? 'hidden sm:flex' : 'flex'">
           <div v-if="involvedPeople(subtask).length > 0" class="flex -space-x-1.5">
-            <NuxtLink
+            <component
+              :is="selectable ? 'span' : NuxtLink"
               v-for="person in involvedPeople(subtask).slice(0, 4)"
               :key="person.id"
-              :to="`/profile/${person.id}`"
+              :to="selectable ? undefined : `/profile/${person.id}`"
               :title="`${person.firstName} ${person.lastName}`"
               class="hover:z-10"
-              @click.stop
+              @click="(e: Event) => !selectable && e.stopPropagation()"
             >
               <Avatar class="size-6 border-2 border-background transition-transform hover:scale-110">
                 <AvatarImage
@@ -172,7 +205,7 @@ function involvedPeople(subtask: Subtask) {
                   {{ person.firstName?.[0] || "" }}{{ person.lastName?.[0] || "" }}
                 </AvatarFallback>
               </Avatar>
-            </NuxtLink>
+            </component>
             <Avatar
               v-if="involvedPeople(subtask).length > 4"
               class="size-6 border-2 border-background"
@@ -200,9 +233,10 @@ function involvedPeople(subtask: Subtask) {
           </Button>
         </div>
       </div>
-    </button>
+    </component>
 
     <TaskDetailSheet
+      v-if="!selectable"
       v-model:open="sheetOpen"
       :project-key="openSubtask?.project_key ?? projectKey"
       :task-number="openSubtask?.task_number ?? null"
@@ -224,5 +258,15 @@ function involvedPeople(subtask: Subtask) {
 
 .subtask-row--removable {
   grid-template-columns: auto 1fr 10rem 5rem 1.5rem;
+}
+
+.subtask-row--selectable {
+  grid-template-columns: auto auto 1fr auto;
+}
+
+@media (min-width: 640px) {
+  .subtask-row--selectable {
+    grid-template-columns: auto auto 1fr 10rem 5rem;
+  }
 }
 </style>

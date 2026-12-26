@@ -1737,10 +1737,12 @@ func (q *Queries) ListAssigneesForTasks(ctx context.Context, taskIds []uuid.UUID
 
 const listBlockerCandidates = `-- name: ListBlockerCandidates :many
 SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
+       t.created_by, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
+JOIN users u ON t.created_by = u.id
 WHERE p.workspace_id = (SELECT op.workspace_id FROM projects op WHERE op.id = $1::uuid)
   AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND NOT p.disabled
   AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
@@ -1775,16 +1777,20 @@ type ListBlockerCandidatesParams struct {
 }
 
 type ListBlockerCandidatesRow struct {
-	ID         uuid.UUID   `json:"id"`
-	ProjectID  uuid.UUID   `json:"project_id"`
-	TaskNumber int32       `json:"task_number"`
-	Title      string      `json:"title"`
-	StateID    uuid.UUID   `json:"state_id"`
-	Priority   int32       `json:"priority"`
-	ProjectKey string      `json:"project_key"`
-	StateName  string      `json:"state_name"`
-	StateType  string      `json:"state_type"`
-	StateColor pgtype.Text `json:"state_color"`
+	ID               uuid.UUID   `json:"id"`
+	ProjectID        uuid.UUID   `json:"project_id"`
+	TaskNumber       int32       `json:"task_number"`
+	Title            string      `json:"title"`
+	StateID          uuid.UUID   `json:"state_id"`
+	Priority         int32       `json:"priority"`
+	CreatedBy        uuid.UUID   `json:"created_by"`
+	CreatorFirstName string      `json:"creator_first_name"`
+	CreatorLastName  string      `json:"creator_last_name"`
+	CreatorAvatarUrl pgtype.Text `json:"creator_avatar_url"`
+	ProjectKey       string      `json:"project_key"`
+	StateName        string      `json:"state_name"`
+	StateType        string      `json:"state_type"`
+	StateColor       pgtype.Text `json:"state_color"`
 }
 
 // Tasks in the project's workspace that the viewer can open and that aren't linked to the
@@ -1813,6 +1819,10 @@ func (q *Queries) ListBlockerCandidates(ctx context.Context, arg ListBlockerCand
 			&i.Title,
 			&i.StateID,
 			&i.Priority,
+			&i.CreatedBy,
+			&i.CreatorFirstName,
+			&i.CreatorLastName,
+			&i.CreatorAvatarUrl,
 			&i.ProjectKey,
 			&i.StateName,
 			&i.StateType,
@@ -2346,10 +2356,12 @@ func (q *Queries) ListProjectsWithWorkspaceByIDs(ctx context.Context, ids []uuid
 
 const listSubtaskCandidates = `-- name: ListSubtaskCandidates :many
 SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
+       t.created_by, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
+JOIN users u ON t.created_by = u.id
 WHERE p.workspace_id = (SELECT op.workspace_id FROM projects op WHERE op.id = $1::uuid)
   AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND NOT p.disabled
   AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
@@ -2384,16 +2396,20 @@ type ListSubtaskCandidatesParams struct {
 }
 
 type ListSubtaskCandidatesRow struct {
-	ID         uuid.UUID   `json:"id"`
-	ProjectID  uuid.UUID   `json:"project_id"`
-	TaskNumber int32       `json:"task_number"`
-	Title      string      `json:"title"`
-	StateID    uuid.UUID   `json:"state_id"`
-	Priority   int32       `json:"priority"`
-	ProjectKey string      `json:"project_key"`
-	StateName  string      `json:"state_name"`
-	StateType  string      `json:"state_type"`
-	StateColor pgtype.Text `json:"state_color"`
+	ID               uuid.UUID   `json:"id"`
+	ProjectID        uuid.UUID   `json:"project_id"`
+	TaskNumber       int32       `json:"task_number"`
+	Title            string      `json:"title"`
+	StateID          uuid.UUID   `json:"state_id"`
+	Priority         int32       `json:"priority"`
+	CreatedBy        uuid.UUID   `json:"created_by"`
+	CreatorFirstName string      `json:"creator_first_name"`
+	CreatorLastName  string      `json:"creator_last_name"`
+	CreatorAvatarUrl pgtype.Text `json:"creator_avatar_url"`
+	ProjectKey       string      `json:"project_key"`
+	StateName        string      `json:"state_name"`
+	StateType        string      `json:"state_type"`
+	StateColor       pgtype.Text `json:"state_color"`
 }
 
 // Workspace tasks the viewer can open and attach under the given parent, own project first.
@@ -2422,6 +2438,10 @@ func (q *Queries) ListSubtaskCandidates(ctx context.Context, arg ListSubtaskCand
 			&i.Title,
 			&i.StateID,
 			&i.Priority,
+			&i.CreatedBy,
+			&i.CreatorFirstName,
+			&i.CreatorLastName,
+			&i.CreatorAvatarUrl,
 			&i.ProjectKey,
 			&i.StateName,
 			&i.StateType,
