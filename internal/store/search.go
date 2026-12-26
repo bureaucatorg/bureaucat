@@ -507,24 +507,25 @@ FROM tasks t
 JOIN projects p ON p.id = t.project_id
 JOIN project_states ps ON ps.id = t.state_id
 LEFT JOIN tasks pt ON pt.id = t.parent_task_id
+LEFT JOIN projects pp ON pp.id = pt.project_id
 WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL`
 
-func accessClause(a *argBuffer, p SearchParams) string {
+func accessClause(a *argBuffer, p SearchParams, projectCol string) string {
 	clause := ""
 	if p.ProjectIDs != nil {
-		clause = " AND p.id = ANY(" + a.push(p.ProjectIDs) + "::uuid[])"
+		clause = " AND " + projectCol + " = ANY(" + a.push(p.ProjectIDs) + "::uuid[])"
 	}
 	if p.IsAdmin {
 		return clause
 	}
-	return clause + " AND EXISTS (SELECT 1 FROM project_access pa WHERE pa.project_id = p.id AND pa.user_id = " + a.push(p.CallerID) + ")"
+	return clause + " AND EXISTS (SELECT 1 FROM project_access pa WHERE pa.project_id = " + projectCol + " AND pa.user_id = " + a.push(p.CallerID) + ")"
 }
 
 // SearchTasks returns one page of matching tasks, best first, and the total match count.
 func (r *SearchRunner) SearchTasks(ctx context.Context, p SearchParams) ([]TaskSearchHit, int64, error) {
 	text := clampSearchText(p.Query.Text)
 	a := newArgBuffer(0)
-	where := accessClause(a, p)
+	where := accessClause(a, p, "p.id")
 	ops, err := compileSearchOperators(a, p.Query.Operators, p.CallerID, p.now(), false)
 	if err != nil {
 		return nil, 0, &SearchQueryError{err}
@@ -540,7 +541,8 @@ func (r *SearchRunner) SearchTasks(ctx context.Context, p SearchParams) ([]TaskS
 		order = " ORDER BY " + taskRank(a, text) + " DESC, t.updated_at DESC, t.id"
 	}
 	listSQL := `SELECT t.id, t.task_number, t.title, p.id, p.project_key, p.name, ps.name, ps.state_type, ps.color,
-       t.priority, t.updated_at, pt.task_number, pt.title` + taskSearchFrom + where + order +
+       t.priority, t.updated_at, pt.task_number, pt.title, pp.project_key,
+       COALESCE(pt.deleted_at IS NULL AND (pt.project_id = t.project_id OR (TRUE` + accessClause(a, p, "pp.id") + `)), false)` + taskSearchFrom + where + order +
 		" LIMIT " + a.push(p.Limit) + " OFFSET " + a.push(p.Offset)
 
 	hits := []TaskSearchHit{}
@@ -557,11 +559,12 @@ func (r *SearchRunner) SearchTasks(ctx context.Context, p SearchParams) ([]TaskS
 		for rows.Next() {
 			var h TaskSearchHit
 			var num, prio int32
-			var color, parentTitle pgtype.Text
+			var color, parentTitle, parentKey pgtype.Text
+			var parentVisible bool
 			var parentNum pgtype.Int4
 			var updated pgtype.Timestamptz
 			if err := rows.Scan(&h.ID, &num, &h.Title, &h.ProjectID, &h.ProjectKey, &h.ProjectName, &h.StateName, &h.StateType, &color,
-				&prio, &updated, &parentNum, &parentTitle); err != nil {
+				&prio, &updated, &parentNum, &parentTitle, &parentKey, &parentVisible); err != nil {
 				return err
 			}
 			h.TaskNumber, h.Priority, h.UpdatedAt = int(num), int(prio), updated.Time
@@ -570,8 +573,8 @@ func (r *SearchRunner) SearchTasks(ctx context.Context, p SearchParams) ([]TaskS
 			if color.Valid && color.String != "" {
 				h.StateColor = color.String
 			}
-			if parentNum.Valid {
-				h.Parent = &TaskParent{TaskNumber: int(parentNum.Int32), TaskKey: h.ProjectKey + "-" + strconv.Itoa(int(parentNum.Int32)), Title: parentTitle.String}
+			if parentNum.Valid && parentVisible {
+				h.Parent = &TaskParent{TaskNumber: int(parentNum.Int32), TaskKey: parentKey.String + "-" + strconv.Itoa(int(parentNum.Int32)), Title: parentTitle.String}
 			}
 			hits = append(hits, h)
 		}
@@ -618,7 +621,7 @@ func (r *SearchRunner) SearchPages(ctx context.Context, p SearchParams) ([]PageS
 		return hits, 0, nil
 	}
 	a := newArgBuffer(0)
-	where := accessClause(a, p)
+	where := accessClause(a, p, "p.id")
 	ops, err := compileSearchOperators(a, p.Query.Operators, p.CallerID, p.now(), true)
 	if err != nil {
 		return nil, 0, &SearchQueryError{err}

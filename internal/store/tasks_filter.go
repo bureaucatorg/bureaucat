@@ -780,7 +780,7 @@ JOIN users u ON t.created_by = u.id`
 const projectScopeWhere = `
 WHERE t.project_id = $1
   AND t.deleted_at IS NULL
-  AND t.parent_task_id IS NULL`
+  AND NOT EXISTS (SELECT 1 FROM tasks par WHERE par.id = t.parent_task_id AND par.project_id = t.project_id)`
 
 const assignedScopeWhere = `
 WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL

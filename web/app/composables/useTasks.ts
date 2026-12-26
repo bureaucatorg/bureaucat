@@ -481,7 +481,7 @@ export function useTasks() {
   async function listSubtasks(
     projectKey: string,
     taskNum: number
-  ): Promise<{ success: boolean; data?: Subtask[]; error?: string }> {
+  ): Promise<{ success: boolean; data?: Subtask[]; hidden?: number; error?: string }> {
     try {
       const response = await fetch(
         `/api/v1/projects/${projectKey}/tasks/${taskNum}/subtasks`,
@@ -494,7 +494,8 @@ export function useTasks() {
       }
 
       const data: Subtask[] = await response.json();
-      return { success: true, data };
+      const hidden = Number(response.headers.get("X-Hidden-Count") ?? 0);
+      return { success: true, data, hidden };
     } catch {
       return { success: false, error: "Network error" };
     }

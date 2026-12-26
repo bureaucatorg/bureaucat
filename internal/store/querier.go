@@ -58,8 +58,8 @@ type Querier interface {
 	// "blocker_id blocks blocked_id" would close a cycle.
 	BlockerLinkWouldCycle(ctx context.Context, arg BlockerLinkWouldCycleParams) (bool, error)
 	CapPersonalAccessTokenExpiry(ctx context.Context, maxDays int32) (int64, error)
-	// Soft-delete all children of a task (cascade-together on parent delete).
-	CascadeSoftDeleteSubtasks(ctx context.Context, parentID uuid.UUID) ([]CascadeSoftDeleteSubtasksRow, error)
+	// Soft-deletes a task's children in its own project, which go with the parent.
+	CascadeSoftDeleteSubtasks(ctx context.Context, arg CascadeSoftDeleteSubtasksParams) ([]CascadeSoftDeleteSubtasksRow, error)
 	CheckCycleOverlap(ctx context.Context, arg CheckCycleOverlapParams) (int32, error)
 	// ==================== EMAIL DIGEST ====================
 	// Claim unread notifications whose coalescing window has closed, for opted-in
@@ -184,8 +184,12 @@ type Querier interface {
 	DeleteWebhookOutbox(ctx context.Context, activityIds []uuid.UUID) error
 	DeleteWorkflowStates(ctx context.Context, projectID uuid.UUID) error
 	DeleteWorkflowTransitions(ctx context.Context, projectID uuid.UUID) error
+	// Drops parent links between the given tasks and tasks in another workspace.
+	DetachCrossWorkspaceSubtasks(ctx context.Context, taskIds []uuid.UUID) error
 	// Turns a subtask back into a top-level task, only if it belongs to parent_id.
 	DetachSubtask(ctx context.Context, arg DetachSubtaskParams) (int64, error)
+	// Makes a task's children in other projects top-level again.
+	DetachSubtasksInOtherProjects(ctx context.Context, arg DetachSubtasksInOtherProjectsParams) error
 	DisableWebhook(ctx context.Context, arg DisableWebhookParams) error
 	EnsureWorkspaceMember(ctx context.Context, arg EnsureWorkspaceMemberParams) error
 	FailPendingWebhookDeliveries(ctx context.Context, arg FailPendingWebhookDeliveriesParams) error
@@ -199,7 +203,7 @@ type Querier interface {
 	GetAssistantMattermostThread(ctx context.Context, arg GetAssistantMattermostThreadParams) (uuid.UUID, error)
 	GetAssistantToolOutput(ctx context.Context, arg GetAssistantToolOutputParams) (string, error)
 	GetAutoWorkflowTransition(ctx context.Context, fromStateID uuid.UUID) (GetAutoWorkflowTransitionRow, error)
-	// The other side of a blocker link, only if the viewer can open its project.
+	// The other side of a blocker or subtask link, only if the viewer can open its project.
 	GetBlockerTaskRef(ctx context.Context, arg GetBlockerTaskRefParams) (GetBlockerTaskRefRow, error)
 	GetCommentByID(ctx context.Context, id uuid.UUID) (GetCommentByIDRow, error)
 	GetCycleByID(ctx context.Context, id uuid.UUID) (GetCycleByIDRow, error)
@@ -246,9 +250,6 @@ type Querier interface {
 	// Given a set of task IDs, return the distinct user IDs of their assignees.
 	// Used to auto-seed module members when tasks are linked to a module.
 	GetTaskAssigneesForSeeding(ctx context.Context, taskIds []uuid.UUID) ([]uuid.UUID, error)
-	// Validates a candidate before attaching it as a subtask: its project and
-	// whether it already has children (which would break the one-level rule).
-	GetTaskAttachEligibility(ctx context.Context, id uuid.UUID) (GetTaskAttachEligibilityRow, error)
 	GetTaskByID(ctx context.Context, id uuid.UUID) (GetTaskByIDRow, error)
 	GetTaskByProjectAndNumber(ctx context.Context, arg GetTaskByProjectAndNumberParams) (GetTaskByProjectAndNumberRow, error)
 	GetTaskCycleID(ctx context.Context, taskID uuid.UUID) (uuid.UUID, error)
@@ -274,6 +275,7 @@ type Querier interface {
 	GetWorkspaceMember(ctx context.Context, arg GetWorkspaceMemberParams) (GetWorkspaceMemberRow, error)
 	GetWorkspaceMemberRole(ctx context.Context, arg GetWorkspaceMemberRoleParams) (string, error)
 	HasCommentReaction(ctx context.Context, arg HasCommentReactionParams) (bool, error)
+	HasSubtasks(ctx context.Context, parentID uuid.UUID) (bool, error)
 	HasTaskLabel(ctx context.Context, arg HasTaskLabelParams) (bool, error)
 	HasTaskReaction(ctx context.Context, arg HasTaskReactionParams) (bool, error)
 	IsAssignableProjectMember(ctx context.Context, arg IsAssignableProjectMemberParams) (bool, error)
@@ -362,17 +364,14 @@ type Querier interface {
 	ListReadyWebhookOutbox(ctx context.Context) ([]ListReadyWebhookOutboxRow, error)
 	ListSettings(ctx context.Context) ([]Setting, error)
 	ListStateActions(ctx context.Context, stateID uuid.UUID) ([]ListStateActionsRow, error)
-	// Picker source for "attach an existing task as a subtask". Returns project
-	// tasks eligible to become a child of the given parent. Excludes: the parent
-	// itself, tasks already parented to this same parent, and tasks that already
-	// have their own children (attaching one would break the one-level rule).
-	// Tasks parented elsewhere ARE included (they can be re-parented) and flagged
-	// via has_parent so the UI can warn.
+	// Workspace tasks the viewer can open and attach under the given parent, own project first.
+	// Children of other parents are included, since attaching re-parents them.
 	ListSubtaskCandidates(ctx context.Context, arg ListSubtaskCandidatesParams) ([]ListSubtaskCandidatesRow, error)
-	// Child ids + number/state of a task, used to cascade and log a cross-project move.
-	ListSubtaskIDsForMove(ctx context.Context, parentID uuid.UUID) ([]ListSubtaskIDsForMoveRow, error)
-	// Direct children of a task, in task-number order. Used on the parent's detail page.
-	ListSubtasks(ctx context.Context, parentID uuid.UUID) ([]ListSubtasksRow, error)
+	// Children in the parent's own project, which move with it. Used to cascade and log the move.
+	ListSubtaskIDsForMove(ctx context.Context, arg ListSubtaskIDsForMoveParams) ([]ListSubtaskIDsForMoveRow, error)
+	// Direct children of a task, own project first. visible is false when the viewer can't open
+	// the child's project.
+	ListSubtasks(ctx context.Context, arg ListSubtasksParams) ([]ListSubtasksRow, error)
 	// Actor-less (git) rows come back with a nil actor_id and empty names.
 	ListTaskActivity(ctx context.Context, taskID uuid.UUID) ([]ListTaskActivityRow, error)
 	ListTaskAssignees(ctx context.Context, taskID uuid.UUID) ([]ListTaskAssigneesRow, error)
@@ -391,6 +390,8 @@ type Querier interface {
 	ListTaskLinks(ctx context.Context, taskID uuid.UUID) ([]TaskLink, error)
 	// The modules a task belongs to (a task can be in more than one).
 	ListTaskModules(ctx context.Context, taskID uuid.UUID) ([]ListTaskModulesRow, error)
+	// The parent of each given subtask; visible is false when the viewer can't open its project.
+	ListTaskParents(ctx context.Context, arg ListTaskParentsParams) ([]ListTaskParentsRow, error)
 	// ==================== TASK PARTICIPANTS ====================
 	// Everyone involved with a task: its creator, current assignees, followers, and
 	// anyone who has commented (non-deleted comments). Used to fan out notifications.
@@ -439,8 +440,8 @@ type Querier interface {
 	LockNotificationSlot(ctx context.Context, arg LockNotificationSlotParams) error
 	// Row-locks a task for the rest of the transaction; no row once it left the project.
 	LockTask(ctx context.Context, arg LockTaskParams) (uuid.UUID, error)
-	// Serializes blocker adds and task moves, so concurrent ones can't form a cycle
-	// or leave a link between workspaces. Take it before any task row lock.
+	// Serializes blocker and subtask adds and task moves, so concurrent ones can't form a
+	// cycle or leave a link between workspaces. Take it before any task row lock.
 	LockTaskBlockers(ctx context.Context) error
 	MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
@@ -457,7 +458,7 @@ type Querier interface {
 	MergeFollowSourceTasks(ctx context.Context, arg MergeFollowSourceTasksParams) (int64, error)
 	ModulesCreatedPerDay(ctx context.Context, arg ModulesCreatedPerDayParams) ([]ModulesCreatedPerDayRow, error)
 	// Members missing from the destination workspace are added to it if add_members, else dropped
-	// from the project. Blocker links that would span workspaces are dropped.
+	// from the project. Blocker and subtask links that would span workspaces are dropped.
 	MoveProjectToWorkspace(ctx context.Context, arg MoveProjectToWorkspaceParams) (Project, error)
 	// Move a task to a different project, assigning a new project-local task number
 	// and state. Cycle/module links and labels are handled separately by the caller.
@@ -469,8 +470,8 @@ type Querier interface {
 	// One row per day in the range. "completed" counts top-level tasks moved into a completed state that day.
 	ProjectStatsSeries(ctx context.Context, arg ProjectStatsSeriesParams) ([]ProjectStatsSeriesRow, error)
 	// ==================== PROJECT STATS ====================
-	// Blocked/blocking only count links where both tasks are open; the other task may be
-	// in another project.
+	// Blocked/blocking only count links where both tasks are open, in any project.
+	// Subtasks of another project's task count as tasks, as on the board.
 	ProjectStatsTotals(ctx context.Context, projectID uuid.UUID) (ProjectStatsTotalsRow, error)
 	ProjectTasksByPriority(ctx context.Context, projectID uuid.UUID) ([]ProjectTasksByPriorityRow, error)
 	// Top-level tasks per project state, in the project's state order.
@@ -537,6 +538,7 @@ type Querier interface {
 	// When a member leaves a project, their private views are soft-deleted.
 	SoftDeleteOwnedPrivateViews(ctx context.Context, arg SoftDeleteOwnedPrivateViewsParams) error
 	SoftDeletePage(ctx context.Context, id uuid.UUID) error
+	// Also detaches subtasks whose parent is on the other side of the project's boundary.
 	SoftDeleteProject(ctx context.Context, id uuid.UUID) error
 	SoftDeleteProjectView(ctx context.Context, id uuid.UUID) error
 	SoftDeleteTask(ctx context.Context, id uuid.UUID) error

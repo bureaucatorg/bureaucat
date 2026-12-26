@@ -567,7 +567,7 @@ function removeLabel(labelId: string) {
         <DialogTitle>{{ isSubtaskMode ? "Add Subtask" : "Create New Task" }}</DialogTitle>
         <DialogDescription>
           <template v-if="isSubtaskMode">
-            Create a new subtask under {{ projectKey }}-{{ parentTaskNumber }}, or attach an existing task.
+            Create a new subtask under {{ projectKey }}-{{ parentTaskNumber }}, or attach an existing task from any project in this workspace.
           </template>
           <template v-else-if="selectable">
             {{ selectedProject ? `Add a new task to ${selectedProject.name}` : "Select a project to add a task to" }}
@@ -644,6 +644,12 @@ function removeLabel(labelId: string) {
                   :title="`Attaching moves it here from ${task.parent_task_id}`"
                 >
                   already subtask of {{ task.parent_task_id }} {{ task.parent_title }}
+                </span>
+                <span
+                  v-else-if="task.parent_hidden"
+                  class="block truncate text-[11px] text-amber-600 dark:text-amber-400"
+                >
+                  already subtask of a task in a project you can't access
                 </span>
               </span>
             </label>

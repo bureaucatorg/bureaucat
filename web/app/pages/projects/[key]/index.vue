@@ -277,7 +277,9 @@ async function exportTasks() {
       const labels = (t.labels ?? []).map((l) => l.name).join("; ");
       const priority = PRIORITY_LABELS[t.priority]?.label ?? String(t.priority);
       const creator = `${t.creator_first_name} ${t.creator_last_name}`.trim() || t.creator_username;
-      const parent = t.parent_task_id ? `${t.parent_task_id} ${t.parent_task_title ?? ""}`.trim() : "";
+      const parent = t.parent_project_key
+        ? `${t.parent_project_key}-${t.parent_task_number} ${t.parent_task_title ?? ""}`.trim()
+        : "";
       lines.push(
         [
           t.task_id,
@@ -1050,8 +1052,8 @@ onMounted(async () => {
               <DialogDescription>
                 Are you sure you want to delete
                 <strong>{{ selectedTasks.size }}</strong>
-                task{{ selectedTasks.size === 1 ? "" : "s" }}? Their subtasks will
-                also be deleted. This action cannot be undone.
+                task{{ selectedTasks.size === 1 ? "" : "s" }}? Their subtasks in
+                this project will also be deleted. This action cannot be undone.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

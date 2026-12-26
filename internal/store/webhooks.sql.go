@@ -372,10 +372,11 @@ const getWebhookTask = `-- name: GetWebhookTask :one
 SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.priority, t.estimate, t.start_date, t.due_date,
        t.created_at, t.updated_at, t.state_id,
        ps.name AS state_name, ps.state_type,
-       pt.task_number AS parent_task_number
+       pt.task_number AS parent_task_number, pp.project_key AS parent_project_key
 FROM tasks t
 JOIN project_states ps ON ps.id = t.state_id
 LEFT JOIN tasks pt ON pt.id = t.parent_task_id
+LEFT JOIN projects pp ON pp.id = pt.project_id
 WHERE t.id = $1
 `
 
@@ -395,6 +396,7 @@ type GetWebhookTaskRow struct {
 	StateName        string             `json:"state_name"`
 	StateType        string             `json:"state_type"`
 	ParentTaskNumber pgtype.Int4        `json:"parent_task_number"`
+	ParentProjectKey pgtype.Text        `json:"parent_project_key"`
 }
 
 // Includes soft-deleted tasks, which task.deleted still has to describe.
@@ -417,6 +419,7 @@ func (q *Queries) GetWebhookTask(ctx context.Context, id uuid.UUID) (GetWebhookT
 		&i.StateName,
 		&i.StateType,
 		&i.ParentTaskNumber,
+		&i.ParentProjectKey,
 	)
 	return i, err
 }

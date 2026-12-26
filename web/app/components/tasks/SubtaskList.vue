@@ -45,7 +45,7 @@ function openDetail(subtask: Subtask) {
 }
 
 // Inline state editing is only offered to members who have states to pick from.
-// Rows from other projects (blockers) have their own states, so they're read-only.
+// Rows from other projects have their own states, so they're read-only.
 const canEditState = computed(() => props.isMember && props.states.length > 0);
 
 function isForeign(subtask: Subtask) {

@@ -432,16 +432,25 @@ const showMoveDialog = ref(false);
 
 // Subtasks
 const subtasks = ref<import("~/types").Subtask[]>([]);
+const subtasksHidden = ref(0);
 const subtasksLoading = ref(false);
 const showCreateSubtask = ref(false);
 // A subtask cannot itself have subtasks (one level of nesting).
-const isSubtask = computed(() => currentTask.value?.parent_task_id != null);
+const isSubtask = computed(
+  () => currentTask.value?.parent_task_id != null || !!currentTask.value?.parent_hidden
+);
+const parentKey = computed(() => currentTask.value?.parent_project_key ?? projectKey.value);
+// Subtasks move with a parent in the same project; ones with a parent elsewhere move on their own.
+const movesWithParent = computed(
+  () => currentTask.value?.parent_task_id != null && parentKey.value === projectKey.value
+);
 
 async function loadSubtasks() {
   subtasksLoading.value = true;
   const result = await listSubtasks(projectKey.value, taskNum.value);
   if (result.success && result.data) {
     subtasks.value = result.data;
+    subtasksHidden.value = result.hidden ?? 0;
   }
   subtasksLoading.value = false;
 }
@@ -665,11 +674,11 @@ onDataChanged(() => loadData(true));
             <span>/</span>
             <template v-if="currentTask.parent_task_number != null">
               <NuxtLink
-                :to="`/projects/${projectKey}/tasks/${currentTask.parent_task_number}`"
+                :to="`/projects/${parentKey}/tasks/${currentTask.parent_task_number}`"
                 class="max-w-[16rem] truncate font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400"
                 :title="currentTask.parent_task_title"
               >
-                {{ currentTask.parent_task_number }}
+                {{ movesWithParent ? currentTask.parent_task_number : `${parentKey}-${currentTask.parent_task_number}` }}
               </NuxtLink>
               <span>/</span>
             </template>
@@ -879,7 +888,7 @@ onDataChanged(() => loadData(true));
                 <div class="flex items-center justify-between">
                   <h2 class="text-sm font-semibold text-muted-foreground">
                     Subtasks
-                    <span v-if="subtasks.length" class="ml-1 font-normal">({{ subtasks.length }})</span>
+                    <span v-if="subtasks.length + subtasksHidden" class="ml-1 font-normal">({{ subtasks.length + subtasksHidden }})</span>
                   </h2>
                   <Button
                     v-if="isMember"
@@ -905,10 +914,17 @@ onDataChanged(() => loadData(true));
                   @updated="loadSubtasks"
                   @remove="handleDetachSubtask"
                 />
-                <p v-else-if="!subtasksLoading" class="text-sm italic text-muted-foreground">
+                <p v-else-if="!subtasksLoading && !subtasksHidden" class="text-sm italic text-muted-foreground">
                   No subtasks yet.
                 </p>
+                <p v-if="subtasksHidden" class="text-sm text-muted-foreground">
+                  {{ subtasksHidden }} {{ subtasks.length ? "more " : "" }}{{ subtasksHidden === 1 ? "subtask" : "subtasks" }}
+                  in projects you can't access
+                </p>
               </div>
+              <p v-else-if="currentTask.parent_hidden" class="text-sm text-muted-foreground">
+                This is a subtask of a task in a project you can't access.
+              </p>
 
               <!-- Blockers -->
               <div v-for="section in blockerSections" :key="section.relation" class="space-y-3">
@@ -1236,8 +1252,8 @@ onDataChanged(() => loadData(true));
                 </div>
               </div>
 
-              <!-- Move (subtasks move with their parent, so not offered here) -->
-              <div v-if="isMember && !isSubtask" class="mt-2 border-t border-border pt-3">
+              <!-- Move (not offered when the task moves with its parent) -->
+              <div v-if="isMember && !movesWithParent" class="mt-2 border-t border-border pt-3">
                 <Button
                   variant="ghost"
                   size="sm"

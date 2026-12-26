@@ -1,10 +1,11 @@
 -- ==================== PROJECT STATS ====================
 
 -- name: ProjectStatsTotals :one
--- Blocked/blocking only count links where both tasks are open; the other task may be
--- in another project.
+-- Blocked/blocking only count links where both tasks are open, in any project.
+-- Subtasks of another project's task count as tasks, as on the board.
 WITH pt AS (
-    SELECT t.id, t.parent_task_id, ps.state_type
+    SELECT t.id, ps.state_type,
+           EXISTS (SELECT 1 FROM tasks par WHERE par.id = t.parent_task_id AND par.project_id = t.project_id) AS is_subtask
     FROM tasks t
     JOIN project_states ps ON ps.id = t.state_id
     WHERE t.project_id = sqlc.arg('project_id')::uuid AND t.deleted_at IS NULL
@@ -31,8 +32,8 @@ open_blocks AS (
     WHERE b.project_id = sqlc.arg('project_id')::uuid OR k.project_id = sqlc.arg('project_id')::uuid
 )
 SELECT
-    (SELECT COUNT(*) FROM pt WHERE parent_task_id IS NULL)::bigint AS tasks,
-    (SELECT COUNT(*) FROM pt WHERE parent_task_id IS NOT NULL)::bigint AS subtasks,
+    (SELECT COUNT(*) FROM pt WHERE NOT is_subtask)::bigint AS tasks,
+    (SELECT COUNT(*) FROM pt WHERE is_subtask)::bigint AS subtasks,
     (SELECT COUNT(DISTINCT ob.task_id) FROM open_blocks ob JOIN pt ON pt.id = ob.task_id)::bigint AS blocked_tasks,
     (SELECT COUNT(DISTINCT ob.blocker_task_id) FROM open_blocks ob JOIN pt ON pt.id = ob.blocker_task_id)::bigint AS blocking_tasks,
     (SELECT COUNT(*) FROM pt
@@ -49,7 +50,8 @@ SELECT
 -- Top-level tasks per project state, in the project's state order.
 SELECT ps.name, ps.state_type, ps.color, COUNT(t.id)::int AS count
 FROM project_states ps
-LEFT JOIN tasks t ON t.state_id = ps.id AND t.deleted_at IS NULL AND t.parent_task_id IS NULL
+LEFT JOIN tasks t ON t.state_id = ps.id AND t.deleted_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM tasks par WHERE par.id = t.parent_task_id AND par.project_id = t.project_id)
 WHERE ps.project_id = sqlc.arg('project_id')::uuid
 GROUP BY ps.id, ps.name, ps.state_type, ps.color, ps.position
 ORDER BY ps.position ASC, ps.name ASC;
@@ -57,7 +59,8 @@ ORDER BY ps.position ASC, ps.name ASC;
 -- name: ProjectTasksByPriority :many
 SELECT t.priority AS priority, COUNT(*)::int AS count
 FROM tasks t
-WHERE t.project_id = sqlc.arg('project_id')::uuid AND t.deleted_at IS NULL AND t.parent_task_id IS NULL
+WHERE t.project_id = sqlc.arg('project_id')::uuid AND t.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM tasks par WHERE par.id = t.parent_task_id AND par.project_id = t.project_id)
 GROUP BY t.priority
 ORDER BY t.priority ASC;
 
@@ -79,21 +82,22 @@ WITH days AS (
     FROM generate_series(sqlc.arg('from_date')::date, sqlc.arg('to_date')::date, INTERVAL '1 day') d
 ),
 pt AS (
-    SELECT id, parent_task_id, created_at
-    FROM tasks
-    WHERE project_id = sqlc.arg('project_id')::uuid AND deleted_at IS NULL
+    SELECT t.id, t.created_at,
+           EXISTS (SELECT 1 FROM tasks par WHERE par.id = t.parent_task_id AND par.project_id = t.project_id) AS is_subtask
+    FROM tasks t
+    WHERE t.project_id = sqlc.arg('project_id')::uuid AND t.deleted_at IS NULL
 ),
 task_days AS (
     SELECT created_at::date AS day,
-           COUNT(*) FILTER (WHERE parent_task_id IS NULL) AS tasks,
-           COUNT(*) FILTER (WHERE parent_task_id IS NOT NULL) AS subtasks
+           COUNT(*) FILTER (WHERE NOT is_subtask) AS tasks,
+           COUNT(*) FILTER (WHERE is_subtask) AS subtasks
     FROM pt
     GROUP BY 1
 ),
 completed_days AS (
     SELECT al.created_at::date AS day, COUNT(DISTINCT al.task_id) AS n
     FROM activity_log al
-    JOIN pt ON pt.id = al.task_id AND pt.parent_task_id IS NULL
+    JOIN pt ON pt.id = al.task_id AND NOT pt.is_subtask
     JOIN project_states ps ON ps.id = (al.new_value->>'state_id')::uuid AND ps.state_type = 'completed'
     WHERE al.activity_type = 'state_changed'
     GROUP BY 1

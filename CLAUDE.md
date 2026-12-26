@@ -147,6 +147,14 @@ Opt-in per project. Enforced in `internal/workflow` from `CreateTask` (entry sta
 Moves (`moveTaskTx`): only the task's creator or a project admin can move it out (same rule as delete). A move into a workflow-enabled project lands in its entry state (default if entry, else first by position) and is refused if it has none, then follows that state's automatic transition if satisfied (the move counts as a visit). Every moved task, subtasks included, logs `task_moved`.
 Automatic transitions (`is_auto` + `required_state_ids`) can't be made by hand: after a manual state change in `UpdateTask`, `workflow.AutoAdvance` moves the task on once its activity log shows every required state (one hop, at most one per state). Saving the workflow or enabling it re-checks tasks already parked in an auto edge's source state, without notifications.
 
+### Subtask Routes (project-scoped)
+```
+GET|POST /api/v1/projects/:key/tasks/:num/subtasks             # Children / attach existing (member) {task_ids}
+GET      /api/v1/projects/:key/tasks/:num/subtasks/candidates  # Attachable tasks, own project first
+DELETE   /api/v1/projects/:key/tasks/:num/subtasks/:taskId     # Detach (member)
+```
+One level deep. New subtasks are created in the parent's project (`parent_task_number` on `POST /tasks`); existing ones can come from any project of the workspace the caller can open (any role there). A subtask whose parent is in another project stays on its own project's list, board and stats, isn't deleted or moved with the parent (deleting detaches it), and can be moved on its own. Links that would span workspaces are detached. Children in projects the viewer can't open are only counted (`X-Hidden-Count` header); a parent they can't open is reported as `parent_hidden`.
+
 ### Blocker Routes (project-scoped)
 ```
 GET|POST /api/v1/projects/:key/tasks/:num/blockers             # Both directions / link (member) {task_ids, relation}

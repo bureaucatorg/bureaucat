@@ -26,6 +26,9 @@ export interface Task {
   parent_task_id?: string;
   parent_task_number?: number;
   parent_task_title?: string;
+  parent_project_key?: string;
+  // Set instead of the parent fields when the viewer can't open the parent's project.
+  parent_hidden?: boolean;
   subtask_count?: number;
   cycle_id?: string;
   cycle_title?: string;
@@ -70,6 +73,8 @@ export interface SubtaskCandidate {
   // Set when the task is already a subtask elsewhere; attaching re-parents it.
   parent_task_id?: string; // e.g. "DEVOP-816"
   parent_title?: string;
+  // Set instead of the two above when the viewer can't open that parent's project.
+  parent_hidden?: boolean;
 }
 
 export type BlockerRelation = "blocked_by" | "blocking";

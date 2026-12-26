@@ -103,10 +103,11 @@ DELETE FROM webhook_outbox WHERE activity_id = ANY(sqlc.arg('activity_ids')::uui
 SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.priority, t.estimate, t.start_date, t.due_date,
        t.created_at, t.updated_at, t.state_id,
        ps.name AS state_name, ps.state_type,
-       pt.task_number AS parent_task_number
+       pt.task_number AS parent_task_number, pp.project_key AS parent_project_key
 FROM tasks t
 JOIN project_states ps ON ps.id = t.state_id
 LEFT JOIN tasks pt ON pt.id = t.parent_task_id
+LEFT JOIN projects pp ON pp.id = pt.project_id
 WHERE t.id = $1;
 
 -- name: GetWebhookProject :one

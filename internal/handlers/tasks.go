@@ -149,6 +149,9 @@ type TaskResponse struct {
 	ParentTaskID     *uuid.UUID        `json:"parent_task_id,omitempty"`
 	ParentTaskNumber *int              `json:"parent_task_number,omitempty"`
 	ParentTaskTitle  *string           `json:"parent_task_title,omitempty"`
+	ParentProjectKey *string           `json:"parent_project_key,omitempty"`
+	// ParentHidden is set instead of the parent fields when the viewer can't open the parent's project.
+	ParentHidden     bool              `json:"parent_hidden,omitempty"`
 	SubtaskCount     int               `json:"subtask_count"`
 	CycleID          *uuid.UUID        `json:"cycle_id,omitempty"`
 	CycleTitle       *string           `json:"cycle_title,omitempty"`
@@ -317,12 +320,17 @@ func (h *TaskHandler) respondTaskList(c *echo.Context, params store.FilterListPa
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load task associations")
 	}
 
+	ids := make([]uuid.UUID, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+	parents, err := h.parentsForTasks(c, ids)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load parent tasks")
+	}
+
 	var matches map[uuid.UUID]store.TaskMatch
 	if text := store.SearchTextFromTree(params.Tree); text != "" && len(tasks) > 0 {
-		ids := make([]uuid.UUID, len(tasks))
-		for i, t := range tasks {
-			ids[i] = t.ID
-		}
 		if matches, err = h.filterRunner.TaskMatches(ctx, ids, text); err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, "failed to load search matches")
 		}
@@ -362,6 +370,7 @@ func (h *TaskHandler) respondTaskList(c *echo.Context, params store.FilterListPa
 		if taskResponses[i].Labels == nil {
 			taskResponses[i].Labels = []TaskLabelInfo{}
 		}
+		taskResponses[i].setParent(parents)
 		if m, ok := matches[t.ID]; ok {
 			taskResponses[i].SearchMatch = &m
 		}
@@ -821,7 +830,7 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 	assignees := h.getTaskAssignees(ctx, task.ID)
 	labels := h.getTaskLabels(ctx, task.ID)
 
-	return c.JSON(http.StatusCreated, TaskResponse{
+	return h.respondTaskWithParent(c, http.StatusCreated, TaskResponse{
 		ID:              fullTask.ID,
 		ProjectKey:      projectKey,
 		TaskNumber:      int(fullTask.TaskNumber),
@@ -843,9 +852,6 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 		CreatorAvatarURL: textToStringPtr(fullTask.CreatorAvatarUrl),
 		Assignees:       assignees,
 		Labels:          labels,
-		ParentTaskID:     pgUUIDToUUIDPtr(fullTask.ParentTaskID),
-		ParentTaskNumber: pgInt4ToIntPtr(fullTask.ParentTaskNumber),
-		ParentTaskTitle:  textToStringPtr(fullTask.ParentTaskTitle),
 		SubtaskCount:     int(fullTask.SubtaskCount),
 		CreatedAt:       fullTask.CreatedAt.Time,
 		UpdatedAt:       fullTask.UpdatedAt.Time,
@@ -895,7 +901,7 @@ func (h *TaskHandler) GetTask(c *echo.Context) error {
 	labels := h.getTaskLabels(ctx, task.ID)
 	cycleID, cycleTitle := h.getTaskCycle(ctx, task.ID)
 
-	return c.JSON(http.StatusOK, TaskResponse{
+	return h.respondTaskWithParent(c, http.StatusOK, TaskResponse{
 		ID:              task.ID,
 		ProjectKey:      projectKey,
 		TaskNumber:      int(task.TaskNumber),
@@ -917,9 +923,6 @@ func (h *TaskHandler) GetTask(c *echo.Context) error {
 		CreatorAvatarURL: textToStringPtr(task.CreatorAvatarUrl),
 		Assignees:       assignees,
 		Labels:          labels,
-		ParentTaskID:     pgUUIDToUUIDPtr(task.ParentTaskID),
-		ParentTaskNumber: pgInt4ToIntPtr(task.ParentTaskNumber),
-		ParentTaskTitle:  textToStringPtr(task.ParentTaskTitle),
 		SubtaskCount:     int(task.SubtaskCount),
 		CommentCount:     int(task.CommentCount),
 		CycleID:          cycleID,
@@ -1192,7 +1195,7 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 	assignees := h.getTaskAssignees(ctx, task.ID)
 	labels := h.getTaskLabels(ctx, task.ID)
 
-	return c.JSON(http.StatusOK, TaskResponse{
+	return h.respondTaskWithParent(c, http.StatusOK, TaskResponse{
 		ID:              fullTask.ID,
 		ProjectKey:      projectKey,
 		TaskNumber:      int(fullTask.TaskNumber),
@@ -1302,10 +1305,14 @@ type SubtaskResponse struct {
 	Assignees        []AssigneeResponse `json:"assignees"`
 }
 
+// headerHiddenCount tells how many entries a list left out because the caller
+// can't open their projects.
+const headerHiddenCount = "X-Hidden-Count"
+
 // ListSubtasks returns the direct children of a task.
 //
 //	@Summary		List subtasks
-//	@Description	Returns the direct child tasks of the given task, ordered by task number.
+//	@Description	Returns the direct child tasks of the given task, own project first. The X-Hidden-Count header counts the ones in projects the caller can't open.
 //	@Tags			Tasks
 //	@Produce		json
 //	@Param			projectKey	path		string	true	"Project key"
@@ -1315,46 +1322,48 @@ type SubtaskResponse struct {
 //	@Security		BearerAuth
 //	@Router			/projects/{projectKey}/tasks/{taskNum}/subtasks [get]
 func (h *TaskHandler) ListSubtasks(c *echo.Context) error {
-	projectID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderProjectID))
+	task, err := h.taskFromPath(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "invalid project ID in context")
+		return err
 	}
-	taskNum, err := strconv.Atoi(c.Param("taskNum"))
+	viewerID, viewerIsAdmin, err := activityViewer(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid task number")
+		return err
 	}
 
 	ctx := c.Request().Context()
-
-	task, err := h.store.GetTaskByProjectAndNumber(ctx, store.GetTaskByProjectAndNumberParams{
-		ProjectID:  projectID,
-		TaskNumber: int32(taskNum),
+	rows, err := h.store.ListSubtasks(ctx, store.ListSubtasksParams{
+		ParentID:          task.ID,
+		ProjectID:         task.ProjectID,
+		ViewerID:          viewerID,
+		ViewerIsAdmin:     viewerIsAdmin,
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
 	})
-	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "task not found")
-	}
-
-	rows, err := h.store.ListSubtasks(ctx, task.ID)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list subtasks")
 	}
 
-	ids := make([]uuid.UUID, len(rows))
-	for i, t := range rows {
-		ids[i] = t.ID
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, t := range rows {
+		if t.Visible {
+			ids = append(ids, t.ID)
+		}
 	}
 	assigneesByTask, err := h.assigneesForTasks(ctx, ids)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load subtask assignees")
 	}
 
-	out := make([]SubtaskResponse, len(rows))
-	for i, t := range rows {
+	out := make([]SubtaskResponse, 0, len(ids))
+	for _, t := range rows {
+		if !t.Visible {
+			continue
+		}
 		assignees := assigneesByTask[t.ID]
 		if assignees == nil {
 			assignees = []AssigneeResponse{}
 		}
-		out[i] = SubtaskResponse{
+		out = append(out, SubtaskResponse{
 			ID:               t.ID,
 			ProjectKey:       t.ProjectKey,
 			TaskNumber:       int(t.TaskNumber),
@@ -1370,9 +1379,63 @@ func (h *TaskHandler) ListSubtasks(c *echo.Context) error {
 			CreatorLastName:  t.CreatorLastName,
 			CreatorAvatarURL: textToStringPtr(t.CreatorAvatarUrl),
 			Assignees:        assignees,
-		}
+		})
 	}
+	c.Response().Header().Set(headerHiddenCount, strconv.Itoa(len(rows)-len(out)))
 	return c.JSON(http.StatusOK, out)
+}
+
+// parentsForTasks loads the parents of the given tasks, keyed by child id. Tasks
+// without a parent are absent.
+func (h *TaskHandler) parentsForTasks(c *echo.Context, ids []uuid.UUID) (map[uuid.UUID]store.ListTaskParentsRow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	viewerID, viewerIsAdmin, err := activityViewer(c)
+	if err != nil {
+		return nil, err
+	}
+	ctx := c.Request().Context()
+	rows, err := h.store.ListTaskParents(ctx, store.ListTaskParentsParams{
+		TaskIds:           ids,
+		ViewerID:          viewerID,
+		ViewerIsAdmin:     viewerIsAdmin,
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]store.ListTaskParentsRow, len(rows))
+	for _, r := range rows {
+		out[r.ChildID] = r
+	}
+	return out, nil
+}
+
+// setParent fills in the task's parent, or only marks it hidden when the viewer
+// can't open the parent's project.
+func (t *TaskResponse) setParent(parents map[uuid.UUID]store.ListTaskParentsRow) {
+	p, ok := parents[t.ID]
+	if !ok {
+		return
+	}
+	if !p.Visible {
+		t.ParentHidden = true
+		return
+	}
+	number := int(p.TaskNumber)
+	t.ParentTaskID, t.ParentProjectKey = &p.ParentID, &p.ProjectKey
+	t.ParentTaskNumber, t.ParentTaskTitle = &number, &p.Title
+}
+
+// respondTaskWithParent writes a single task after adding its parent.
+func (h *TaskHandler) respondTaskWithParent(c *echo.Context, status int, resp TaskResponse) error {
+	parents, err := h.parentsForTasks(c, []uuid.UUID{resp.ID})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load parent task")
+	}
+	resp.setParent(parents)
+	return c.JSON(status, resp)
 }
 
 // assigneesForTasks batch-loads assignees keyed by task id (mirrors decorateTasks).
@@ -1412,33 +1475,23 @@ type SubtaskCandidateResponse struct {
 	StateType  string    `json:"state_type"`
 	StateColor string    `json:"state_color"`
 	Priority   int       `json:"priority"`
-	// ParentTaskID/ParentTitle are set when the task is already a subtask
-	// elsewhere; attaching it re-parents it under this task. The UI surfaces the
-	// current parent so the move is explicit.
+	// Set when the task is already a subtask elsewhere, so attaching re-parents it.
+	// ParentHidden replaces the others when the caller can't open that parent's project.
 	ParentTaskID *string `json:"parent_task_id,omitempty"`
 	ParentTitle  *string `json:"parent_title,omitempty"`
+	ParentHidden bool    `json:"parent_hidden,omitempty"`
 }
 
-// ListSubtaskCandidates serves the "Existing" tab of the Add Subtask dialog:
-// project tasks that can be attached as children of the given parent.
+// ListSubtaskCandidates serves the "Existing" tab of the Add Subtask dialog: tasks
+// attachable to the given parent, from every project of its workspace the caller can open.
 func (h *TaskHandler) ListSubtaskCandidates(c *echo.Context) error {
-	projectID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderProjectID))
+	parent, err := h.taskFromPath(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "invalid project ID in context")
+		return err
 	}
-	taskNum, err := strconv.Atoi(c.Param("taskNum"))
+	viewerID, viewerIsAdmin, err := activityViewer(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid task number")
-	}
-
-	ctx := c.Request().Context()
-
-	parent, err := h.store.GetTaskByProjectAndNumber(ctx, store.GetTaskByProjectAndNumberParams{
-		ProjectID:  projectID,
-		TaskNumber: int32(taskNum),
-	})
-	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "task not found")
+		return err
 	}
 
 	limit, _ := strconv.Atoi(c.QueryParam("limit"))
@@ -1450,19 +1503,32 @@ func (h *TaskHandler) ListSubtaskCandidates(c *echo.Context) error {
 		searchParam = pgtype.Text{String: s, Valid: true}
 	}
 
+	ctx := c.Request().Context()
 	rows, err := h.store.ListSubtaskCandidates(ctx, store.ListSubtaskCandidatesParams{
-		ProjectID: projectID,
-		ParentID:  parent.ID,
-		Limit:     int32(limit),
-		Search:    searchParam,
+		ProjectID:         parent.ProjectID,
+		ParentID:          parent.ID,
+		Limit:             int32(limit),
+		Search:            searchParam,
+		ViewerID:          viewerID,
+		ViewerIsAdmin:     viewerIsAdmin,
+		AllowedProjectIds: auth.AllowedProjectIDsFor(ctx, auth.PATTasks),
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list candidate tasks")
 	}
 
+	ids := make([]uuid.UUID, len(rows))
+	for i, t := range rows {
+		ids[i] = t.ID
+	}
+	parents, err := h.parentsForTasks(c, ids)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load candidate parents")
+	}
+
 	out := make([]SubtaskCandidateResponse, len(rows))
 	for i, t := range rows {
-		resp := SubtaskCandidateResponse{
+		out[i] = SubtaskCandidateResponse{
 			ID:         t.ID,
 			ProjectKey: t.ProjectKey,
 			TaskNumber: int(t.TaskNumber),
@@ -1474,16 +1540,14 @@ func (h *TaskHandler) ListSubtaskCandidates(c *echo.Context) error {
 			StateColor: textToString(t.StateColor, "#6B7280"),
 			Priority:   int(t.Priority),
 		}
-		// Candidate is already a subtask elsewhere (same project) — surface it.
-		if t.ParentTaskNumber.Valid {
-			parentID := t.ProjectKey + "-" + strconv.Itoa(int(t.ParentTaskNumber.Int32))
-			resp.ParentTaskID = &parentID
-			if t.ParentTitle.Valid {
-				title := t.ParentTitle.String
-				resp.ParentTitle = &title
+		if p, ok := parents[t.ID]; ok {
+			if p.Visible {
+				key := p.ProjectKey + "-" + strconv.Itoa(int(p.TaskNumber))
+				out[i].ParentTaskID, out[i].ParentTitle = &key, &p.Title
+			} else {
+				out[i].ParentHidden = true
 			}
 		}
-		out[i] = resp
 	}
 	return c.JSON(http.StatusOK, out)
 }
@@ -1493,18 +1557,12 @@ type AttachSubtasksRequest struct {
 	TaskIDs []string `json:"task_ids"`
 }
 
-// AttachSubtasks attaches existing tasks as children of the given parent,
-// re-parenting any that already belong to another parent. Enforces the
-// one-level rule: the parent must be top-level and no candidate may itself have
-// children. All candidates are validated before any change is applied.
+// AttachSubtasks makes tasks of the same workspace children of the given parent, re-parenting
+// if needed. One level only: the parent must be top-level and no child may have children.
 func (h *TaskHandler) AttachSubtasks(c *echo.Context) error {
-	projectID, err := uuid.Parse(c.Request().Header.Get(auth.HeaderProjectID))
+	userID, isAdmin, err := activityViewer(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "invalid project ID in context")
-	}
-	taskNum, err := strconv.Atoi(c.Param("taskNum"))
-	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid task number")
+		return err
 	}
 
 	var req AttachSubtasksRequest
@@ -1515,12 +1573,23 @@ func (h *TaskHandler) AttachSubtasks(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "task_ids is required")
 	}
 
-	ctx := c.Request().Context()
+	parent, err := h.taskFromPath(c)
+	if err != nil {
+		return err
+	}
 
-	parent, err := h.store.GetTaskByProjectAndNumber(ctx, store.GetTaskByProjectAndNumberParams{
-		ProjectID:  projectID,
-		TaskNumber: int32(taskNum),
-	})
+	ctx := c.Request().Context()
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to attach subtasks")
+	}
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
+
+	if err := q.LockTaskBlockers(ctx); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to attach subtasks")
+	}
+	parent, err = lockTaskByNumber(ctx, q, parent.ProjectID, parent.TaskNumber)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "task not found")
 	}
@@ -1528,8 +1597,6 @@ func (h *TaskHandler) AttachSubtasks(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "cannot attach a subtask under a subtask (only one level of nesting is allowed)")
 	}
 
-	// Validate every candidate before mutating anything.
-	childIDs := make([]uuid.UUID, 0, len(req.TaskIDs))
 	for _, idStr := range req.TaskIDs {
 		childID, err := uuid.Parse(idStr)
 		if err != nil {
@@ -1538,29 +1605,35 @@ func (h *TaskHandler) AttachSubtasks(c *echo.Context) error {
 		if childID == parent.ID {
 			return echo.NewHTTPError(http.StatusBadRequest, "a task cannot be its own subtask")
 		}
-		info, err := h.store.GetTaskAttachEligibility(ctx, childID)
+		child, err := q.GetBlockerTaskRef(ctx, blockerRefParams(ctx, parent.ID, childID, userID, isAdmin))
 		if err != nil {
 			return echo.NewHTTPError(http.StatusNotFound, "task not found: "+idStr)
 		}
-		if info.ProjectID != projectID {
-			return echo.NewHTTPError(http.StatusBadRequest, "task does not belong to this project: "+idStr)
+		if !child.SameWorkspace {
+			return echo.NewHTTPError(http.StatusBadRequest, blockerTaskKey(child)+" is in another workspace")
 		}
-		if info.SubtaskCount > 0 {
+		if child.Disabled {
+			return echo.NewHTTPError(http.StatusBadRequest, "project "+child.ProjectKey+" is disabled (read-only)")
+		}
+		hasSubtasks, err := q.HasSubtasks(ctx, childID)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to attach subtasks")
+		}
+		if hasSubtasks {
 			return echo.NewHTTPError(http.StatusBadRequest, "a task that already has subtasks cannot become a subtask")
 		}
-		childIDs = append(childIDs, childID)
-	}
-
-	for _, childID := range childIDs {
-		if err := h.store.SetTaskParent(ctx, store.SetTaskParentParams{
+		if err := q.SetTaskParent(ctx, store.SetTaskParentParams{
 			ID:           childID,
 			ParentTaskID: pgtype.UUID{Bytes: parent.ID, Valid: true},
 		}); err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "failed to attach subtask")
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to attach subtasks")
 		}
 	}
 
-	return c.JSON(http.StatusOK, map[string]int{"attached": len(childIDs)})
+	if err := tx.Commit(ctx); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to attach subtasks")
+	}
+	return c.JSON(http.StatusOK, map[string]int{"attached": len(req.TaskIDs)})
 }
 
 // DetachSubtask removes a subtask from its parent, making it a top-level task.
@@ -1586,7 +1659,16 @@ func (h *TaskHandler) DetachSubtask(c *echo.Context) error {
 		return err
 	}
 
-	n, err := h.store.DetachSubtask(c.Request().Context(), store.DetachSubtaskParams{
+	userID, isAdmin, err := activityViewer(c)
+	if err != nil {
+		return err
+	}
+	ctx := c.Request().Context()
+	if _, err := h.store.GetBlockerTaskRef(ctx, blockerRefParams(ctx, parent.ID, childID, userID, isAdmin)); err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "subtask not found")
+	}
+
+	n, err := h.store.DetachSubtask(ctx, store.DetachSubtaskParams{
 		ID:       childID,
 		ParentID: parent.ID,
 	})
@@ -2255,7 +2337,7 @@ type movedTask struct {
 }
 
 // moveTaskTx moves a task, remapping state and labels and dropping cycle/module links and
-// blocker links that would span workspaces. It returns the new task number.
+// blocker and subtask links that would span workspaces. It returns the new task number.
 func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjectAndNumberRow, dest store.Project, actorID uuid.UUID, baseURL string) (int32, error) {
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -2284,10 +2366,9 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 	newNumber := parent.TaskNumber
 	entered := []movedTask{{row: parent, oldNumber: task.TaskNumber, oldStateID: task.StateID, oldState: task.StateName, newState: newState}}
 
-	// Cascade the move to subtasks: children move with their parent, keeping the
-	// parent link (the parent's UUID is unchanged). Each child is renumbered in
-	// the destination. GetNextTaskNumber sees prior uncommitted moves in this tx.
-	children, err := q.ListSubtaskIDsForMove(ctx, task.ID)
+	// Subtasks of the same project move along and keep their parent link; ones in other
+	// projects stay put. GetNextTaskNumber sees prior uncommitted moves in this tx.
+	children, err := q.ListSubtaskIDsForMove(ctx, store.ListSubtaskIDsForMoveParams{ParentID: task.ID, ProjectID: task.ProjectID})
 	if err != nil {
 		return 0, err
 	}
@@ -2304,6 +2385,9 @@ func (h *TaskHandler) moveTaskTx(ctx context.Context, task store.GetTaskByProjec
 		movedIDs[i] = m.row.ID
 	}
 	if err := q.DeleteCrossWorkspaceBlockerLinks(ctx, movedIDs); err != nil {
+		return 0, err
+	}
+	if err := q.DetachCrossWorkspaceSubtasks(ctx, movedIDs); err != nil {
 		return 0, err
 	}
 
@@ -2469,7 +2553,7 @@ func (h *TaskHandler) MoveTask(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "task not found")
 	}
-	if task.ParentTaskID.Valid {
+	if task.ParentInProject {
 		return echo.NewHTTPError(http.StatusBadRequest, "cannot move a subtask; move its parent task instead")
 	}
 	if !canMoveOut(c.Request().Header.Get(auth.HeaderProjectRole), task.CreatedBy, userID) {
@@ -2489,7 +2573,7 @@ func (h *TaskHandler) MoveTask(c *echo.Context) error {
 	assignees := h.getTaskAssignees(ctx, task.ID)
 	labels := h.getTaskLabels(ctx, task.ID)
 
-	return c.JSON(http.StatusOK, TaskResponse{
+	return h.respondTaskWithParent(c, http.StatusOK, TaskResponse{
 		ID:               fullTask.ID,
 		ProjectKey:       dest.ProjectKey,
 		TaskNumber:       int(newNumber),
@@ -2571,7 +2655,7 @@ func (h *TaskHandler) MoveTasks(c *echo.Context) error {
 			resp.Results = append(resp.Results, result)
 			continue
 		}
-		if task.ParentTaskID.Valid {
+		if task.ParentInProject {
 			result.Error = "cannot move a subtask; move its parent task instead"
 			resp.Failed++
 			resp.Results = append(resp.Results, result)
@@ -2665,15 +2749,18 @@ func (h *TaskHandler) DeleteTasks(c *echo.Context) error {
 	return c.JSON(http.StatusOK, resp)
 }
 
-// deleteTaskTx soft-deletes a task and its subtasks in one transaction, logging
-// the deletion. Shared by the single and bulk delete handlers.
+// deleteTaskTx soft-deletes a task and its subtasks in one transaction, logging the
+// deletion. Subtasks in other projects become top-level tasks instead.
 func (h *TaskHandler) deleteTaskTx(ctx context.Context, task store.GetTaskByProjectAndNumberRow, actorID uuid.UUID) error {
 	return inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
-		subtasks, err := q.CascadeSoftDeleteSubtasks(ctx, task.ID)
+		if err := q.SoftDeleteTask(ctx, task.ID); err != nil {
+			return err
+		}
+		subtasks, err := q.CascadeSoftDeleteSubtasks(ctx, store.CascadeSoftDeleteSubtasksParams{ParentID: task.ID, ProjectID: task.ProjectID})
 		if err != nil {
 			return err
 		}
-		if err := q.SoftDeleteTask(ctx, task.ID); err != nil {
+		if err := q.DetachSubtasksInOtherProjects(ctx, store.DetachSubtasksInOtherProjectsParams{ParentID: task.ID, ProjectID: task.ProjectID}); err != nil {
 			return err
 		}
 		feed.Log(ctx, deletedActivity(task.ID, actorID, task.Title, task.Description, task.StateID, task.Priority))

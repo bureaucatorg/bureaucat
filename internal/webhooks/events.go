@@ -426,7 +426,7 @@ func taskSnapshot(ctx context.Context, q store.Querier, taskID uuid.UUID, eventP
 		out.Estimate = &t.Estimate.Int32
 	}
 	if t.ParentTaskNumber.Valid {
-		key := taskKey(t.ParentTaskNumber.Int32)
+		key := fmt.Sprintf("%s-%d", t.ParentProjectKey.String, t.ParentTaskNumber.Int32)
 		out.ParentKey = &key
 	}
 	for _, a := range assignees {

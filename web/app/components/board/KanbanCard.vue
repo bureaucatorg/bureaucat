@@ -99,6 +99,7 @@ function toggleDetail(open: boolean) {
 
       <!-- Title -->
       <p class="line-clamp-2 text-sm font-medium">{{ task.title }}</p>
+      <TaskForeignParent :task="task" class="mt-1" />
       <SearchSnippet
         v-if="hasBodySnippet(task.search_match)"
         class="mt-1.5"

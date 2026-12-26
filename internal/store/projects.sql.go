@@ -164,9 +164,15 @@ func (q *Queries) BlockerLinkWouldCycle(ctx context.Context, arg BlockerLinkWoul
 const cascadeSoftDeleteSubtasks = `-- name: CascadeSoftDeleteSubtasks :many
 UPDATE tasks
 SET deleted_at = NOW(), updated_at = NOW()
-WHERE parent_task_id = $1::uuid AND deleted_at IS NULL
+WHERE parent_task_id = $1::uuid AND project_id = $2::uuid
+  AND deleted_at IS NULL
 RETURNING id, title, description, state_id, priority
 `
+
+type CascadeSoftDeleteSubtasksParams struct {
+	ParentID  uuid.UUID `json:"parent_id"`
+	ProjectID uuid.UUID `json:"project_id"`
+}
 
 type CascadeSoftDeleteSubtasksRow struct {
 	ID          uuid.UUID   `json:"id"`
@@ -176,9 +182,9 @@ type CascadeSoftDeleteSubtasksRow struct {
 	Priority    int32       `json:"priority"`
 }
 
-// Soft-delete all children of a task (cascade-together on parent delete).
-func (q *Queries) CascadeSoftDeleteSubtasks(ctx context.Context, parentID uuid.UUID) ([]CascadeSoftDeleteSubtasksRow, error) {
-	rows, err := q.db.Query(ctx, cascadeSoftDeleteSubtasks, parentID)
+// Soft-deletes a task's children in its own project, which go with the parent.
+func (q *Queries) CascadeSoftDeleteSubtasks(ctx context.Context, arg CascadeSoftDeleteSubtasksParams) ([]CascadeSoftDeleteSubtasksRow, error) {
+	rows, err := q.db.Query(ctx, cascadeSoftDeleteSubtasks, arg.ParentID, arg.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -803,6 +809,21 @@ func (q *Queries) DeleteTaskTemplate(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const detachCrossWorkspaceSubtasks = `-- name: DetachCrossWorkspaceSubtasks :exec
+UPDATE tasks c
+SET parent_task_id = NULL, updated_at = NOW()
+FROM tasks par, projects cp, projects parp
+WHERE par.id = c.parent_task_id AND cp.id = c.project_id AND parp.id = par.project_id
+  AND (c.id = ANY($1::uuid[]) OR par.id = ANY($1::uuid[]))
+  AND cp.workspace_id <> parp.workspace_id
+`
+
+// Drops parent links between the given tasks and tasks in another workspace.
+func (q *Queries) DetachCrossWorkspaceSubtasks(ctx context.Context, taskIds []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, detachCrossWorkspaceSubtasks, taskIds)
+	return err
+}
+
 const detachSubtask = `-- name: DetachSubtask :execrows
 UPDATE tasks
 SET parent_task_id = NULL, updated_at = NOW()
@@ -821,6 +842,24 @@ func (q *Queries) DetachSubtask(ctx context.Context, arg DetachSubtaskParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const detachSubtasksInOtherProjects = `-- name: DetachSubtasksInOtherProjects :exec
+UPDATE tasks
+SET parent_task_id = NULL, updated_at = NOW()
+WHERE parent_task_id = $1::uuid AND project_id <> $2::uuid
+  AND deleted_at IS NULL
+`
+
+type DetachSubtasksInOtherProjectsParams struct {
+	ParentID  uuid.UUID `json:"parent_id"`
+	ProjectID uuid.UUID `json:"project_id"`
+}
+
+// Makes a task's children in other projects top-level again.
+func (q *Queries) DetachSubtasksInOtherProjects(ctx context.Context, arg DetachSubtasksInOtherProjectsParams) error {
+	_, err := q.db.Exec(ctx, detachSubtasksInOtherProjects, arg.ParentID, arg.ProjectID)
+	return err
 }
 
 const followTask = `-- name: FollowTask :exec
@@ -872,7 +911,7 @@ type GetBlockerTaskRefRow struct {
 	SameWorkspace bool      `json:"same_workspace"`
 }
 
-// The other side of a blocker link, only if the viewer can open its project.
+// The other side of a blocker or subtask link, only if the viewer can open its project.
 func (q *Queries) GetBlockerTaskRef(ctx context.Context, arg GetBlockerTaskRefParams) (GetBlockerTaskRefRow, error) {
 	row := q.db.QueryRow(ctx, getBlockerTaskRef,
 		arg.LinkedTo,
@@ -1219,28 +1258,6 @@ func (q *Queries) GetProjectStateByProjectAndName(ctx context.Context, arg GetPr
 	return i, err
 }
 
-const getTaskAttachEligibility = `-- name: GetTaskAttachEligibility :one
-SELECT t.id, t.project_id,
-       (SELECT COUNT(*) FROM tasks c WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL)::int AS subtask_count
-FROM tasks t
-WHERE t.id = $1 AND t.deleted_at IS NULL
-`
-
-type GetTaskAttachEligibilityRow struct {
-	ID           uuid.UUID `json:"id"`
-	ProjectID    uuid.UUID `json:"project_id"`
-	SubtaskCount int32     `json:"subtask_count"`
-}
-
-// Validates a candidate before attaching it as a subtask: its project and
-// whether it already has children (which would break the one-level rule).
-func (q *Queries) GetTaskAttachEligibility(ctx context.Context, id uuid.UUID) (GetTaskAttachEligibilityRow, error) {
-	row := q.db.QueryRow(ctx, getTaskAttachEligibility, id)
-	var i GetTaskAttachEligibilityRow
-	err := row.Scan(&i.ID, &i.ProjectID, &i.SubtaskCount)
-	return i, err
-}
-
 const getTaskByID = `-- name: GetTaskByID :one
 SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.priority, t.created_by, t.start_date, t.due_date, t.parent_task_id, t.created_at, t.updated_at, t.deleted_at, t.estimate,
        p.project_key,
@@ -1328,6 +1345,7 @@ SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.
        ps.name as state_name, ps.state_type, ps.color as state_color,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        pt.task_number as parent_task_number, pt.title as parent_task_title,
+       COALESCE(pt.project_id = t.project_id, false)::boolean as parent_in_project,
        (SELECT COUNT(*) FROM tasks st WHERE st.parent_task_id = t.id AND st.deleted_at IS NULL)::bigint as subtask_count,
        (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id AND c.deleted_at IS NULL)::bigint as comment_count
 FROM tasks t
@@ -1369,6 +1387,7 @@ type GetTaskByProjectAndNumberRow struct {
 	CreatorAvatarUrl pgtype.Text        `json:"creator_avatar_url"`
 	ParentTaskNumber pgtype.Int4        `json:"parent_task_number"`
 	ParentTaskTitle  pgtype.Text        `json:"parent_task_title"`
+	ParentInProject  bool               `json:"parent_in_project"`
 	SubtaskCount     int64              `json:"subtask_count"`
 	CommentCount     int64              `json:"comment_count"`
 }
@@ -1402,6 +1421,7 @@ func (q *Queries) GetTaskByProjectAndNumber(ctx context.Context, arg GetTaskByPr
 		&i.CreatorAvatarUrl,
 		&i.ParentTaskNumber,
 		&i.ParentTaskTitle,
+		&i.ParentInProject,
 		&i.SubtaskCount,
 		&i.CommentCount,
 	)
@@ -1431,6 +1451,19 @@ func (q *Queries) GetTaskTemplateByID(ctx context.Context, id uuid.UUID) (TaskTe
 		&i.DefaultEstimate,
 	)
 	return i, err
+}
+
+const hasSubtasks = `-- name: HasSubtasks :one
+SELECT EXISTS (
+    SELECT 1 FROM tasks WHERE parent_task_id = $1::uuid AND deleted_at IS NULL
+)::boolean AS has_subtasks
+`
+
+func (q *Queries) HasSubtasks(ctx context.Context, parentID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSubtasks, parentID)
+	var has_subtasks bool
+	err := row.Scan(&has_subtasks)
+	return has_subtasks, err
 }
 
 const hasTaskLabel = `-- name: HasTaskLabel :one
@@ -2313,63 +2346,67 @@ func (q *Queries) ListProjectsWithWorkspaceByIDs(ctx context.Context, ids []uuid
 
 const listSubtaskCandidates = `-- name: ListSubtaskCandidates :many
 SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
-       p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color,
-       pt.task_number AS parent_task_number, pt.title AS parent_title
+       p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
-LEFT JOIN tasks pt ON t.parent_task_id = pt.id AND pt.deleted_at IS NULL
-WHERE t.project_id = $1 AND t.deleted_at IS NULL
-  AND t.id <> $3::uuid
-  AND (t.parent_task_id IS DISTINCT FROM $3::uuid)
+WHERE p.workspace_id = (SELECT op.workspace_id FROM projects op WHERE op.id = $1::uuid)
+  AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND NOT p.disabled
+  AND ($2::uuid[] IS NULL OR t.project_id = ANY($2::uuid[]))
+  AND ($3::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = $4::uuid))
+  AND t.id <> $5::uuid
+  AND (t.parent_task_id IS DISTINCT FROM $5::uuid)
   AND NOT EXISTS (
       SELECT 1 FROM tasks c
       WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL
   )
-  AND ($4::text IS NULL
-       OR t.title ILIKE '%' || $4 || '%'
-       OR t.task_number::text LIKE $4 || '%'
-       OR (strpos($4::text, '-') > 0
-           AND p.project_key || '-' || t.task_number::text ILIKE $4 || '%'))
-ORDER BY (UPPER($4::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+  AND ($6::text IS NULL
+       OR t.title ILIKE '%' || $6 || '%'
+       OR t.task_number::text LIKE $6 || '%'
+       OR (strpos($6::text, '-') > 0
+           AND p.project_key || '-' || t.task_number::text ILIKE $6 || '%'))
+ORDER BY (UPPER($6::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+         (t.project_id = $1::uuid) DESC,
          t.created_at DESC
-LIMIT $2
+LIMIT $7::int
 `
 
 type ListSubtaskCandidatesParams struct {
-	ProjectID uuid.UUID   `json:"project_id"`
-	Limit     int32       `json:"limit"`
-	ParentID  uuid.UUID   `json:"parent_id"`
-	Search    pgtype.Text `json:"search"`
+	ProjectID         uuid.UUID   `json:"project_id"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool        `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID   `json:"viewer_id"`
+	ParentID          uuid.UUID   `json:"parent_id"`
+	Search            pgtype.Text `json:"search"`
+	Limit             int32       `json:"limit"`
 }
 
 type ListSubtaskCandidatesRow struct {
-	ID               uuid.UUID   `json:"id"`
-	ProjectID        uuid.UUID   `json:"project_id"`
-	TaskNumber       int32       `json:"task_number"`
-	Title            string      `json:"title"`
-	StateID          uuid.UUID   `json:"state_id"`
-	Priority         int32       `json:"priority"`
-	ProjectKey       string      `json:"project_key"`
-	StateName        string      `json:"state_name"`
-	StateType        string      `json:"state_type"`
-	StateColor       pgtype.Text `json:"state_color"`
-	ParentTaskNumber pgtype.Int4 `json:"parent_task_number"`
-	ParentTitle      pgtype.Text `json:"parent_title"`
+	ID         uuid.UUID   `json:"id"`
+	ProjectID  uuid.UUID   `json:"project_id"`
+	TaskNumber int32       `json:"task_number"`
+	Title      string      `json:"title"`
+	StateID    uuid.UUID   `json:"state_id"`
+	Priority   int32       `json:"priority"`
+	ProjectKey string      `json:"project_key"`
+	StateName  string      `json:"state_name"`
+	StateType  string      `json:"state_type"`
+	StateColor pgtype.Text `json:"state_color"`
 }
 
-// Picker source for "attach an existing task as a subtask". Returns project
-// tasks eligible to become a child of the given parent. Excludes: the parent
-// itself, tasks already parented to this same parent, and tasks that already
-// have their own children (attaching one would break the one-level rule).
-// Tasks parented elsewhere ARE included (they can be re-parented) and flagged
-// via has_parent so the UI can warn.
+// Workspace tasks the viewer can open and attach under the given parent, own project first.
+// Children of other parents are included, since attaching re-parents them.
 func (q *Queries) ListSubtaskCandidates(ctx context.Context, arg ListSubtaskCandidatesParams) ([]ListSubtaskCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listSubtaskCandidates,
 		arg.ProjectID,
-		arg.Limit,
+		arg.AllowedProjectIds,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
 		arg.ParentID,
 		arg.Search,
+		arg.Limit,
 	)
 	if err != nil {
 		return nil, err
@@ -2389,8 +2426,6 @@ func (q *Queries) ListSubtaskCandidates(ctx context.Context, arg ListSubtaskCand
 			&i.StateName,
 			&i.StateType,
 			&i.StateColor,
-			&i.ParentTaskNumber,
-			&i.ParentTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -2406,9 +2441,15 @@ const listSubtaskIDsForMove = `-- name: ListSubtaskIDsForMove :many
 SELECT t.id, t.task_number, t.state_id, ps.name as state_name
 FROM tasks t
 JOIN project_states ps ON t.state_id = ps.id
-WHERE t.parent_task_id = $1::uuid AND t.deleted_at IS NULL
+WHERE t.parent_task_id = $1::uuid AND t.project_id = $2::uuid
+  AND t.deleted_at IS NULL
 ORDER BY t.task_number ASC
 `
+
+type ListSubtaskIDsForMoveParams struct {
+	ParentID  uuid.UUID `json:"parent_id"`
+	ProjectID uuid.UUID `json:"project_id"`
+}
 
 type ListSubtaskIDsForMoveRow struct {
 	ID         uuid.UUID `json:"id"`
@@ -2417,9 +2458,9 @@ type ListSubtaskIDsForMoveRow struct {
 	StateName  string    `json:"state_name"`
 }
 
-// Child ids + number/state of a task, used to cascade and log a cross-project move.
-func (q *Queries) ListSubtaskIDsForMove(ctx context.Context, parentID uuid.UUID) ([]ListSubtaskIDsForMoveRow, error) {
-	rows, err := q.db.Query(ctx, listSubtaskIDsForMove, parentID)
+// Children in the parent's own project, which move with it. Used to cascade and log the move.
+func (q *Queries) ListSubtaskIDsForMove(ctx context.Context, arg ListSubtaskIDsForMoveParams) ([]ListSubtaskIDsForMoveRow, error) {
+	rows, err := q.db.Query(ctx, listSubtaskIDsForMove, arg.ParentID, arg.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -2444,18 +2485,31 @@ func (q *Queries) ListSubtaskIDsForMove(ctx context.Context, parentID uuid.UUID)
 }
 
 const listSubtasks = `-- name: ListSubtasks :many
-SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
+SELECT (($1::uuid[] IS NULL OR t.project_id = ANY($1::uuid[]))
+        AND ($2::boolean OR EXISTS (
+            SELECT 1 FROM project_access pa
+            WHERE pa.project_id = t.project_id AND pa.user_id = $3::uuid)))::boolean AS visible,
+       t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
        t.created_by, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
 JOIN users u ON t.created_by = u.id
-WHERE t.parent_task_id = $1::uuid AND t.deleted_at IS NULL
-ORDER BY t.task_number ASC
+WHERE t.parent_task_id = $4::uuid AND t.deleted_at IS NULL
+ORDER BY (t.project_id = $5::uuid) DESC, p.project_key ASC, t.task_number ASC
 `
 
+type ListSubtasksParams struct {
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool        `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID   `json:"viewer_id"`
+	ParentID          uuid.UUID   `json:"parent_id"`
+	ProjectID         uuid.UUID   `json:"project_id"`
+}
+
 type ListSubtasksRow struct {
+	Visible          bool        `json:"visible"`
 	ID               uuid.UUID   `json:"id"`
 	ProjectID        uuid.UUID   `json:"project_id"`
 	TaskNumber       int32       `json:"task_number"`
@@ -2472,9 +2526,16 @@ type ListSubtasksRow struct {
 	StateColor       pgtype.Text `json:"state_color"`
 }
 
-// Direct children of a task, in task-number order. Used on the parent's detail page.
-func (q *Queries) ListSubtasks(ctx context.Context, parentID uuid.UUID) ([]ListSubtasksRow, error) {
-	rows, err := q.db.Query(ctx, listSubtasks, parentID)
+// Direct children of a task, own project first. visible is false when the viewer can't open
+// the child's project.
+func (q *Queries) ListSubtasks(ctx context.Context, arg ListSubtasksParams) ([]ListSubtasksRow, error) {
+	rows, err := q.db.Query(ctx, listSubtasks,
+		arg.AllowedProjectIds,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
+		arg.ParentID,
+		arg.ProjectID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2483,6 +2544,7 @@ func (q *Queries) ListSubtasks(ctx context.Context, parentID uuid.UUID) ([]ListS
 	for rows.Next() {
 		var i ListSubtasksRow
 		if err := rows.Scan(
+			&i.Visible,
 			&i.ID,
 			&i.ProjectID,
 			&i.TaskNumber,
@@ -2851,6 +2913,67 @@ func (q *Queries) ListTaskLabels(ctx context.Context, taskID uuid.UUID) ([]ListT
 			&i.AddedBy,
 			&i.Name,
 			&i.Color,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTaskParents = `-- name: ListTaskParents :many
+SELECT t.id AS child_id, pt.id AS parent_id, pt.task_number, pt.title, p.project_key,
+       (($1::uuid[] IS NULL OR pt.project_id = ANY($1::uuid[]))
+        AND ($2::boolean OR EXISTS (
+            SELECT 1 FROM project_access pa
+            WHERE pa.project_id = pt.project_id AND pa.user_id = $3::uuid)))::boolean AS visible
+FROM tasks t
+JOIN tasks pt ON pt.id = t.parent_task_id
+JOIN projects p ON p.id = pt.project_id
+WHERE t.id = ANY($4::uuid[]) AND pt.deleted_at IS NULL
+`
+
+type ListTaskParentsParams struct {
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerIsAdmin     bool        `json:"viewer_is_admin"`
+	ViewerID          uuid.UUID   `json:"viewer_id"`
+	TaskIds           []uuid.UUID `json:"task_ids"`
+}
+
+type ListTaskParentsRow struct {
+	ChildID    uuid.UUID `json:"child_id"`
+	ParentID   uuid.UUID `json:"parent_id"`
+	TaskNumber int32     `json:"task_number"`
+	Title      string    `json:"title"`
+	ProjectKey string    `json:"project_key"`
+	Visible    bool      `json:"visible"`
+}
+
+// The parent of each given subtask; visible is false when the viewer can't open its project.
+func (q *Queries) ListTaskParents(ctx context.Context, arg ListTaskParentsParams) ([]ListTaskParentsRow, error) {
+	rows, err := q.db.Query(ctx, listTaskParents,
+		arg.AllowedProjectIds,
+		arg.ViewerIsAdmin,
+		arg.ViewerID,
+		arg.TaskIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTaskParentsRow{}
+	for rows.Next() {
+		var i ListTaskParentsRow
+		if err := rows.Scan(
+			&i.ChildID,
+			&i.ParentID,
+			&i.TaskNumber,
+			&i.Title,
+			&i.ProjectKey,
+			&i.Visible,
 		); err != nil {
 			return nil, err
 		}
@@ -3308,8 +3431,8 @@ const lockTaskBlockers = `-- name: LockTaskBlockers :exec
 SELECT pg_advisory_xact_lock(hashtextextended('task_blockers', 0))
 `
 
-// Serializes blocker adds and task moves, so concurrent ones can't form a cycle
-// or leave a link between workspaces. Take it before any task row lock.
+// Serializes blocker and subtask adds and task moves, so concurrent ones can't form a
+// cycle or leave a link between workspaces. Take it before any task row lock.
 func (q *Queries) LockTaskBlockers(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockTaskBlockers)
 	return err
@@ -3345,6 +3468,14 @@ WITH added AS (
             OR (kp.id = $2::uuid AND bp.id <> kp.id AND bp.workspace_id <> $1::uuid))
     )
     RETURNING tb.task_id
+), detached AS (
+    UPDATE tasks c
+    SET parent_task_id = NULL, updated_at = NOW()
+    FROM tasks par, projects cp, projects parp
+    WHERE par.id = c.parent_task_id AND cp.id = c.project_id AND parp.id = par.project_id
+      AND ((cp.id = $2::uuid AND parp.id <> cp.id AND parp.workspace_id <> $1::uuid)
+        OR (parp.id = $2::uuid AND cp.id <> parp.id AND cp.workspace_id <> $1::uuid))
+    RETURNING c.id
 )
 UPDATE projects mp
 SET workspace_id = $1::uuid, updated_at = NOW()
@@ -3359,7 +3490,7 @@ type MoveProjectToWorkspaceParams struct {
 }
 
 // Members missing from the destination workspace are added to it if add_members, else dropped
-// from the project. Blocker links that would span workspaces are dropped.
+// from the project. Blocker and subtask links that would span workspaces are dropped.
 func (q *Queries) MoveProjectToWorkspace(ctx context.Context, arg MoveProjectToWorkspaceParams) (Project, error) {
 	row := q.db.QueryRow(ctx, moveProjectToWorkspace, arg.WorkspaceID, arg.ProjectID, arg.AddMembers)
 	var i Project
@@ -3764,11 +3895,20 @@ func (q *Queries) SoftDeleteComment(ctx context.Context, id uuid.UUID) error {
 }
 
 const softDeleteProject = `-- name: SoftDeleteProject :exec
-UPDATE projects
+WITH detached AS (
+    UPDATE tasks c
+    SET parent_task_id = NULL, updated_at = NOW()
+    FROM tasks par
+    WHERE par.id = c.parent_task_id AND par.project_id <> c.project_id
+      AND (c.project_id = $1::uuid OR par.project_id = $1::uuid)
+    RETURNING c.id
+)
+UPDATE projects dp
 SET deleted_at = NOW(), updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL
+WHERE dp.id = $1::uuid AND dp.deleted_at IS NULL
 `
 
+// Also detaches subtasks whose parent is on the other side of the project's boundary.
 func (q *Queries) SoftDeleteProject(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, softDeleteProject, id)
 	return err

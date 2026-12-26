@@ -48,7 +48,7 @@ ORDER BY u.first_name ASC, u.last_name ASC;
 
 -- name: MoveProjectToWorkspace :one
 -- Members missing from the destination workspace are added to it if add_members, else dropped
--- from the project. Blocker links that would span workspaces are dropped.
+-- from the project. Blocker and subtask links that would span workspaces are dropped.
 WITH added AS (
     INSERT INTO workspace_members (workspace_id, user_id)
     SELECT sqlc.arg('workspace_id')::uuid, pm.user_id
@@ -78,6 +78,14 @@ WITH added AS (
             OR (kp.id = sqlc.arg('project_id')::uuid AND bp.id <> kp.id AND bp.workspace_id <> sqlc.arg('workspace_id')::uuid))
     )
     RETURNING tb.task_id
+), detached AS (
+    UPDATE tasks c
+    SET parent_task_id = NULL, updated_at = NOW()
+    FROM tasks par, projects cp, projects parp
+    WHERE par.id = c.parent_task_id AND cp.id = c.project_id AND parp.id = par.project_id
+      AND ((cp.id = sqlc.arg('project_id')::uuid AND parp.id <> cp.id AND parp.workspace_id <> sqlc.arg('workspace_id')::uuid)
+        OR (parp.id = sqlc.arg('project_id')::uuid AND cp.id <> parp.id AND cp.workspace_id <> sqlc.arg('workspace_id')::uuid))
+    RETURNING c.id
 )
 UPDATE projects mp
 SET workspace_id = sqlc.arg('workspace_id')::uuid, updated_at = NOW()
@@ -91,9 +99,18 @@ FROM project_access pa
 WHERE pa.project_id = sqlc.arg('project_id')::uuid AND pa.user_id = sqlc.arg('user_id')::uuid;
 
 -- name: SoftDeleteProject :exec
-UPDATE projects
+-- Also detaches subtasks whose parent is on the other side of the project's boundary.
+WITH detached AS (
+    UPDATE tasks c
+    SET parent_task_id = NULL, updated_at = NOW()
+    FROM tasks par
+    WHERE par.id = c.parent_task_id AND par.project_id <> c.project_id
+      AND (c.project_id = sqlc.arg('id')::uuid OR par.project_id = sqlc.arg('id')::uuid)
+    RETURNING c.id
+)
+UPDATE projects dp
 SET deleted_at = NOW(), updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL;
+WHERE dp.id = sqlc.arg('id')::uuid AND dp.deleted_at IS NULL;
 
 -- name: RestoreProject :exec
 UPDATE projects
@@ -343,6 +360,7 @@ SELECT t.id, t.project_id, t.task_number, t.title, t.description, t.state_id, t.
        ps.name as state_name, ps.state_type, ps.color as state_color,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        pt.task_number as parent_task_number, pt.title as parent_task_title,
+       COALESCE(pt.project_id = t.project_id, false)::boolean as parent_in_project,
        (SELECT COUNT(*) FROM tasks st WHERE st.parent_task_id = t.id AND st.deleted_at IS NULL)::bigint as subtask_count,
        (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id AND c.deleted_at IS NULL)::bigint as comment_count
 FROM tasks t
@@ -394,8 +412,13 @@ SET deleted_at = NOW(), updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListSubtasks :many
--- Direct children of a task, in task-number order. Used on the parent's detail page.
-SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
+-- Direct children of a task, own project first. visible is false when the viewer can't open
+-- the child's project.
+SELECT ((sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
+        AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+            SELECT 1 FROM project_access pa
+            WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid)))::boolean AS visible,
+       t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
        t.created_by, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url,
        p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
 FROM tasks t
@@ -403,38 +426,55 @@ JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
 JOIN users u ON t.created_by = u.id
 WHERE t.parent_task_id = sqlc.arg('parent_id')::uuid AND t.deleted_at IS NULL
-ORDER BY t.task_number ASC;
+ORDER BY (t.project_id = sqlc.arg('project_id')::uuid) DESC, p.project_key ASC, t.task_number ASC;
 
 -- name: ListSubtaskIDsForMove :many
--- Child ids + number/state of a task, used to cascade and log a cross-project move.
+-- Children in the parent's own project, which move with it. Used to cascade and log the move.
 SELECT t.id, t.task_number, t.state_id, ps.name as state_name
 FROM tasks t
 JOIN project_states ps ON t.state_id = ps.id
-WHERE t.parent_task_id = sqlc.arg('parent_id')::uuid AND t.deleted_at IS NULL
+WHERE t.parent_task_id = sqlc.arg('parent_id')::uuid AND t.project_id = sqlc.arg('project_id')::uuid
+  AND t.deleted_at IS NULL
 ORDER BY t.task_number ASC;
 
 -- name: CascadeSoftDeleteSubtasks :many
--- Soft-delete all children of a task (cascade-together on parent delete).
+-- Soft-deletes a task's children in its own project, which go with the parent.
 UPDATE tasks
 SET deleted_at = NOW(), updated_at = NOW()
-WHERE parent_task_id = sqlc.arg('parent_id')::uuid AND deleted_at IS NULL
+WHERE parent_task_id = sqlc.arg('parent_id')::uuid AND project_id = sqlc.arg('project_id')::uuid
+  AND deleted_at IS NULL
 RETURNING id, title, description, state_id, priority;
 
+-- name: DetachSubtasksInOtherProjects :exec
+-- Makes a task's children in other projects top-level again.
+UPDATE tasks
+SET parent_task_id = NULL, updated_at = NOW()
+WHERE parent_task_id = sqlc.arg('parent_id')::uuid AND project_id <> sqlc.arg('project_id')::uuid
+  AND deleted_at IS NULL;
+
+-- name: DetachCrossWorkspaceSubtasks :exec
+-- Drops parent links between the given tasks and tasks in another workspace.
+UPDATE tasks c
+SET parent_task_id = NULL, updated_at = NOW()
+FROM tasks par, projects cp, projects parp
+WHERE par.id = c.parent_task_id AND cp.id = c.project_id AND parp.id = par.project_id
+  AND (c.id = ANY(sqlc.arg('task_ids')::uuid[]) OR par.id = ANY(sqlc.arg('task_ids')::uuid[]))
+  AND cp.workspace_id <> parp.workspace_id;
+
 -- name: ListSubtaskCandidates :many
--- Picker source for "attach an existing task as a subtask". Returns project
--- tasks eligible to become a child of the given parent. Excludes: the parent
--- itself, tasks already parented to this same parent, and tasks that already
--- have their own children (attaching one would break the one-level rule).
--- Tasks parented elsewhere ARE included (they can be re-parented) and flagged
--- via has_parent so the UI can warn.
+-- Workspace tasks the viewer can open and attach under the given parent, own project first.
+-- Children of other parents are included, since attaching re-parents them.
 SELECT t.id, t.project_id, t.task_number, t.title, t.state_id, t.priority,
-       p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color,
-       pt.task_number AS parent_task_number, pt.title AS parent_title
+       p.project_key, ps.name as state_name, ps.state_type, ps.color as state_color
 FROM tasks t
 JOIN projects p ON t.project_id = p.id
 JOIN project_states ps ON t.state_id = ps.id
-LEFT JOIN tasks pt ON t.parent_task_id = pt.id AND pt.deleted_at IS NULL
-WHERE t.project_id = $1 AND t.deleted_at IS NULL
+WHERE p.workspace_id = (SELECT op.workspace_id FROM projects op WHERE op.id = sqlc.arg('project_id')::uuid)
+  AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND NOT p.disabled
+  AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR t.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
+  AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+      SELECT 1 FROM project_access pa
+      WHERE pa.project_id = t.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid))
   AND t.id <> sqlc.arg('parent_id')::uuid
   AND (t.parent_task_id IS DISTINCT FROM sqlc.arg('parent_id')::uuid)
   AND NOT EXISTS (
@@ -447,16 +487,26 @@ WHERE t.project_id = $1 AND t.deleted_at IS NULL
        OR (strpos(sqlc.narg('search')::text, '-') > 0
            AND p.project_key || '-' || t.task_number::text ILIKE sqlc.narg('search') || '%'))
 ORDER BY (UPPER(sqlc.narg('search')::text) IN (t.task_number::text, UPPER(p.project_key) || '-' || t.task_number::text)) DESC,
+         (t.project_id = sqlc.arg('project_id')::uuid) DESC,
          t.created_at DESC
-LIMIT $2;
+LIMIT sqlc.arg('limit')::int;
 
--- name: GetTaskAttachEligibility :one
--- Validates a candidate before attaching it as a subtask: its project and
--- whether it already has children (which would break the one-level rule).
-SELECT t.id, t.project_id,
-       (SELECT COUNT(*) FROM tasks c WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL)::int AS subtask_count
+-- name: ListTaskParents :many
+-- The parent of each given subtask; visible is false when the viewer can't open its project.
+SELECT t.id AS child_id, pt.id AS parent_id, pt.task_number, pt.title, p.project_key,
+       ((sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR pt.project_id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
+        AND (sqlc.arg('viewer_is_admin')::boolean OR EXISTS (
+            SELECT 1 FROM project_access pa
+            WHERE pa.project_id = pt.project_id AND pa.user_id = sqlc.arg('viewer_id')::uuid)))::boolean AS visible
 FROM tasks t
-WHERE t.id = $1 AND t.deleted_at IS NULL;
+JOIN tasks pt ON pt.id = t.parent_task_id
+JOIN projects p ON p.id = pt.project_id
+WHERE t.id = ANY(sqlc.arg('task_ids')::uuid[]) AND pt.deleted_at IS NULL;
+
+-- name: HasSubtasks :one
+SELECT EXISTS (
+    SELECT 1 FROM tasks WHERE parent_task_id = sqlc.arg('parent_id')::uuid AND deleted_at IS NULL
+)::boolean AS has_subtasks;
 
 -- name: SetTaskParent :exec
 -- Sets (or clears) a task's parent. Used to attach/re-parent an existing task
@@ -659,7 +709,7 @@ ORDER BY (UPPER(sqlc.narg('search')::text) IN (t.task_number::text, UPPER(p.proj
 LIMIT sqlc.arg('limit')::int;
 
 -- name: GetBlockerTaskRef :one
--- The other side of a blocker link, only if the viewer can open its project.
+-- The other side of a blocker or subtask link, only if the viewer can open its project.
 SELECT t.id, t.task_number, t.title, p.project_key, p.disabled,
        (p.workspace_id = (
            SELECT op.workspace_id FROM tasks ot JOIN projects op ON op.id = ot.project_id
@@ -702,8 +752,8 @@ SELECT EXISTS (
 )::boolean AS would_cycle;
 
 -- name: LockTaskBlockers :exec
--- Serializes blocker adds and task moves, so concurrent ones can't form a cycle
--- or leave a link between workspaces. Take it before any task row lock.
+-- Serializes blocker and subtask adds and task moves, so concurrent ones can't form a
+-- cycle or leave a link between workspaces. Take it before any task row lock.
 SELECT pg_advisory_xact_lock(hashtextextended('task_blockers', 0));
 
 -- name: AddTaskBlocker :execrows

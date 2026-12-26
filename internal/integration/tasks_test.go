@@ -243,3 +243,175 @@ func TestBlockersSurviveMovesWithinWorkspace(t *testing.T) {
 		t.Errorf("after moving the project away: %+v, want no blockers", got)
 	}
 }
+
+type subtaskView struct {
+	task
+	SubtaskCount     int        `json:"subtask_count"`
+	ParentTaskID     *uuid.UUID `json:"parent_task_id"`
+	ParentProjectKey string     `json:"parent_project_key"`
+	ParentTaskTitle  string     `json:"parent_task_title"`
+	ParentHidden     bool       `json:"parent_hidden"`
+}
+
+func (c *client) subtaskView(t *testing.T, p project, num int) subtaskView {
+	t.Helper()
+	var got subtaskView
+	c.must(t, http.MethodGet, p.path("/tasks/%d", num), nil, http.StatusOK, &got)
+	return got
+}
+
+func (c *client) subtasks(t *testing.T, p project, num int) []task {
+	t.Helper()
+	var got []task
+	c.must(t, http.MethodGet, p.path("/tasks/%d/subtasks", num), nil, http.StatusOK, &got)
+	return got
+}
+
+func (c *client) listed(t *testing.T, p project) map[uuid.UUID]subtaskView {
+	t.Helper()
+	var got struct {
+		Tasks []subtaskView `json:"tasks"`
+	}
+	c.must(t, http.MethodGet, p.path("/tasks?per_page=100"), nil, http.StatusOK, &got)
+	out := map[uuid.UUID]subtaskView{}
+	for _, tk := range got.Tasks {
+		out[tk.ID] = tk
+	}
+	return out
+}
+
+func taskIDs(ids ...uuid.UUID) map[string]any {
+	return map[string]any{"task_ids": ids}
+}
+
+func TestSubtasksAcrossProjects(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	open := newProjectIn(t, p.WorkspaceKey, p.WorkspaceID)
+	secret := newProjectIn(t, p.WorkspaceKey, p.WorkspaceID)
+	env.admin.must(t, http.MethodPatch, secret.path(""), map[string]bool{"is_private": true}, http.StatusOK, nil)
+	foreign := newProject(t)
+
+	alice, bob := newUser(t), newUser(t)
+	p.addMember(t, alice, "member")
+	p.addMember(t, bob, "member")
+	secret.addMember(t, alice, "member")
+	foreign.addMember(t, alice, "member")
+
+	parent := alice.createTask(t, p, map[string]any{"title": "Parent"})
+	openTask := env.admin.createTask(t, open, map[string]any{"title": "Open piece"})
+	secretTask := alice.createTask(t, secret, map[string]any{"title": "Secret piece"})
+	foreignTask := alice.createTask(t, foreign, map[string]any{"title": "Foreign piece"})
+	links := p.path("/tasks/%d/subtasks", parent.TaskNumber)
+
+	var candidates []task
+	bob.must(t, http.MethodGet, links+"/candidates?search=piece", nil, http.StatusOK, &candidates)
+	if len(candidates) != 1 || candidates[0].ID != openTask.ID {
+		t.Errorf("bob's candidates = %+v, want only %s", candidates, openTask.TaskID)
+	}
+
+	bob.expect(t, http.MethodPost, links, taskIDs(secretTask.ID), http.StatusNotFound)
+	alice.expect(t, http.MethodPost, links, taskIDs(openTask.ID, foreignTask.ID), http.StatusBadRequest)
+	if got := alice.subtasks(t, p, parent.TaskNumber); len(got) != 0 {
+		t.Errorf("a refused batch attached %+v", got)
+	}
+	alice.expect(t, http.MethodPost, links, taskIDs(openTask.ID, secretTask.ID), http.StatusOK)
+
+	if got := alice.subtasks(t, p, parent.TaskNumber); len(got) != 2 {
+		t.Errorf("alice sees %+v, want both subtasks", got)
+	}
+	if got := bob.subtasks(t, p, parent.TaskNumber); len(got) != 1 || got[0].ID != openTask.ID {
+		t.Errorf("bob sees %+v, want only %s", got, openTask.TaskID)
+	}
+	limited, _ := alice.pat(t, selected(map[string]string{"tasks": "write"}, p.ID))
+	if got := limited.subtasks(t, p, parent.TaskNumber); len(got) != 0 {
+		t.Errorf("project-limited token sees %+v, want none", got)
+	}
+	if got := bob.subtaskView(t, p, parent.TaskNumber); got.SubtaskCount != 2 {
+		t.Errorf("subtask_count = %d, want 2", got.SubtaskCount)
+	}
+
+	got, ok := bob.listed(t, open)[openTask.ID]
+	if !ok || got.ParentProjectKey != p.Key || got.ParentHidden {
+		t.Errorf("subtask on its own board = %+v (listed %v), want it with parent project %s", got, ok, p.Key)
+	}
+
+	secretParent := alice.createTask(t, secret, map[string]any{"title": "Secret parent"})
+	alice.expect(t, http.MethodPost, secret.path("/tasks/%d/subtasks", secretParent.TaskNumber), taskIDs(openTask.ID), http.StatusOK)
+	hidden := bob.subtaskView(t, open, openTask.TaskNumber)
+	if !hidden.ParentHidden || hidden.ParentTaskID != nil || hidden.ParentProjectKey != "" || hidden.ParentTaskTitle != "" {
+		t.Errorf("bob sees %+v, want only parent_hidden", hidden)
+	}
+	for _, path := range []string{"/search/advanced?type=tasks&q=piece", links + "/candidates?search=piece"} {
+		status, body := bob.call(http.MethodGet, path, nil)
+		if status != http.StatusOK || !strings.Contains(string(body), "Open piece") {
+			t.Errorf("GET %s: status %d without the subtask: %s", path, status, body)
+		}
+		if strings.Contains(string(body), "Secret") || strings.Contains(string(body), secretParent.TaskID) {
+			t.Errorf("GET %s leaks the hidden parent: %s", path, body)
+		}
+	}
+
+	bob.expect(t, http.MethodDelete, links+"/"+secretTask.ID.String(), nil, http.StatusNotFound)
+	alice.expect(t, http.MethodDelete, links+"/"+secretTask.ID.String(), nil, http.StatusOK)
+}
+
+func TestSubtasksInOtherProjectsStayPut(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	sibling := newProjectIn(t, p.WorkspaceKey, p.WorkspaceID)
+	third := newProjectIn(t, p.WorkspaceKey, p.WorkspaceID)
+	foreign := newProject(t)
+	admin := env.admin
+
+	setup := func() (parent, own, other task) {
+		t.Helper()
+		parent = admin.createTask(t, p, map[string]any{"title": "Parent"})
+		own = admin.createTask(t, p, map[string]any{"title": "Own", "parent_task_number": parent.TaskNumber})
+		other = admin.createTask(t, sibling, map[string]any{"title": "Other"})
+		admin.expect(t, http.MethodPost, p.path("/tasks/%d/subtasks", parent.TaskNumber), taskIDs(other.ID), http.StatusOK)
+		return
+	}
+	move := func(from, to project, num int) int {
+		t.Helper()
+		var moved task
+		admin.must(t, http.MethodPost, from.path("/tasks/%d/move", num), map[string]string{"target_project_key": to.Key}, http.StatusOK, &moved)
+		return moved.TaskNumber
+	}
+
+	parent, own, other := setup()
+	if _, ok := admin.listed(t, p)[own.ID]; ok {
+		t.Error("a subtask in its parent's project is listed")
+	}
+	admin.expect(t, http.MethodPost, p.path("/tasks/%d/move", own.TaskNumber), map[string]string{"target_project_key": third.Key}, http.StatusBadRequest)
+	num := move(p, third, parent.TaskNumber)
+	if got := admin.subtasks(t, third, num); len(got) != 2 {
+		t.Errorf("after moving the parent: %+v, want both subtasks", got)
+	}
+	if got := admin.subtaskView(t, sibling, other.TaskNumber); got.ID != other.ID || got.ParentProjectKey != third.Key {
+		t.Errorf("subtask in another project = %+v, want it in place with parent project %s", got, third.Key)
+	}
+	otherNum := move(sibling, p, other.TaskNumber)
+	if got := admin.subtaskView(t, p, otherNum); got.ParentProjectKey != third.Key {
+		t.Errorf("subtask moved on its own = %+v, want its parent kept", got)
+	}
+	move(third, foreign, num)
+	if got := admin.subtaskView(t, p, otherNum); got.ParentTaskID != nil || got.ParentHidden {
+		t.Errorf("after the parent left the workspace: %+v, want no parent", got)
+	}
+
+	parent, own, other = setup()
+	admin.expect(t, http.MethodDelete, p.path("/tasks/%d", parent.TaskNumber), nil, http.StatusOK)
+	admin.expect(t, http.MethodGet, p.path("/tasks/%d", own.TaskNumber), nil, http.StatusNotFound)
+	if got := admin.subtaskView(t, sibling, other.TaskNumber); got.ParentTaskID != nil || got.ParentHidden {
+		t.Errorf("after deleting the parent: %+v, want a top-level task", got)
+	}
+
+	_, _, other = setup()
+	admin.expect(t, http.MethodPatch, sibling.path("/workspace"), map[string]string{
+		"workspace_key": foreign.WorkspaceKey, "missing_members": "add",
+	}, http.StatusOK)
+	if got := admin.subtaskView(t, sibling, other.TaskNumber); got.ParentTaskID != nil || got.ParentHidden {
+		t.Errorf("after moving the project away: %+v, want a top-level task", got)
+	}
+}

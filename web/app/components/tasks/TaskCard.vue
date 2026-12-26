@@ -133,6 +133,7 @@ const involvedPeople = computed(() => {
       <!-- Col 2: Title -->
       <div class="min-w-0">
         <span class="block truncate text-sm font-medium">{{ task.title }}</span>
+        <TaskForeignParent :task="task" />
         <SearchSnippet
           v-if="hasBodySnippet(task.search_match)"
           class="mt-0.5"

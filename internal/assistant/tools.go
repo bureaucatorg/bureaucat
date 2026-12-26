@@ -296,7 +296,7 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 		Params: []Param{pProject, pModule, pUser}},
 
 	// Tasks
-	{Name: "list_tasks", Title: "List tasks", Description: "List top-level tasks of a project (subtasks excluded) with optional filters.", Method: http.MethodGet, Path: pp + "/tasks",
+	{Name: "list_tasks", Title: "List tasks", Description: "List top-level tasks of a project (subtasks excluded, unless their parent is in another project) with optional filters.", Method: http.MethodGet, Path: pp + "/tasks",
 		Params: []Param{pProject, pPage, pPerPage,
 			query("sort_by", "string", "Sort field; status orders started, unstarted, backlog, completed, cancelled, then priority").oneOf(taskSortKeys...),
 			query("sort_dir", "string", "Sort direction").oneOf("asc", "desc"),
@@ -317,10 +317,10 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 			body("state_id", "string", "State UUID; the project workflow may reject the transition"), pPriority,
 			body("estimate", "integer|null", "Story-point estimate 0-999, null to clear"),
 			body("start_date", "string|null", "RFC3339 to set, null to clear"), body("due_date", "string|null", "RFC3339 to set, null to clear")}},
-	{Name: "delete_task", Title: "Delete task", Description: "Delete a task and its subtasks (creator or project admin).", Method: http.MethodDelete, Path: ppt, Confirm: true, Params: []Param{pProject, pTask}},
+	{Name: "delete_task", Title: "Delete task", Description: "Delete a task and its subtasks (creator or project admin). Subtasks in other projects are detached instead.", Method: http.MethodDelete, Path: ppt, Confirm: true, Params: []Param{pProject, pTask}},
 	{Name: "delete_tasks", Title: "Delete tasks", Description: "Bulk delete tasks by number (project admin).", Method: http.MethodPost, Path: pp + "/tasks/delete", Confirm: true,
 		Params: []Param{pProject, body("task_numbers", "integer[]", "Task numbers").req()}},
-	{Name: "move_task", Title: "Move task", Description: "Move a top-level task (with subtasks) to another project; only its creator or a project admin. Lands in the target's entry state if its workflow is on, else state remapped by name; labels remapped by name, cycle/module links dropped.", Method: http.MethodPost, Path: ppt + "/move", Confirm: true,
+	{Name: "move_task", Title: "Move task", Description: "Move a task (with its subtasks from the same project) to another project; only its creator or a project admin. Lands in the target's entry state if its workflow is on, else state remapped by name; labels remapped by name, cycle/module links dropped.", Method: http.MethodPost, Path: ppt + "/move", Confirm: true,
 		Params: []Param{pProject, pTask, body("target_project_key", "string", "Destination project key").req()}},
 	{Name: "move_tasks", Title: "Move tasks", Description: "Bulk move top-level tasks to another project.", Method: http.MethodPost, Path: pp + "/tasks/move", Confirm: true,
 		Params: []Param{pProject, body("target_project_key", "string", "Destination project key").req(), body("task_numbers", "integer[]", "Task numbers").req()}},
@@ -336,10 +336,10 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 	{Name: "unfollow_task", Title: "Unfollow task", Description: "Stop following a task.", Method: http.MethodDelete, Path: ppt + "/follow", Params: []Param{pProject, pTask}},
 
 	// Subtasks and blockers
-	{Name: "list_subtasks", Title: "List subtasks", Description: "Subtasks of a task.", Method: http.MethodGet, Path: ppt + "/subtasks", Params: []Param{pProject, pTask}},
-	{Name: "list_subtask_candidates", Title: "List subtask candidates", Description: "Tasks that can be attached as subtasks.", Method: http.MethodGet, Path: ppt + "/subtasks/candidates",
+	{Name: "list_subtasks", Title: "List subtasks", Description: "Subtasks of a task, from any project in the workspace. Ones in projects you can't open are left out; the task's subtask_count includes them.", Method: http.MethodGet, Path: ppt + "/subtasks", Params: []Param{pProject, pTask}},
+	{Name: "list_subtask_candidates", Title: "List subtask candidates", Description: "Tasks that can be attached as subtasks, from any project in the workspace you can open.", Method: http.MethodGet, Path: ppt + "/subtasks/candidates",
 		Params: []Param{pProject, pTask, pLimit, pIDSearch}},
-	{Name: "attach_subtasks", Title: "Attach subtasks", Description: "Make tasks subtasks of this top-level task (also re-parents).", Method: http.MethodPost, Path: ppt + "/subtasks",
+	{Name: "attach_subtasks", Title: "Attach subtasks", Description: "Make tasks of any project in the same workspace subtasks of this top-level task (also re-parents).", Method: http.MethodPost, Path: ppt + "/subtasks",
 		Params: []Param{pProject, pTask, pTaskUUIDs}},
 	{Name: "detach_subtask", Title: "Detach subtask", Description: "Make a subtask top-level again.", Method: http.MethodDelete, Path: ppt + "/subtasks/{task_id}",
 		Params: []Param{pProject, pTask, pathStr("task_id", "Subtask UUID")}},
