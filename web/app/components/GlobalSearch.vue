@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, ListTodo, Calendar, FolderKanban, CornerDownLeft, Loader2, FileText, ArrowRight } from "lucide-vue-next";
+import { Search, ListTodo, Calendar, FolderKanban, CornerDownLeft, Loader2, FileText, Shapes, ArrowRight } from "lucide-vue-next";
 import type {
   SearchTaskResult,
   SearchPageResult,
@@ -313,7 +313,7 @@ const isMac = computed(() => {
               @click="selectItem({ type: 'page', data: page })"
               @mouseenter="activeIndex = pageOffset + i"
             >
-              <FileText class="size-4 shrink-0 text-muted-foreground" />
+              <component :is="page.kind === 'canvas' ? Shapes : FileText" class="size-4 shrink-0 text-muted-foreground" />
               <div class="min-w-0 flex-1">
                 <span class="block truncate text-sm"><SearchHighlight :parts="page.title_highlight" :text="page.title" /></span>
                 <SearchSnippet v-if="page.snippet?.length" class="mt-0.5" :parts="page.snippet" />

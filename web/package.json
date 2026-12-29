@@ -10,6 +10,8 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
+    "@inkspace/core": "0.1.7",
+    "@inkspace/vue": "0.1.7",
     "@lucide/vue": "^1.89.0",
     "@nuxtjs/color-mode": "^4.0.0",
     "@scalar/api-reference": "^1.65.1",
@@ -44,7 +46,9 @@
     "unicode-emoji-json": "^0.9.0",
     "vue": "^3.5.27",
     "vue-router": "^4.6.4",
-    "vue-sonner": "^2.0.9"
+    "vue-sonner": "^2.0.9",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.18",

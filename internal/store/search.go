@@ -492,6 +492,7 @@ type PageSearchHit struct {
 	ID          uuid.UUID     `json:"id"`
 	PageNumber  int           `json:"page_number"`
 	Title       string        `json:"title"`
+	Kind        string        `json:"kind"`
 	ProjectID   uuid.UUID     `json:"project_id"`
 	ProjectKey  string        `json:"project_key"`
 	ProjectName string        `json:"project_name"`
@@ -646,7 +647,7 @@ func (r *SearchRunner) SearchPages(ctx context.Context, p SearchParams) ([]PageS
 		titleSnippet = "CASE WHEN to_tsvector(" + searchTSConfig + ", left(coalesce(pg.title, ''), 2000)) @@ " + tq +
 			" THEN ts_headline(" + searchTSConfig + ", pg.title, " + tq + ", " + a.push(titleHeadlineOptions) + ") END"
 	}
-	listSQL := "SELECT pg.id, pg.page_number, pg.title, p.id, p.project_key, p.name, pg.updated_at, " + snippet + ", " + body + ", " + titleSnippet +
+	listSQL := "SELECT pg.id, pg.page_number, pg.title, pg.kind, p.id, p.project_key, p.name, pg.updated_at, " + snippet + ", " + body + ", " + titleSnippet +
 		pageSearchFrom + where + order + " LIMIT " + a.push(p.Limit) + " OFFSET " + a.push(p.Offset)
 
 	var total int64
@@ -664,7 +665,7 @@ func (r *SearchRunner) SearchPages(ctx context.Context, p SearchParams) ([]PageS
 			var num int32
 			var updated pgtype.Timestamptz
 			var hl, hlBody, titleHL pgtype.Text
-			if err := rows.Scan(&h.ID, &num, &h.Title, &h.ProjectID, &h.ProjectKey, &h.ProjectName, &updated, &hl, &hlBody, &titleHL); err != nil {
+			if err := rows.Scan(&h.ID, &num, &h.Title, &h.Kind, &h.ProjectID, &h.ProjectKey, &h.ProjectName, &updated, &hl, &hlBody, &titleHL); err != nil {
 				return err
 			}
 			h.PageNumber, h.UpdatedAt = int(num), updated.Time

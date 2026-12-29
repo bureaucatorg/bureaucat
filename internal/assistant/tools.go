@@ -51,6 +51,13 @@ func body(name, typ, desc string) Param {
 	return Param{Name: name, Type: typ, In: InBody, Description: desc}
 }
 
+const canvasOpsHelp = `Up to 2000 operations, each {"op": NAME, ...}. An id starting with "$" is temporary: later ops in the batch can use it, and the result maps it to the real id.
+create {shape:{id?,type,x?,y?,w?,h?,text?,props?,parentId?}}; connect {from,to,label?,props?} (arrow between shapes); update {id, any of x,y,w,h,rotation,locked,text,props,parentId} (props merge); setText {id,text}; delete {ids}; move {ids, dx,dy or x,y}; group {ids,id?}; ungroup {id}; reorder {ids,to:front|back}; layout {ids?,algorithm?:layered|tree|mindmap|grid,direction?:TB|BT|LR|RL}; highlight {id,quotes,remove?}; mark {ids or box:{x,y,w,h},style?:highlight|underline|strike|circle,color?}.
+Omit x/y and add a layout op with the new shapes' ids to place them; y grows down. Without ids, layout rearranges the whole canvas.
+Shape types: rect, ellipse, diamond, triangle, hexagon, cylinder, text, sticky, doc (markdown card), frame (props.name), node (props.icon: server, database, queue, cloud, user, function, bucket, globe, lock, cache, container, api, mobile, browser, cpu, key, mail, search, gear, chart).
+text is markdown. props: color black|grey|blue|violet|red|orange|yellow|green|teal|pink|white, fill none|semi|solid|pattern, dash solid|dashed|dotted, size s|m|l|xl; arrows also route straight|curve|elbow, startHead/endHead none|arrow|triangle|dot|diamond|bar. Not every type takes every prop.
+Example: [{"op":"create","shape":{"id":"$a","type":"rect","text":"API"}},{"op":"create","shape":{"id":"$b","type":"cylinder","text":"DB"}},{"op":"connect","from":"$a","to":"$b","label":"reads"},{"op":"layout","ids":["$a","$b"],"direction":"LR"}]`
+
 const filterHelp = `Optional FilterTree object; all children are ANDed: {"children":[{"predicate":{"field":F,"op":OP,"value":V}}]}.
 Fields/ops: search contains(str, also matches KEY-12); title contains|not_contains|is|is_not(str), is_empty|is_set; description contains|not_contains, is_empty|is_set;
 state in|not_in(state uuids); state_type in|not_in(backlog|unstarted|started|completed|cancelled); priority in|not_in(int[]), gte|lte(int); estimate in(int[]), eq|gte|lte(int), is_empty|is_set;
@@ -207,14 +214,32 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 	// Pages
 	{Name: "list_pages", Title: "List pages", Description: "Wiki pages of a project (without content).", Method: http.MethodGet, Path: pp + "/pages",
 		Params: []Param{pProject, query("q", "string", "Search title and content")}},
-	{Name: "get_page", Title: "Get page", Description: "Get a page with its markdown content.", Method: http.MethodGet, Path: pp + "/pages/{page_number}",
+	{Name: "get_page", Title: "Get page", Description: "Get a page with its markdown content. For a page of kind canvas, content is only the text on it, up to a minute old; use read_canvas.", Method: http.MethodGet, Path: pp + "/pages/{page_number}",
 		Params: []Param{pProject, pathInt("page_number", "Page number")}},
-	{Name: "create_page", Title: "Create page", Description: "Create a wiki page.", Method: http.MethodPost, Path: pp + "/pages",
-		Params: []Param{pProject, body("title", "string", "Title").req(), body("content", "string", "Markdown content")}},
+	{Name: "create_page", Title: "Create page", Description: "Create a wiki page, or an empty canvas page (a shared whiteboard) to draw on with import_canvas_mermaid or edit_canvas.", Method: http.MethodPost, Path: pp + "/pages",
+		Params: []Param{pProject, body("title", "string", "Title").req(), body("content", "string", "Markdown content; not for a canvas"),
+			body("kind", "string", "Default document").oneOf("document", "canvas")}},
 	{Name: "update_page", Title: "Update page", Description: "Update a wiki page.", Method: http.MethodPatch, Path: pp + "/pages/{page_number}", Confirm: true,
-		Params: []Param{pProject, pathInt("page_number", "Page number"), body("title", "string", "Title"), body("content", "string", "Markdown content (replaces existing)")}},
+		Params: []Param{pProject, pathInt("page_number", "Page number"), body("title", "string", "Title"), body("content", "string", "Markdown content (replaces existing); not for a canvas")}},
 	{Name: "delete_page", Title: "Delete page", Description: "Delete a wiki page.", Method: http.MethodDelete, Path: pp + "/pages/{page_number}", Confirm: true,
 		Params: []Param{pProject, pathInt("page_number", "Page number")}},
+	{Name: "read_canvas", Title: "Read canvas", Description: "What is on a canvas page: shapes with ids, positions and text, connections, and comments. Read it before editing.", Method: http.MethodGet, Path: pp + "/pages/{page_number}/canvas",
+		Params: []Param{pProject, pathInt("page_number", "Page number"),
+			query("format", "string", "Default text, a compact outline; markdown is only the text, mermaid only the diagram").oneOf("text", "json", "markdown", "mermaid"),
+			query("ids", "string", "Only these shape ids, comma-separated, with their full text; use it when the canvas is large or text was cut off")}},
+	{Name: "edit_canvas", Title: "Edit canvas", Description: "Draw on a canvas page, or change or delete what is there. Shows live to everyone on it. All ops apply together: if one is invalid, nothing changes and the errors say why. For comments use the canvas comment tools.", Method: http.MethodPost, Path: pp + "/pages/{page_number}/canvas/ops", Confirm: true,
+		Params: []Param{pProject, pathInt("page_number", "Page number"), body("ops", "object[]", canvasOpsHelp).req()}},
+	{Name: "import_canvas_mermaid", Title: "Import Mermaid into canvas", Description: "Add a Mermaid flowchart to a canvas page as editable, laid-out shapes and arrows. It lands beside what is already there. The easiest way to draw a new diagram; only flowchart/graph is supported.", Method: http.MethodPost, Path: pp + "/pages/{page_number}/canvas/mermaid",
+		Params: []Param{pProject, pathInt("page_number", "Page number"), body("source", "string", `Mermaid source, starting with e.g. "flowchart LR"`).req()}},
+	{Name: "list_canvas_comments", Title: "List canvas comments", Description: "Comment threads on a canvas page, each with its anchor and messages.", Method: http.MethodGet, Path: pp + "/pages/{page_number}/comments",
+		Params: []Param{pProject, pathInt("page_number", "Page number")}},
+	{Name: "create_canvas_comment", Title: "Create canvas comment", Description: "Start a comment thread on a canvas page, as the current user.", Method: http.MethodPost, Path: pp + "/pages/{page_number}/comments",
+		Params: []Param{pProject, pathInt("page_number", "Page number"), body("body", "string", "Markdown text").req(),
+			body("anchor", "object", `Where to pin it: {"kind":"point","pageId":"page:main","x":0,"y":0} or {"kind":"shape","shapeId":"shape:...","dx":0,"dy":0}; shape ids come from read_canvas. Default: the canvas origin`)}},
+	{Name: "reply_canvas_comment", Title: "Reply to canvas comment", Description: "Reply to a comment thread on a canvas page, as the current user.", Method: http.MethodPost, Path: pp + "/pages/{page_number}/comments/{thread_id}/messages",
+		Params: []Param{pProject, pathInt("page_number", "Page number"), pathStr("thread_id", "Thread id, e.g. thread:abc123"), body("body", "string", "Markdown text").req()}},
+	{Name: "resolve_canvas_comment", Title: "Resolve canvas comment", Description: "Resolve or reopen a comment thread on a canvas page.", Method: http.MethodPatch, Path: pp + "/pages/{page_number}/comments/{thread_id}",
+		Params: []Param{pProject, pathInt("page_number", "Page number"), pathStr("thread_id", "Thread id, e.g. thread:abc123"), body("resolved", "boolean", "true to resolve, false to reopen").req()}},
 
 	// Views
 	{Name: "list_views", Title: "List views", Description: "Saved task views (user's private + shared).", Method: http.MethodGet, Path: pp + "/views", Params: []Param{pProject}},

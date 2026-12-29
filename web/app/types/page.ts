@@ -1,8 +1,11 @@
+export type PageKind = "document" | "canvas";
+
 // A documentation page as it appears in list responses (content omitted).
 export interface PageListItem {
   id: string;
   page_number: number;
   title: string;
+  kind: PageKind;
   created_by: string;
   creator_username: string;
   creator_first_name: string;
@@ -12,7 +15,7 @@ export interface PageListItem {
   updated_at: string;
 }
 
-// A full documentation page, including its rich (tiptap HTML) content.
+// A full page. Content is rich (tiptap) HTML; a canvas has none, its drawing syncs separately.
 export interface Page extends PageListItem {
   project_key: string;
   content: string;
@@ -21,6 +24,7 @@ export interface Page extends PageListItem {
 export interface CreatePageRequest {
   title: string;
   content?: string;
+  kind?: PageKind;
 }
 
 export interface UpdatePageRequest {

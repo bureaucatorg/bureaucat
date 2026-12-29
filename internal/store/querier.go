@@ -12,6 +12,8 @@ import (
 )
 
 type Querier interface {
+	// Affects no row while another holder's lock is live.
+	AcquireCanvasLock(ctx context.Context, arg AcquireCanvasLockParams) (int64, error)
 	// All activity_log events except comment lifecycle events (state changes,
 	// assignee/label edits, task lifecycle, etc.), split by the channel that caused them.
 	ActivityCreatedPerDay(ctx context.Context, arg ActivityCreatedPerDayParams) ([]ActivityCreatedPerDayRow, error)
@@ -50,6 +52,7 @@ type Querier interface {
 	// A PR left behind by a deleted connection is taken over by the connection now delivering it,
 	// keeping its row and task links.
 	AdoptOrphanPullRequest(ctx context.Context, arg AdoptOrphanPullRequestParams) error
+	AppendCanvasUpdate(ctx context.Context, arg AppendCanvasUpdateParams) error
 	// Same "has a user message" rule as CountAssistantConversations; Mattermost ones have a thread mapping.
 	AssistantConversationsPerDay(ctx context.Context, arg AssistantConversationsPerDayParams) ([]AssistantConversationsPerDayRow, error)
 	AttachmentsCreatedPerDay(ctx context.Context, arg AttachmentsCreatedPerDayParams) ([]AttachmentsCreatedPerDayRow, error)
@@ -124,6 +127,8 @@ type Querier interface {
 	CreateAssistantMattermostThread(ctx context.Context, arg CreateAssistantMattermostThreadParams) error
 	CreateAssistantMessage(ctx context.Context, arg CreateAssistantMessageParams) (AssistantMessage, error)
 	CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error)
+	CreateCanvasMessage(ctx context.Context, arg CreateCanvasMessageParams) error
+	CreateCanvasThread(ctx context.Context, arg CreateCanvasThreadParams) error
 	// ==================== COMMENTS ====================
 	CreateComment(ctx context.Context, arg CreateCommentParams) (CreateCommentRow, error)
 	// ==================== CYCLES ====================
@@ -165,8 +170,13 @@ type Querier interface {
 	DeleteAssistantConversation(ctx context.Context, arg DeleteAssistantConversationParams) (int64, error)
 	DeleteAttachment(ctx context.Context, arg DeleteAttachmentParams) (int64, error)
 	DeleteAttachmentsByEntity(ctx context.Context, arg DeleteAttachmentsByEntityParams) error
+	DeleteCanvasMessage(ctx context.Context, arg DeleteCanvasMessageParams) (int64, error)
+	// Other people's messages are only removed by a project admin.
+	DeleteCanvasThread(ctx context.Context, arg DeleteCanvasThreadParams) (int64, error)
+	DeleteCanvasUpdatesThrough(ctx context.Context, arg DeleteCanvasUpdatesThroughParams) error
 	// Drops the given tasks' blocker links to tasks in another workspace.
 	DeleteCrossWorkspaceBlockerLinks(ctx context.Context, taskIds []uuid.UUID) error
+	DeleteEmptyCanvasThread(ctx context.Context, arg DeleteEmptyCanvasThreadParams) error
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 	DeleteGitConnection(ctx context.Context, id uuid.UUID) error
 	DeleteOldWebhookEvents(ctx context.Context) error
@@ -191,6 +201,7 @@ type Querier interface {
 	// Makes a task's children in other projects top-level again.
 	DetachSubtasksInOtherProjects(ctx context.Context, arg DetachSubtasksInOtherProjectsParams) error
 	DisableWebhook(ctx context.Context, arg DisableWebhookParams) error
+	EditCanvasMessage(ctx context.Context, arg EditCanvasMessageParams) (int64, error)
 	EnsureWorkspaceMember(ctx context.Context, arg EnsureWorkspaceMemberParams) error
 	FailPendingWebhookDeliveries(ctx context.Context, arg FailPendingWebhookDeliveriesParams) error
 	FilterWorkspaceProjectIDs(ctx context.Context, arg FilterWorkspaceProjectIDsParams) ([]uuid.UUID, error)
@@ -205,6 +216,12 @@ type Querier interface {
 	GetAutoWorkflowTransition(ctx context.Context, fromStateID uuid.UUID) (GetAutoWorkflowTransitionRow, error)
 	// The other side of a blocker or subtask link, only if the viewer can open its project.
 	GetBlockerTaskRef(ctx context.Context, arg GetBlockerTaskRefParams) (GetBlockerTaskRefRow, error)
+	// No row when the user can't open the page (any more).
+	GetCanvasAccess(ctx context.Context, arg GetCanvasAccessParams) (GetCanvasAccessRow, error)
+	// ==================== CANVAS ====================
+	// Deleted pages are included, so an open board can be told it is gone.
+	GetCanvasPageID(ctx context.Context, arg GetCanvasPageIDParams) (uuid.UUID, error)
+	GetCanvasUpdateSeq(ctx context.Context, arg GetCanvasUpdateSeqParams) (int64, error)
 	GetCommentByID(ctx context.Context, id uuid.UUID) (GetCommentByIDRow, error)
 	GetCycleByID(ctx context.Context, id uuid.UUID) (GetCycleByIDRow, error)
 	GetCycleMetrics(ctx context.Context, cycleID uuid.UUID) (GetCycleMetricsRow, error)
@@ -278,6 +295,9 @@ type Querier interface {
 	HasSubtasks(ctx context.Context, parentID uuid.UUID) (bool, error)
 	HasTaskLabel(ctx context.Context, arg HasTaskLabelParams) (bool, error)
 	HasTaskReaction(ctx context.Context, arg HasTaskReactionParams) (bool, error)
+	// Keeps the lock from changing hands until the transaction ends.
+	HoldCanvasLock(ctx context.Context, arg HoldCanvasLockParams) (uuid.UUID, error)
+	InsertCanvasUpdate(ctx context.Context, arg InsertCanvasUpdateParams) error
 	IsAssignableProjectMember(ctx context.Context, arg IsAssignableProjectMemberParams) (bool, error)
 	IsProjectMember(ctx context.Context, arg IsProjectMemberParams) (bool, error)
 	IsTaskAssignee(ctx context.Context, arg IsTaskAssigneeParams) (bool, error)
@@ -305,6 +325,9 @@ type Querier interface {
 	ListBlockerCandidates(ctx context.Context, arg ListBlockerCandidatesParams) ([]ListBlockerCandidatesRow, error)
 	// Blocker links where both tasks are already on the graph.
 	ListBlockerLinksForGraph(ctx context.Context, taskIds []uuid.UUID) ([]ListBlockerLinksForGraphRow, error)
+	// Every thread's messages, or one thread's when thread_id is set.
+	ListCanvasMessages(ctx context.Context, arg ListCanvasMessagesParams) ([]ListCanvasMessagesRow, error)
+	ListCanvasUpdates(ctx context.Context, pageID uuid.UUID) ([][]byte, error)
 	ListCommentReactions(ctx context.Context, commentID uuid.UUID) ([]ListCommentReactionsRow, error)
 	ListCycleAssignees(ctx context.Context, cycleID uuid.UUID) ([]ListCycleAssigneesRow, error)
 	ListCycleTasks(ctx context.Context, arg ListCycleTasksParams) ([]ListCycleTasksRow, error)
@@ -432,6 +455,7 @@ type Querier interface {
 	ListWorkspaceMemberProjects(ctx context.Context, arg ListWorkspaceMemberProjectsParams) ([]ListWorkspaceMemberProjectsRow, error)
 	// Admins first, then by name. A NULL page_size returns every match.
 	ListWorkspaceMembers(ctx context.Context, arg ListWorkspaceMembersParams) ([]ListWorkspaceMembersRow, error)
+	LockCanvasThread(ctx context.Context, arg LockCanvasThreadParams) (string, error)
 	// ==================== PULL REQUESTS ====================
 	// Serializes deliveries for one PR so concurrent webhooks can't double-link.
 	LockGitPullRequestSlot(ctx context.Context, arg LockGitPullRequestSlotParams) error
@@ -481,6 +505,7 @@ type Querier interface {
 	ProjectWorkload(ctx context.Context, projectID uuid.UUID) ([]ProjectWorkloadRow, error)
 	ProjectsPerWorkspace(ctx context.Context) ([]ProjectsPerWorkspaceRow, error)
 	RedeliverWebhookDelivery(ctx context.Context, arg RedeliverWebhookDeliveryParams) (int64, error)
+	ReleaseCanvasLock(ctx context.Context, arg ReleaseCanvasLockParams) error
 	RemoveCommentReaction(ctx context.Context, arg RemoveCommentReactionParams) error
 	RemoveModuleMember(ctx context.Context, arg RemoveModuleMemberParams) error
 	RemoveModuleTask(ctx context.Context, arg RemoveModuleTaskParams) error
@@ -496,6 +521,7 @@ type Querier interface {
 	// included), so project members always stay a subset of workspace members.
 	RemoveWorkspaceMember(ctx context.Context, arg RemoveWorkspaceMemberParams) (int64, error)
 	RenameAssistantConversation(ctx context.Context, arg RenameAssistantConversationParams) (int64, error)
+	RenewCanvasLock(ctx context.Context, arg RenewCanvasLockParams) (int64, error)
 	// Pass a JSON array of {id, new_position} objects.
 	ReorderProjectViews(ctx context.Context, arg ReorderProjectViewsParams) error
 	// Tasks named by "KEY-NUM" refs in projects the connection covers.
@@ -522,6 +548,8 @@ type Querier interface {
 	SearchUsersPaginated(ctx context.Context, arg SearchUsersPaginatedParams) ([]SearchUsersPaginatedRow, error)
 	// Workspace members matching the query: the pool a project admin can add from.
 	SearchWorkspaceMemberUsers(ctx context.Context, arg SearchWorkspaceMemberUsersParams) ([]SearchWorkspaceMemberUsersRow, error)
+	// A canvas page's content is a copy of the text on it, for search. Editing it does nothing.
+	SetCanvasText(ctx context.Context, arg SetCanvasTextParams) error
 	// Marks exactly one state as default for the project, clearing any previous
 	// default. Atomic in a single statement (no transaction needed).
 	SetDefaultProjectState(ctx context.Context, arg SetDefaultProjectStateParams) error
@@ -553,6 +581,7 @@ type Querier interface {
 	TopUsersByActivity(ctx context.Context, arg TopUsersByActivityParams) ([]TopUsersByActivityRow, error)
 	TouchAssistantConversation(ctx context.Context, arg TouchAssistantConversationParams) error
 	TouchGitConnectionDelivery(ctx context.Context, id uuid.UUID) error
+	TouchPage(ctx context.Context, id uuid.UUID) error
 	// When a member leaves a project, keep their shared views alive by reassigning ownership.
 	TransferOwnedSharedViews(ctx context.Context, arg TransferOwnedSharedViewsParams) error
 	TrimGitAutoCloseErrors(ctx context.Context, projectID uuid.UUID) error
@@ -563,6 +592,7 @@ type Querier interface {
 	UnfollowTask(ctx context.Context, arg UnfollowTaskParams) error
 	// By URL, so duplicate rows of one PR (see ListTaskPullRequests) are unlinked together.
 	UnlinkTaskPullRequestByURL(ctx context.Context, arg UnlinkTaskPullRequestByURLParams) (int64, error)
+	UpdateCanvasThread(ctx context.Context, arg UpdateCanvasThreadParams) error
 	UpdateComment(ctx context.Context, arg UpdateCommentParams) (UpdateCommentRow, error)
 	UpdateCycle(ctx context.Context, arg UpdateCycleParams) (Cycle, error)
 	UpdateGitConnection(ctx context.Context, arg UpdateGitConnectionParams) (GitConnection, error)

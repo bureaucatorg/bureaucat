@@ -83,6 +83,12 @@ func (s *Server) registerRoutes() {
 				auth.AccessTokenCookieFallback(), auth.Middleware(s.authManager, s.store), auth.EnforcePATPermissions())
 		}
 
+		// Browsers can't set headers on a WebSocket, so this one signs in with the cookie.
+		if s.pageHandler != nil {
+			api.GET("/projects/:projectKey/pages/:pageNum/canvas/sync", s.pageHandler.CanvasSync,
+				auth.AccessTokenCookieFallback(), auth.Middleware(s.authManager, s.store), auth.RejectPAT())
+		}
+
 		// Protected routes
 		protected := api.Group("", auth.Middleware(s.authManager, s.store), auth.EnforcePATPermissions())
 		protected.GET("/me", s.authHandler.Me)
@@ -255,6 +261,20 @@ func (s *Server) registerRoutes() {
 				projectGroup.GET("/pages/:pageNum", s.pageHandler.GetPage)
 				projectGroup.PATCH("/pages/:pageNum", s.pageHandler.UpdatePage, auth.ProjectRoleMiddleware("member"))
 				projectGroup.DELETE("/pages/:pageNum", s.pageHandler.DeletePage, auth.ProjectRoleMiddleware("member"))
+
+				// Canvas contents, for the assistant, MCP and CLI
+				projectGroup.GET("/pages/:pageNum/canvas", s.pageHandler.ReadCanvas)
+				projectGroup.POST("/pages/:pageNum/canvas/ops", s.pageHandler.EditCanvas, auth.ProjectRoleMiddleware("member"))
+				projectGroup.POST("/pages/:pageNum/canvas/mermaid", s.pageHandler.ImportCanvasMermaid, auth.ProjectRoleMiddleware("member"))
+
+				// Canvas comments
+				projectGroup.GET("/pages/:pageNum/comments", s.pageHandler.ListCanvasComments)
+				projectGroup.POST("/pages/:pageNum/comments", s.pageHandler.CreateCanvasThread, auth.ProjectRoleMiddleware("member"))
+				projectGroup.PATCH("/pages/:pageNum/comments/:threadId", s.pageHandler.UpdateCanvasThread, auth.ProjectRoleMiddleware("member"))
+				projectGroup.DELETE("/pages/:pageNum/comments/:threadId", s.pageHandler.DeleteCanvasThread, auth.ProjectRoleMiddleware("member"))
+				projectGroup.POST("/pages/:pageNum/comments/:threadId/messages", s.pageHandler.ReplyCanvasThread, auth.ProjectRoleMiddleware("member"))
+				projectGroup.PATCH("/pages/:pageNum/comments/:threadId/messages/:messageId", s.pageHandler.EditCanvasMessage, auth.ProjectRoleMiddleware("member"))
+				projectGroup.DELETE("/pages/:pageNum/comments/:threadId/messages/:messageId", s.pageHandler.DeleteCanvasMessage, auth.ProjectRoleMiddleware("member"))
 			}
 
 			// Views (saved filter combinations)

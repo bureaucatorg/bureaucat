@@ -70,6 +70,12 @@ var nonCatalogRoutes = map[string]bool{
 	"DELETE /api/v1/projects/{}/tasks/{}/attachments/{}":             true,
 	"DELETE /api/v1/projects/{}/tasks/{}/comments/{}/attachments/{}": true,
 
+	// Canvas live sync, and deletes and edits of canvas comments, are UI-only.
+	"GET /api/v1/projects/{}/pages/{}/canvas/sync":                true,
+	"DELETE /api/v1/projects/{}/pages/{}/comments/{}":             true,
+	"PATCH /api/v1/projects/{}/pages/{}/comments/{}/messages/{}":  true,
+	"DELETE /api/v1/projects/{}/pages/{}/comments/{}/messages/{}": true,
+
 	// Emoji reactions are UI-only.
 	"GET /api/v1/projects/{}/tasks/{}/reactions":                true,
 	"POST /api/v1/projects/{}/tasks/{}/reactions":               true,

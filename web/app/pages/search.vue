@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, ChevronLeft, ChevronRight, FileText, ListTodo, CornerDownRight, X, Plus } from "lucide-vue-next";
+import { Search, ChevronLeft, ChevronRight, FileText, Shapes, ListTodo, CornerDownRight, X, Plus } from "lucide-vue-next";
 import SearchFilterBuilder from "~/components/search/SearchFilterBuilder.vue";
 import SearchQueryInput from "~/components/search/SearchQueryInput.vue";
 import { taskHitHref, hasBodySnippet, taskMatchReason, pageMatchReason } from "~/types";
@@ -276,7 +276,7 @@ function formatDate(iso: string) {
                 class="block px-4 py-3 transition-colors hover:bg-muted/50"
               >
                 <div class="flex items-start gap-3">
-                  <FileText class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <component :is="hit.kind === 'canvas' ? Shapes : FileText" class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                       <span class="min-w-0 text-sm font-medium">

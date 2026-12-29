@@ -8,20 +8,29 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
 	"bureaucat/internal/auth"
+	"bureaucat/internal/canvas"
 	"bureaucat/internal/store"
+)
+
+const (
+	pageKindDocument = "document"
+	pageKindCanvas   = "canvas"
 )
 
 // PageHandler handles project documentation page endpoints.
 type PageHandler struct {
-	store store.Querier
+	store  store.Querier
+	pool   *pgxpool.Pool
+	canvas *canvas.Service
 }
 
 // NewPageHandler creates a new page handler.
-func NewPageHandler(s store.Querier) *PageHandler {
-	return &PageHandler{store: s}
+func NewPageHandler(s store.Querier, pool *pgxpool.Pool, canvasService *canvas.Service) *PageHandler {
+	return &PageHandler{store: s, pool: pool, canvas: canvasService}
 }
 
 // PageResponse represents a page in API responses.
@@ -30,6 +39,7 @@ type PageResponse struct {
 	ProjectKey       string    `json:"project_key"`
 	PageNumber       int       `json:"page_number"`
 	Title            string    `json:"title"`
+	Kind             string    `json:"kind"`
 	Content          string    `json:"content"`
 	CreatedBy        uuid.UUID `json:"created_by"`
 	CreatorUsername  string    `json:"creator_username"`
@@ -45,6 +55,7 @@ type PageListItem struct {
 	ID               uuid.UUID `json:"id"`
 	PageNumber       int       `json:"page_number"`
 	Title            string    `json:"title"`
+	Kind             string    `json:"kind"`
 	CreatedBy        uuid.UUID `json:"created_by"`
 	CreatorUsername  string    `json:"creator_username"`
 	CreatorFirstName string    `json:"creator_first_name"`
@@ -58,6 +69,7 @@ type PageListItem struct {
 type CreatePageRequest struct {
 	Title   string `json:"title"`
 	Content string `json:"content"`
+	Kind    string `json:"kind"` // document (default) or canvas; can't be changed later
 }
 
 // UpdatePageRequest represents the request to update a page.
@@ -105,6 +117,7 @@ func (h *PageHandler) ListPages(c *echo.Context) error {
 			ID:               p.ID,
 			PageNumber:       int(p.PageNumber),
 			Title:            p.Title,
+			Kind:             p.Kind,
 			CreatedBy:        p.CreatedBy,
 			CreatorUsername:  p.CreatorUsername,
 			CreatorFirstName: p.CreatorFirstName,
@@ -153,6 +166,17 @@ func (h *PageHandler) CreatePage(c *echo.Context) error {
 	if req.Title == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "title is required")
 	}
+	switch req.Kind {
+	case "":
+		req.Kind = pageKindDocument
+	case pageKindDocument:
+	case pageKindCanvas:
+		if req.Content != "" {
+			return echo.NewHTTPError(http.StatusBadRequest, "a canvas page has no text content")
+		}
+	default:
+		return echo.NewHTTPError(http.StatusBadRequest, "kind must be document or canvas")
+	}
 
 	ctx := c.Request().Context()
 
@@ -167,6 +191,7 @@ func (h *PageHandler) CreatePage(c *echo.Context) error {
 		Title:      req.Title,
 		Content:    req.Content,
 		CreatedBy:  userID,
+		Kind:       req.Kind,
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create page")
@@ -186,6 +211,7 @@ func (h *PageHandler) CreatePage(c *echo.Context) error {
 		ProjectKey:       projectKey,
 		PageNumber:       int(full.PageNumber),
 		Title:            full.Title,
+		Kind:             full.Kind,
 		Content:          full.Content,
 		CreatedBy:        full.CreatedBy,
 		CreatorUsername:  full.CreatorUsername,
@@ -238,6 +264,7 @@ func (h *PageHandler) GetPage(c *echo.Context) error {
 		ProjectKey:       projectKey,
 		PageNumber:       int(page.PageNumber),
 		Title:            page.Title,
+		Kind:             page.Kind,
 		Content:          page.Content,
 		CreatedBy:        page.CreatedBy,
 		CreatorUsername:  page.CreatorUsername,
@@ -293,6 +320,10 @@ func (h *PageHandler) UpdatePage(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "page not found")
 	}
 
+	if page.Kind == pageKindCanvas && req.Content != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "a canvas page has no text content")
+	}
+
 	if _, err := h.store.UpdatePage(ctx, store.UpdatePageParams{
 		ID:      page.ID,
 		Title:   stringToPgtypeText(req.Title),
@@ -314,6 +345,7 @@ func (h *PageHandler) UpdatePage(c *echo.Context) error {
 		ProjectKey:       projectKey,
 		PageNumber:       int(full.PageNumber),
 		Title:            full.Title,
+		Kind:             full.Kind,
 		Content:          full.Content,
 		CreatedBy:        full.CreatedBy,
 		CreatorUsername:  full.CreatorUsername,
@@ -362,6 +394,9 @@ func (h *PageHandler) DeletePage(c *echo.Context) error {
 
 	if err := h.store.SoftDeletePage(ctx, page.ID); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to delete page")
+	}
+	if page.Kind == pageKindCanvas {
+		h.canvas.Disconnect(page.ID)
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"message": "page deleted"})

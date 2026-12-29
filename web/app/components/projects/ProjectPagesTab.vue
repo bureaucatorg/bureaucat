@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Plus, FileText, Loader2, Search, X } from "lucide-vue-next";
+import { Plus, FileText, Shapes, Loader2, Search, X } from "lucide-vue-next";
 import { toast } from "vue-sonner";
+import type { PageKind } from "~/types";
 
 const props = defineProps<{
   projectKey: string;
@@ -12,6 +13,7 @@ const { pages, loading, listPages, createPage } = usePages();
 const showCreate = ref(false);
 const creating = ref(false);
 const newTitle = ref("");
+const newKind = ref<PageKind>("document");
 
 const searchQuery = ref("");
 const firstLoad = ref(true);
@@ -30,13 +32,14 @@ watch(searchQuery, () => {
 
 function openCreate() {
   newTitle.value = "";
+  newKind.value = "document";
   showCreate.value = true;
 }
 
 async function submitCreate() {
   if (!newTitle.value.trim()) return;
   creating.value = true;
-  const result = await createPage(props.projectKey, { title: newTitle.value.trim() });
+  const result = await createPage(props.projectKey, { title: newTitle.value.trim(), kind: newKind.value });
   creating.value = false;
   if (!result.success || !result.data) {
     toast.error(result.error || "Failed to create page");
@@ -44,6 +47,10 @@ async function submitCreate() {
   }
   showCreate.value = false;
   navigateTo(`/projects/${props.projectKey}/pages/${result.data.page_number}`);
+}
+
+function setKind(value: unknown) {
+  if (value) newKind.value = value as PageKind;
 }
 
 function formatDate(dateStr: string): string {
@@ -73,7 +80,7 @@ watch(
       <div>
         <h2 class="text-lg font-semibold">Pages</h2>
         <p class="text-sm text-muted-foreground">
-          Documentation for this project. Write specs, runbooks, and notes.
+          Documentation for this project. Write specs, runbooks and notes, or sketch on a canvas.
         </p>
       </div>
       <Button v-if="canWrite" @click="openCreate">
@@ -144,7 +151,7 @@ watch(
           :to="`/projects/${projectKey}/pages/${p.page_number}`"
           class="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50"
         >
-          <FileText class="size-4 shrink-0 text-muted-foreground" />
+          <component :is="p.kind === 'canvas' ? Shapes : FileText" class="size-4 shrink-0 text-muted-foreground" />
           <span class="flex-1 truncate font-medium">{{ p.title }}</span>
           <span class="shrink-0 text-xs text-muted-foreground">
             Updated {{ formatDate(p.updated_at) }}
@@ -158,10 +165,35 @@ watch(
         <DialogHeader>
           <DialogTitle>Create page</DialogTitle>
           <DialogDescription>
-            Give your page a title. You can add content next.
+            {{
+              newKind === "canvas"
+                ? "A shared whiteboard to draw, diagram and comment on together."
+                : "Give your page a title. You can add content next."
+            }}
           </DialogDescription>
         </DialogHeader>
         <form class="space-y-4" @submit.prevent="submitCreate">
+          <div class="space-y-2">
+            <Label id="page_kind">Type</Label>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              class="w-full"
+              aria-labelledby="page_kind"
+              :model-value="newKind"
+              :disabled="creating"
+              @update:model-value="setKind"
+            >
+              <ToggleGroupItem value="document" class="flex-1 gap-2">
+                <FileText class="size-4" />
+                Document
+              </ToggleGroupItem>
+              <ToggleGroupItem value="canvas" class="flex-1 gap-2">
+                <Shapes class="size-4" />
+                Canvas
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
           <div class="space-y-2">
             <Label for="page_title">Title</Label>
             <Input

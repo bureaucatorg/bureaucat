@@ -33,6 +33,7 @@ bureaucat/
 │   ├── server/              # HTTP server, routes, proxy/static
 │   ├── handlers/            # HTTP handlers (auth.go, admin.go)
 │   ├── auth/                # JWT, password, middleware
+│   ├── canvas/              # Live canvas pages (Inkspace sync server, locks, storage)
 │   ├── store/               # sqlc-generated database layer
 │   └── database/            # Migration management
 │
@@ -136,6 +137,19 @@ GET            /api/v1/workspaces/:key/members/:userId/projects # Project member
 PATCH          /api/v1/projects/:key/workspace                  # Move project (global admin), missing_members=add|drop
 ```
 Workspace membership is the access boundary. The `project_access` view (migration 0057) is the one definition of who can open a project: workspace admins are project admins, other workspace members keep their project role or are guests (read-only) on projects that aren't `is_private`. `ProjectMiddleware` (`GetEffectiveProjectRole`) and every cross-project list/search/dashboard read it; `project_members` stays for explicit membership (member lists, assignees, leads). Projects created before 0057 start private; new ones default to open. Project members are always workspace members: project member search/add only take workspace members, removal from a workspace deletes its project memberships, project creators are added to the workspace. Only workspace admins (and global admins) create projects. No default workspace; URLs stay flat and the switcher follows the open project or workspace. Pages: `/workspaces` (paginated directory, every user sees their own) and `/workspaces/:key` (Projects, Members, Settings tabs).
+
+### Canvas Pages (project-scoped)
+```
+GET              /api/v1/projects/:key/pages/:num/canvas/sync                    # WebSocket (access_token cookie, PATs rejected)
+GET              /api/v1/projects/:key/pages/:num/canvas                         # What is on it, as text|json|markdown|mermaid
+POST             /api/v1/projects/:key/pages/:num/canvas/ops | /canvas/mermaid   # Apply Inkspace ops / import a flowchart (member)
+GET|POST         /api/v1/projects/:key/pages/:num/comments                       # Threads / start one (member)
+PATCH|DELETE     /api/v1/projects/:key/pages/:num/comments/:threadId             # resolved, anchor (member) / delete own thread, or any as project admin
+POST             /api/v1/projects/:key/pages/:num/comments/:threadId/messages    # Reply (member)
+PATCH|DELETE     /api/v1/projects/:key/pages/:num/comments/:threadId/messages/:messageId  # Edit own / delete own, or any as project admin
+```
+`pages.kind` is `document` or `canvas`, fixed at creation; a canvas's `content` is a read-only copy of its text for search, refreshed by `Service.index` within a minute of an edit. The board is [Inkspace](https://www.inkspace.fun) (`@inkspace/vue`, `web/app/components/canvas/CanvasBoard.vue`) synced by its Go package in `internal/canvas`. Keep the npm packages, `inkspace/go` and `inkspace/go/engine` on the same version. Boards are Yjs updates in `canvas_updates`; `internal/canvas/edit.go` reads and edits them through the engine module (Inkspace's own model, run in goja). Reads need no lock; edits (tools `edit_canvas`, `import_canvas_mermaid`) take it like a browser does and show live. Comment and `createPage` ops are refused. One instance has a canvas open at a time: a session takes a `canvas_locks` lease (30s, renewed every 10s) with a never-reused token, every write checks it in its transaction, and other instances answer 503 so browsers retry. Access is rechecked every minute (`GetCanvasAccess`), and changes disconnect the board so browsers reconnect with the new role.
+Comments never live in the board, which any editor can write: the `comments` adapter (`useCanvasComments.ts`) stores them in `canvas_threads`/`canvas_messages`, with the author from the session and `via` for assistant/MCP/PAT. Other viewers refetch on a presence signal, plus a 15s poll. No notifications.
 
 ### Workflow Routes (project-scoped)
 ```

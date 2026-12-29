@@ -396,6 +396,37 @@ type Attachment struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type CanvasLock struct {
+	PageID    uuid.UUID          `json:"page_id"`
+	Token     uuid.UUID          `json:"token"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+type CanvasMessage struct {
+	PageID    uuid.UUID          `json:"page_id"`
+	ThreadID  string             `json:"thread_id"`
+	ID        string             `json:"id"`
+	AuthorID  uuid.UUID          `json:"author_id"`
+	Body      string             `json:"body"`
+	Via       string             `json:"via"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	EditedAt  pgtype.Timestamptz `json:"edited_at"`
+}
+
+type CanvasThread struct {
+	PageID    uuid.UUID          `json:"page_id"`
+	ID        string             `json:"id"`
+	Anchor    []byte             `json:"anchor"`
+	Resolved  bool               `json:"resolved"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type CanvasUpdate struct {
+	PageID uuid.UUID `json:"page_id"`
+	Seq    int64     `json:"seq"`
+	Data   []byte    `json:"data"`
+}
+
 type Comment struct {
 	ID           uuid.UUID          `json:"id"`
 	TaskID       uuid.UUID          `json:"task_id"`
@@ -553,6 +584,7 @@ type Page struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
 	SearchVector interface{}        `json:"search_vector"`
+	Kind         string             `json:"kind"`
 }
 
 type PersonalAccessToken struct {

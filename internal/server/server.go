@@ -22,6 +22,7 @@ import (
 	"bureaucat/internal/activity"
 	"bureaucat/internal/assistant"
 	"bureaucat/internal/auth"
+	"bureaucat/internal/canvas"
 	"bureaucat/internal/handlers"
 	"bureaucat/internal/mattermostbot"
 	"bureaucat/internal/mcpserver"
@@ -53,6 +54,7 @@ type Server struct {
 	workspaceHandler     *handlers.WorkspaceHandler
 	projectHandler       *handlers.ProjectHandler
 	pageHandler          *handlers.PageHandler
+	canvasService        *canvas.Service
 	taskHandler          *handlers.TaskHandler
 	viewHandler          *handlers.ViewHandler
 	commentHandler       *handlers.CommentHandler
@@ -184,7 +186,13 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		// Initialize workspace, project and task handlers
 		srv.workspaceHandler = handlers.NewWorkspaceHandler(srv.store)
 		srv.projectHandler = handlers.NewProjectHandler(srv.store)
-		srv.pageHandler = handlers.NewPageHandler(srv.store)
+		canvasService, err := canvas.NewService(srv.store, srv.pool)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create canvas service: %w", err)
+		}
+		srv.canvasService = canvasService
+		go canvasService.Run(workerCtx)
+		srv.pageHandler = handlers.NewPageHandler(srv.store, srv.pool, canvasService)
 		srv.taskHandler = handlers.NewTaskHandler(srv.store, srv.pool, store.NewFilterRunner(srv.pool), srv.activityService, srv.notificationService)
 		srv.viewHandler = handlers.NewViewHandler(srv.store)
 		srv.commentHandler = handlers.NewCommentHandler(srv.store, srv.pool, srv.activityService, srv.notificationService)
@@ -237,6 +245,14 @@ func envDuration(key string) (time.Duration, error) {
 
 // Close closes any open resources
 func (s *Server) Close() error {
+	// WebSockets outlive http.Server.Shutdown. Closing them releases the canvas locks.
+	if s.canvasService != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := s.canvasService.Close(ctx); err != nil {
+			fmt.Fprintf(os.Stderr, "Closing canvases: %v\n", err)
+		}
+		cancel()
+	}
 	if s.stopWorkers != nil {
 		s.stopWorkers()
 	}

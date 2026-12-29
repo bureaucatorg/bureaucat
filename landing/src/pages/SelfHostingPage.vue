@@ -53,7 +53,7 @@ docker compose up -d`;
     <ul>
       <li><strong>PostgreSQL</strong>: the app is developed and tested against PostgreSQL 18</li>
       <li><strong>S3-compatible storage</strong> such as Amazon S3, or an open-source alternative like <a href="https://rustfs.com/">RustFS</a> or <a href="https://garagehq.deuxfleurs.fr/">Garage</a>, with the bucket already created. The server checks the bucket on startup and will not start without it.</li>
-      <li><strong>A reverse proxy with HTTPS</strong> in front of port 1341. Sign-in cookies are marked <code>Secure</code>, so plain HTTP will not keep you signed in.</li>
+      <li><strong>A reverse proxy with HTTPS</strong> in front of port 1341. Sign-in cookies are marked <code>Secure</code>, so plain HTTP will not keep you signed in. For live canvases, the proxy must pass WebSocket upgrades and the original <code>Host</code> header.</li>
     </ul>
 
     <h2>1. Configure</h2>

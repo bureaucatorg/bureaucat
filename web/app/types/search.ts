@@ -1,3 +1,5 @@
+import type { PageKind } from "./page";
+
 export interface SnippetPart {
   text: string;
   match?: boolean;
@@ -37,6 +39,7 @@ export interface SearchPageHit {
   id: string;
   page_number: number;
   title: string;
+  kind: PageKind;
   project_id: string;
   project_key: string;
   project_name: string;

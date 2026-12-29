@@ -13,8 +13,8 @@ import (
 )
 
 const createPage = `-- name: CreatePage :one
-INSERT INTO pages (project_id, page_number, title, content, created_by)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO pages (project_id, page_number, title, content, created_by, kind)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id, project_id, page_number, title, content, created_by, created_at, updated_at, deleted_at
 `
 
@@ -24,6 +24,7 @@ type CreatePageParams struct {
 	Title      string    `json:"title"`
 	Content    string    `json:"content"`
 	CreatedBy  uuid.UUID `json:"created_by"`
+	Kind       string    `json:"kind"`
 }
 
 type CreatePageRow struct {
@@ -45,6 +46,7 @@ func (q *Queries) CreatePage(ctx context.Context, arg CreatePageParams) (CreateP
 		arg.Title,
 		arg.Content,
 		arg.CreatedBy,
+		arg.Kind,
 	)
 	var i CreatePageRow
 	err := row.Scan(
@@ -75,7 +77,7 @@ func (q *Queries) GetNextPageNumber(ctx context.Context, projectID uuid.UUID) (i
 }
 
 const getPageByProjectAndNumber = `-- name: GetPageByProjectAndNumber :one
-SELECT p.id, p.project_id, p.page_number, p.title, p.content, p.created_by, p.created_at, p.updated_at, p.deleted_at,
+SELECT p.id, p.project_id, p.page_number, p.title, p.content, p.kind, p.created_by, p.created_at, p.updated_at, p.deleted_at,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url
 FROM pages p
 JOIN users u ON p.created_by = u.id
@@ -93,6 +95,7 @@ type GetPageByProjectAndNumberRow struct {
 	PageNumber       int32              `json:"page_number"`
 	Title            string             `json:"title"`
 	Content          string             `json:"content"`
+	Kind             string             `json:"kind"`
 	CreatedBy        uuid.UUID          `json:"created_by"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
@@ -112,6 +115,7 @@ func (q *Queries) GetPageByProjectAndNumber(ctx context.Context, arg GetPageByPr
 		&i.PageNumber,
 		&i.Title,
 		&i.Content,
+		&i.Kind,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -125,7 +129,7 @@ func (q *Queries) GetPageByProjectAndNumber(ctx context.Context, arg GetPageByPr
 }
 
 const listProjectPages = `-- name: ListProjectPages :many
-SELECT p.id, p.project_id, p.page_number, p.title, p.created_by, p.created_at, p.updated_at,
+SELECT p.id, p.project_id, p.page_number, p.title, p.kind, p.created_by, p.created_at, p.updated_at,
        u.username as creator_username, u.first_name as creator_first_name, u.last_name as creator_last_name, u.avatar_url as creator_avatar_url
 FROM pages p
 JOIN users u ON p.created_by = u.id
@@ -148,6 +152,7 @@ type ListProjectPagesRow struct {
 	ProjectID        uuid.UUID          `json:"project_id"`
 	PageNumber       int32              `json:"page_number"`
 	Title            string             `json:"title"`
+	Kind             string             `json:"kind"`
 	CreatedBy        uuid.UUID          `json:"created_by"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
@@ -173,6 +178,7 @@ func (q *Queries) ListProjectPages(ctx context.Context, arg ListProjectPagesPara
 			&i.ProjectID,
 			&i.PageNumber,
 			&i.Title,
+			&i.Kind,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,

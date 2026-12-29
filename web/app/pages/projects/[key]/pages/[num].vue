@@ -44,6 +44,17 @@ type SaveStatus = "idle" | "pending" | "saving" | "saved";
 const saveStatus = ref<SaveStatus>("idle");
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
+const isCanvas = computed(() => currentPage.value?.kind === "canvas");
+const canvasSaved = ref(true);
+const canvasBoard = ref<{ flush: () => Promise<boolean> } | null>(null);
+const displayedStatus = computed(() =>
+  isCanvas.value && !canvasSaved.value && saveStatus.value === "saved" ? "saving" : saveStatus.value
+);
+
+const statusLabel = computed(() =>
+  displayedStatus.value === "saving" ? "Saving…" : displayedStatus.value === "pending" ? "Unsaved changes" : "Saved"
+);
+
 const isDisabled = computed(() => currentProject.value?.disabled ?? false);
 const isMember = computed(
   () =>
@@ -109,7 +120,7 @@ async function flushSave() {
   saveStatus.value = "saving";
   const result = await updatePage(projectKey.value, pageNum.value, {
     title: nextTitle,
-    content: content.value,
+    ...(isCanvas.value ? {} : { content: content.value }),
   });
   if (result.success) {
     lastSaved.title = nextTitle;
@@ -159,6 +170,11 @@ function copyLink() {
 
 onMounted(loadData);
 
+onBeforeRouteLeave(async () => {
+  if (!canvasBoard.value || (await canvasBoard.value.flush())) return true;
+  return window.confirm("Some canvas changes haven't been saved yet. Leave anyway?");
+});
+
 // Skipped while local edits are unsaved so they are never overwritten.
 onDataChanged(async () => {
   if (loading.value || error.value || saveStatus.value === "pending" || saveStatus.value === "saving") return;
@@ -178,11 +194,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex min-h-screen flex-col">
+  <div class="flex flex-col" :class="isCanvas ? 'h-dvh' : 'min-h-screen'">
     <Navbar />
 
-    <main id="main-content" class="flex-1">
-      <div class="mx-auto max-w-6xl px-6 py-8">
+    <main id="main-content" class="flex-1" :class="isCanvas && 'min-h-0'">
+      <div :class="isCanvas ? 'flex h-full flex-col' : 'mx-auto max-w-6xl px-6 py-8'">
         <!-- Loading -->
         <div v-if="loading" class="flex items-center justify-center py-20">
           <Loader2 class="size-8 animate-spin text-muted-foreground" />
@@ -198,7 +214,68 @@ onBeforeUnmount(() => {
           </Button>
         </div>
 
-        <!-- Page content -->
+        <!-- Canvas: one slim bar, then the board edge to edge -->
+        <template v-else-if="currentPage && isCanvas">
+          <div class="flex h-10 shrink-0 items-center gap-2 border-b px-3 text-sm text-muted-foreground">
+            <NuxtLink
+              :to="`/projects/${projectKey}`"
+              class="shrink-0 font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400"
+            >
+              {{ projectKey }}
+            </NuxtLink>
+            <span>/</span>
+            <NuxtLink :to="`/projects/${projectKey}?tab=pages`" class="shrink-0 hover:text-foreground">Pages</NuxtLink>
+            <span>/</span>
+            <input
+              v-if="isMember"
+              v-model="title"
+              aria-label="Title"
+              placeholder="Untitled"
+              class="min-w-0 flex-1 rounded-sm border-0 bg-transparent p-0 font-semibold text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <h1 v-else class="min-w-0 flex-1 truncate font-semibold text-foreground">{{ currentPage.title }}</h1>
+
+            <span
+              v-if="isDisabled"
+              class="flex shrink-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400"
+              title="This project is disabled. An admin can re-enable it in Settings."
+            >
+              <Lock class="size-3.5" />
+              Read-only
+            </span>
+            <span v-if="isMember" class="flex shrink-0 items-center gap-1 text-xs" :title="statusLabel">
+              <Loader2 v-if="displayedStatus === 'saving'" class="size-3.5 animate-spin" />
+              <Cloud v-else class="size-3.5" />
+              <span class="sr-only sm:not-sr-only">{{ statusLabel }}</span>
+            </span>
+            <Button variant="ghost" size="icon" aria-label="Copy link" class="size-7 shrink-0" @click="copyLink">
+              <Check v-if="copiedLink" class="size-4 text-emerald-500" />
+              <Link v-else class="size-4" />
+            </Button>
+            <Button
+              v-if="isMember"
+              variant="ghost"
+              size="icon"
+              aria-label="Delete page"
+              class="size-7 shrink-0 hover:text-destructive"
+              @click="showDeleteConfirm = true"
+            >
+              <Trash2 class="size-4" />
+            </Button>
+          </div>
+          <div class="relative min-h-0 flex-1 overflow-hidden">
+            <LazyCanvasBoard
+              :key="currentPage.id"
+              ref="canvasBoard"
+              :project-key="projectKey"
+              :page-num="pageNum"
+              :read-only="!isMember"
+              @saved="canvasSaved = $event"
+            />
+          </div>
+        </template>
+
+        <!-- Document -->
         <template v-else-if="currentPage">
           <!-- Breadcrumb -->
           <nav class="mb-6 flex items-center gap-2 text-sm text-muted-foreground">
@@ -270,18 +347,12 @@ onBeforeUnmount(() => {
               <span>·</span>
               <span class="flex items-center gap-1">
                 <Loader2
-                  v-if="saveStatus === 'saving'"
+                  v-if="displayedStatus === 'saving'"
                   class="size-3 animate-spin"
                 />
                 <Cloud v-else class="size-3" />
                 <span>
-                  {{
-                    saveStatus === "saving"
-                      ? "Saving…"
-                      : saveStatus === "pending"
-                        ? "Unsaved changes"
-                        : "Saved"
-                  }}
+                  {{ statusLabel }}
                 </span>
               </span>
             </template>

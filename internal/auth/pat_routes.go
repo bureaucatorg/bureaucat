@@ -100,6 +100,18 @@ var patRoutes = map[string][]PATNeed{
 	"PATCH /api/v1/projects/{}/pages/{}":  canWrite(PATPages),
 	"DELETE /api/v1/projects/{}/pages/{}": canWrite(PATPages),
 
+	"GET /api/v1/projects/{}/pages/{}/canvas":          canRead(PATPages),
+	"POST /api/v1/projects/{}/pages/{}/canvas/ops":     canWrite(PATPages),
+	"POST /api/v1/projects/{}/pages/{}/canvas/mermaid": canWrite(PATPages),
+
+	"GET /api/v1/projects/{}/pages/{}/comments":                   canRead(PATPages),
+	"POST /api/v1/projects/{}/pages/{}/comments":                  canWrite(PATPages),
+	"PATCH /api/v1/projects/{}/pages/{}/comments/{}":              canWrite(PATPages),
+	"DELETE /api/v1/projects/{}/pages/{}/comments/{}":             canWrite(PATPages),
+	"POST /api/v1/projects/{}/pages/{}/comments/{}/messages":      canWrite(PATPages),
+	"PATCH /api/v1/projects/{}/pages/{}/comments/{}/messages/{}":  canWrite(PATPages),
+	"DELETE /api/v1/projects/{}/pages/{}/comments/{}/messages/{}": canWrite(PATPages),
+
 	"GET /api/v1/projects/{}/views":           canRead(PATViews),
 	"POST /api/v1/projects/{}/views":          canWrite(PATViews),
 	"PATCH /api/v1/projects/{}/views/reorder": canWrite(PATViews),
