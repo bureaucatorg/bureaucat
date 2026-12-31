@@ -30,7 +30,11 @@ const (
 	RoleTool      = "tool"
 )
 
-const maxOutputTokens = 4096
+const (
+	maxOutputTokens = 4096
+	// Large canvas edits need far more room, which every current Claude model has.
+	maxClaudeOutputTokens = 16000
+)
 
 // ToolCall is a tool invocation requested by the model.
 type ToolCall struct {
@@ -85,6 +89,7 @@ type ChatRequest struct {
 type ChatResponse struct {
 	Text         string
 	ToolCalls    []ToolCall
+	Truncated    bool // hit the output limit, so the last tool call may be incomplete
 	InputTokens  int
 	OutputTokens int
 }
@@ -112,7 +117,7 @@ func NewProvider(ctx context.Context, s Settings) (Provider, error) {
 	}
 }
 
-var httpClient = &http.Client{Timeout: 3 * time.Minute}
+var httpClient = &http.Client{Timeout: 5 * time.Minute}
 
 func postJSON(ctx context.Context, url string, headers map[string]string, body, out any) error {
 	payload, err := json.Marshal(body)

@@ -43,6 +43,7 @@ type oaiResponse struct {
 			Content   *string       `json:"content"`
 			ToolCalls []oaiToolCall `json:"tool_calls"`
 		} `json:"message"`
+		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage struct {
 		PromptTokens     int `json:"prompt_tokens"`
@@ -118,7 +119,7 @@ func (p *openAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	}
 
 	msg := out.Choices[0].Message
-	resp := &ChatResponse{InputTokens: out.Usage.PromptTokens, OutputTokens: out.Usage.CompletionTokens}
+	resp := &ChatResponse{Truncated: out.Choices[0].FinishReason == "length", InputTokens: out.Usage.PromptTokens, OutputTokens: out.Usage.CompletionTokens}
 	if msg.Content != nil {
 		resp.Text = *msg.Content
 	}

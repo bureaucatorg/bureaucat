@@ -56,6 +56,7 @@ create {shape:{id?,type,x?,y?,w?,h?,text?,props?,parentId?}}; connect {from,to,l
 Omit x/y and add a layout op with the new shapes' ids to place them; y grows down. Without ids, layout rearranges the whole canvas.
 Shape types: rect, ellipse, diamond, triangle, hexagon, cylinder, text, sticky, doc (markdown card), frame (props.name), node (props.icon: server, database, queue, cloud, user, function, bucket, globe, lock, cache, container, api, mobile, browser, cpu, key, mail, search, gear, chart).
 text is markdown. props: color black|grey|blue|violet|red|orange|yellow|green|teal|pink|white, fill none|semi|solid|pattern, dash solid|dashed|dotted, size s|m|l|xl; arrows also route straight|curve|elbow, startHead/endHead none|arrow|triangle|dot|diamond|bar. Not every type takes every prop.
+Send at most about 60 operations per call and split a bigger drawing over several calls; "$" ids only last for one call, so use the real ids from its result after that.
 Example: [{"op":"create","shape":{"id":"$a","type":"rect","text":"API"}},{"op":"create","shape":{"id":"$b","type":"cylinder","text":"DB"}},{"op":"connect","from":"$a","to":"$b","label":"reads"},{"op":"layout","ids":["$a","$b"],"direction":"LR"}]`
 
 const filterHelp = `Optional FilterTree object; all children are ANDed: {"children":[{"predicate":{"field":F,"op":OP,"value":V}}]}.

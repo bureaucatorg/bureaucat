@@ -39,7 +39,7 @@ type ToolCallView struct {
 	IsError   bool `json:"is_error"`
 }
 
-var toolErrorRe = regexp.MustCompile(`^HTTP [45]\d\d:`)
+var toolErrorRe = regexp.MustCompile(`^(HTTP [45]\d\d:|missing required argument |invalid value for |Not run: )`)
 
 type ConversationDetail struct {
 	ConversationView

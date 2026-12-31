@@ -26,6 +26,9 @@ const (
 	maxAttachments    = 10
 )
 
+const truncatedCall = "Not run: your reply hit the output limit, so this call was cut off. Do not send it again as it was. " +
+	"Split the work into smaller calls; if one text is too long for a single call, tell the user and offer to split or shorten it."
+
 var (
 	ErrDisabled   = errors.New("assistant is not enabled")
 	ErrNotFound   = errors.New("conversation not found")
@@ -223,9 +226,16 @@ func (s *Service) loop(ctx context.Context, run *runState, emit Emitter) error {
 			return nil
 		}
 
-		for _, tc := range resp.ToolCalls {
+		for i, tc := range resp.ToolCalls {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if resp.Truncated && i == len(resp.ToolCalls)-1 {
+				emit.Emit(Event{Type: "step", Tool: tc.Name, Status: "error"})
+				if _, err := s.addMessage(ctx, convID, RoleTool, truncatedCall, nil, tc.ID, tc.Name); err != nil {
+					return err
+				}
+				continue
 			}
 			if tc.Name == readFileTool {
 				emit.Emit(Event{Type: "step", Tool: tc.Name, Status: "running"})

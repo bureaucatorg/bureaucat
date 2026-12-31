@@ -34,7 +34,8 @@ type antResponse struct {
 		Name  string          `json:"name"`
 		Input json.RawMessage `json:"input"`
 	} `json:"content"`
-	Usage struct {
+	StopReason string `json:"stop_reason"`
+	Usage      struct {
 		InputTokens  int `json:"input_tokens"`
 		OutputTokens int `json:"output_tokens"`
 	} `json:"usage"`
@@ -80,7 +81,7 @@ func (p *anthropicProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRes
 
 	body := map[string]any{
 		"model":      req.Model,
-		"max_tokens": maxOutputTokens,
+		"max_tokens": maxClaudeOutputTokens,
 		"system":     req.System,
 		"messages":   msgs,
 	}
@@ -94,7 +95,7 @@ func (p *anthropicProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRes
 		return nil, err
 	}
 
-	resp := &ChatResponse{InputTokens: out.Usage.InputTokens, OutputTokens: out.Usage.OutputTokens}
+	resp := &ChatResponse{Truncated: out.StopReason == "max_tokens", InputTokens: out.Usage.InputTokens, OutputTokens: out.Usage.OutputTokens}
 	for _, b := range out.Content {
 		switch b.Type {
 		case "text":

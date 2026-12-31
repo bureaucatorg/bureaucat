@@ -73,11 +73,15 @@ func (p *bedrockProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespo
 		}
 	}
 
+	maxTokens := int32(maxOutputTokens)
+	if strings.Contains(req.Model, "claude") {
+		maxTokens = maxClaudeOutputTokens
+	}
 	input := &bedrockruntime.ConverseInput{
 		ModelId:         aws.String(req.Model),
 		Messages:        msgs,
 		System:          []types.SystemContentBlock{&types.SystemContentBlockMemberText{Value: req.System}},
-		InferenceConfig: &types.InferenceConfiguration{MaxTokens: aws.Int32(maxOutputTokens)},
+		InferenceConfig: &types.InferenceConfiguration{MaxTokens: aws.Int32(maxTokens)},
 	}
 	if len(req.Tools) > 0 {
 		tools := make([]types.Tool, 0, len(req.Tools))
@@ -100,7 +104,7 @@ func (p *bedrockProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespo
 		return nil, errors.New("bedrock returned no message")
 	}
 
-	resp := &ChatResponse{}
+	resp := &ChatResponse{Truncated: out.StopReason == types.StopReasonMaxTokens}
 	if out.Usage != nil {
 		resp.InputTokens = int(aws.ToInt32(out.Usage.InputTokens))
 		resp.OutputTokens = int(aws.ToInt32(out.Usage.OutputTokens))
