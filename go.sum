@@ -56,8 +56,12 @@ github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNU
 github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/codingcoffee/inkspace/go v0.1.7 h1:KUQd0pnrStlDYnI9s5gHIAzdJBv5zDjP26T+QFQZqDQ=
 github.com/codingcoffee/inkspace/go v0.1.7/go.mod h1:QZV6Mkkmckj+Seo9hTOk1XMxVkAJ9MDUPdcEo+VZQBw=
+github.com/codingcoffee/inkspace/go v0.1.8 h1:/G3WLgHqwCvtMJX4rJcBiXJlKsrRheq17G2UjYzuMIQ=
+github.com/codingcoffee/inkspace/go v0.1.8/go.mod h1:QZV6Mkkmckj+Seo9hTOk1XMxVkAJ9MDUPdcEo+VZQBw=
 github.com/codingcoffee/inkspace/go/engine v0.1.7 h1:VFDNQetg6prKwroP13K0xpYLS1mTjO8ynwsmgfCxi3I=
 github.com/codingcoffee/inkspace/go/engine v0.1.7/go.mod h1:0JM3IP8qQtYGdSKm53LyHgMLt2VNQ8qwlEYEdjA3W/0=
+github.com/codingcoffee/inkspace/go/engine v0.1.8 h1:NKBKev+VGIebSir1NLmO2s3qmvApdQx4+sZ21PdZJys=
+github.com/codingcoffee/inkspace/go/engine v0.1.8/go.mod h1:/LAPyenH0vjGl2osXYjAQcIHTIusds2xGhvqe1Dus0w=
 github.com/containerd/errdefs v1.0.0 h1:tg5yIfIlQIrxYtu9ajqY42W3lpS19XqdxRQeEwYG8PI=
 github.com/containerd/errdefs v1.0.0/go.mod h1:+YBYIdtsnF4Iw6nWZhJcqGSg/dwvV7tyJ/kCkyJ2k+M=
 github.com/containerd/errdefs/pkg v0.3.0 h1:9IKJ06FvyNlexW690DXuQNx2KA2cUJXx151Xdx3ZPPE=

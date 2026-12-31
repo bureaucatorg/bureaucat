@@ -346,6 +346,27 @@ func TestCanvasEdit(t *testing.T) {
 		t.Fatalf("edit result = %+v", res)
 	}
 
+	// Long text is written in parts, and highlights land on quoted words, never on a guessed box.
+	var card struct {
+		IDs map[string]string `json:"ids"`
+	}
+	alice.must(t, http.MethodPost, board+"/ops", ops(map[string]any{"op": "create", "shape": map[string]any{
+		"id": "$doc", "type": "doc", "x": 2000, "y": 0, "w": 400, "h": 300, "text": "Ship it.",
+	}}), http.StatusOK, &card)
+	cardID := card.IDs["$doc"]
+	highlight := func(quote any) map[string]any {
+		return ops(map[string]any{"op": "highlight", "id": cardID, "quotes": []any{quote}})
+	}
+	alice.expect(t, http.MethodPost, board+"/ops", ops(map[string]any{"op": "appendText", "id": cardID, "text": "\n\nShip it again."}), http.StatusOK)
+	alice.expect(t, http.MethodPost, board+"/ops", highlight("Ship it"), http.StatusUnprocessableEntity)
+	alice.expect(t, http.MethodPost, board+"/ops", highlight(map[string]any{"quote": "Ship it", "occurrence": 2}), http.StatusOK)
+	alice.expect(t, http.MethodPost, board+"/ops", ops(map[string]any{
+		"op": "mark", "box": map[string]any{"x": 2010, "y": 40, "w": 200, "h": 20},
+	}), http.StatusUnprocessableEntity)
+	if text := read(guest, "?ids="+cardID); !strings.Contains(text, "<mark>Ship it</mark> again.") || strings.Count(text, "<mark>") != 1 {
+		t.Errorf("highlighted card:\n%s", text)
+	}
+
 	// A batch with one bad op, a comment or a new page changes nothing.
 	for _, bad := range []map[string]any{
 		{"op": "delete", "ids": []string{"shape:missing"}},

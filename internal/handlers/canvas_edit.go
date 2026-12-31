@@ -165,18 +165,9 @@ func (h *PageHandler) EditCanvas(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
-	var ops []map[string]json.RawMessage
+	var ops []json.RawMessage
 	if err := json.Unmarshal(req.Ops, &ops); err != nil || len(ops) == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, "ops must be a non-empty array of operations")
-	}
-	for i, op := range ops {
-		// Bureaucat shows one board per canvas, so shapes on another one would be out of reach.
-		if string(op["op"]) == `"createPage"` {
-			return c.JSON(http.StatusUnprocessableEntity, CanvasEditErrorResponse{
-				Message: "nothing was changed",
-				Errors:  []engine.OpError{{Op: i, Path: "/op", Message: "a canvas has a single page; createPage is not available"}},
-			})
-		}
 	}
 	ctx := c.Request().Context()
 	res, err := h.canvas.Apply(ctx, pageID, userID, auth.ViaFromContext(ctx), req.Ops)

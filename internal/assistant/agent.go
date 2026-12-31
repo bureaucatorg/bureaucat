@@ -27,7 +27,7 @@ const (
 )
 
 const truncatedCall = "Not run: your reply hit the output limit, so this call was cut off. Do not send it again as it was. " +
-	"Split the work into smaller calls; if one text is too long for a single call, tell the user and offer to split or shorten it."
+	"Split the work into smaller calls. On a canvas, write a long text in parts: create the card with the first part, then add the rest with appendText."
 
 var (
 	ErrDisabled   = errors.New("assistant is not enabled")

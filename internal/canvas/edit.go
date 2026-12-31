@@ -2,6 +2,7 @@ package canvas
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -15,6 +16,13 @@ import (
 )
 
 const indexInterval = time.Minute
+
+// Bureaucat shows one board per canvas, so shapes on another page would be out of reach.
+var editRules = engine.ApplyOptions{DenyOps: []string{"createPage"}}
+
+// OpsGuide and OpsSchema tell an AI model which operations Apply takes.
+func OpsGuide() string           { return engine.OpsGuide(editRules) }
+func OpsSchema() json.RawMessage { return engine.OpsSchema(editRules) }
 
 var viaLabels = map[string]string{"assistant": "via assistant", "mcp": "via MCP", "pat": "via API"}
 
@@ -65,8 +73,9 @@ func (s *Service) edit(ctx context.Context, pageID, userID uuid.UUID, via string
 		return engine.Result{}, err
 	}
 	defer s.leave(sess, p)
-	res, err := fn(engine.Boards{Server: s.boards, Engine: s.engine},
-		engine.ApplyOptions{User: access.User, Agent: AuthorName(access.User.Name, via)})
+	opts := editRules
+	opts.User, opts.Agent = access.User, AuthorName(access.User.Name, via)
+	res, err := fn(engine.Boards{Server: s.boards, Engine: s.engine}, opts)
 	if errors.Is(err, errLockLost) {
 		err = ErrBusy
 	}

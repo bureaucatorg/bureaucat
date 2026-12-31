@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -77,6 +78,24 @@ func TestToolErrorRe(t *testing.T) {
 	} {
 		if got := toolErrorRe.MatchString(out); got != want {
 			t.Errorf("toolErrorRe(%q) = %v, want %v", out, got, want)
+		}
+	}
+}
+
+func TestCanvasOpsParam(t *testing.T) {
+	tool := toolByName("edit_canvas")
+	raw, err := json.Marshal(tool.InputSchema())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"const":"appendText"`, `"const":"highlight"`, `"occurrence"`, "Highlighting:"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("edit_canvas schema has no %s", want)
+		}
+	}
+	for _, refused := range []string{"createPage", `"const":"comment"`} {
+		if strings.Contains(string(raw), refused) {
+			t.Errorf("edit_canvas offers %s, which is refused", refused)
 		}
 	}
 }

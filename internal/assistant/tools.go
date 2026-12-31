@@ -2,8 +2,11 @@ package assistant
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
+
+	"bureaucat/internal/canvas"
 )
 
 const (
@@ -33,6 +36,7 @@ type Param struct {
 	Required    bool
 	Description string
 	Enum        []string
+	Schema      json.RawMessage // replaces the schema made from Type
 }
 
 func (p Param) oneOf(values ...string) Param { p.Enum = values; return p }
@@ -51,13 +55,13 @@ func body(name, typ, desc string) Param {
 	return Param{Name: name, Type: typ, In: InBody, Description: desc}
 }
 
-const canvasOpsHelp = `Up to 2000 operations, each {"op": NAME, ...}. An id starting with "$" is temporary: later ops in the batch can use it, and the result maps it to the real id.
-create {shape:{id?,type,x?,y?,w?,h?,text?,props?,parentId?}}; connect {from,to,label?,props?} (arrow between shapes); update {id, any of x,y,w,h,rotation,locked,text,props,parentId} (props merge); setText {id,text}; delete {ids}; move {ids, dx,dy or x,y}; group {ids,id?}; ungroup {id}; reorder {ids,to:front|back}; layout {ids?,algorithm?:layered|tree|mindmap|grid,direction?:TB|BT|LR|RL}; highlight {id,quotes,remove?}; mark {ids or box:{x,y,w,h},style?:highlight|underline|strike|circle,color?}.
-Omit x/y and add a layout op with the new shapes' ids to place them; y grows down. Without ids, layout rearranges the whole canvas.
-Shape types: rect, ellipse, diamond, triangle, hexagon, cylinder, text, sticky, doc (markdown card), frame (props.name), node (props.icon: server, database, queue, cloud, user, function, bucket, globe, lock, cache, container, api, mobile, browser, cpu, key, mail, search, gear, chart).
-text is markdown. props: color black|grey|blue|violet|red|orange|yellow|green|teal|pink|white, fill none|semi|solid|pattern, dash solid|dashed|dotted, size s|m|l|xl; arrows also route straight|curve|elbow, startHead/endHead none|arrow|triangle|dot|diamond|bar. Not every type takes every prop.
-Send at most about 60 operations per call and split a bigger drawing over several calls; "$" ids only last for one call, so use the real ids from its result after that.
-Example: [{"op":"create","shape":{"id":"$a","type":"rect","text":"API"}},{"op":"create","shape":{"id":"$b","type":"cylinder","text":"DB"}},{"op":"connect","from":"$a","to":"$b","label":"reads"},{"op":"layout","ids":["$a","$b"],"direction":"LR"}]`
+// The guide leaves prop values out, and the schema leaves shapes open.
+const canvasPropsHelp = `
+
+props: color black|grey|blue|violet|red|orange|yellow|green|teal|pink|white; fill none|semi|solid|pattern; dash solid|dashed|dotted; size s|m|l|xl; font hand|sans|serif|mono; frames take name; arrows also route straight|curve|elbow and startHead/endHead none|arrow|triangle|dot|diamond|bar. Not every type takes every prop.
+Send at most about 60 ops per call and split a bigger drawing over several calls. "$" ids only last for one call: after that use the real ids from its result.`
+
+var pCanvasOps = Param{Name: "ops", Type: "object[]", In: InBody, Required: true, Description: canvas.OpsGuide() + canvasPropsHelp, Schema: canvas.OpsSchema()}
 
 const filterHelp = `Optional FilterTree object; all children are ANDed: {"children":[{"predicate":{"field":F,"op":OP,"value":V}}]}.
 Fields/ops: search contains(str, also matches KEY-12); title contains|not_contains|is|is_not(str), is_empty|is_set; description contains|not_contains, is_empty|is_set;
@@ -229,7 +233,7 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 			query("format", "string", "Default text, a compact outline; markdown is only the text, mermaid only the diagram").oneOf("text", "json", "markdown", "mermaid"),
 			query("ids", "string", "Only these shape ids, comma-separated, with their full text; use it when the canvas is large or text was cut off")}},
 	{Name: "edit_canvas", Title: "Edit canvas", Description: "Draw on a canvas page, or change or delete what is there. Shows live to everyone on it. All ops apply together: if one is invalid, nothing changes and the errors say why. For comments use the canvas comment tools.", Method: http.MethodPost, Path: pp + "/pages/{page_number}/canvas/ops", Confirm: true,
-		Params: []Param{pProject, pathInt("page_number", "Page number"), body("ops", "object[]", canvasOpsHelp).req()}},
+		Params: []Param{pProject, pathInt("page_number", "Page number"), pCanvasOps}},
 	{Name: "import_canvas_mermaid", Title: "Import Mermaid into canvas", Description: "Add a Mermaid flowchart to a canvas page as editable, laid-out shapes and arrows. It lands beside what is already there. The easiest way to draw a new diagram; only flowchart/graph is supported.", Method: http.MethodPost, Path: pp + "/pages/{page_number}/canvas/mermaid",
 		Params: []Param{pProject, pathInt("page_number", "Page number"), body("source", "string", `Mermaid source, starting with e.g. "flowchart LR"`).req()}},
 	{Name: "list_canvas_comments", Title: "List canvas comments", Description: "Comment threads on a canvas page, each with its anchor and messages.", Method: http.MethodGet, Path: pp + "/pages/{page_number}/comments",
@@ -477,8 +481,10 @@ func schemaFor(params []Param) map[string]any {
 	props := map[string]any{}
 	required := []string{}
 	for _, p := range params {
-		prop := map[string]any{"description": p.Description}
+		prop := map[string]any{}
 		switch {
+		case p.Schema != nil:
+			_ = json.Unmarshal(p.Schema, &prop)
 		case strings.HasSuffix(p.Type, "[]"):
 			prop["type"] = "array"
 			prop["items"] = map[string]any{"type": strings.TrimSuffix(p.Type, "[]")}
@@ -487,6 +493,7 @@ func schemaFor(params []Param) map[string]any {
 		default:
 			prop["type"] = p.Type
 		}
+		prop["description"] = p.Description
 		if len(p.Enum) > 0 {
 			prop["enum"] = p.Enum
 		}
