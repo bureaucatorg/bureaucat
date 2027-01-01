@@ -58,7 +58,7 @@ func body(name, typ, desc string) Param {
 // The guide leaves prop values out, and the schema leaves shapes open.
 const canvasPropsHelp = `
 
-props: color black|grey|blue|violet|red|orange|yellow|green|teal|pink|white; fill none|semi|solid|pattern; dash solid|dashed|dotted; size s|m|l|xl; font hand|sans|serif|mono; frames take name; arrows also route straight|curve|elbow and startHead/endHead none|arrow|triangle|dot|diamond|bar. Not every type takes every prop.
+props: color black|grey|blue|violet|red|orange|yellow|green|teal|pink|white; fill none|semi|solid|pattern; dash solid|dashed|dotted; size s|m|l|xl; font hand|sans|serif|mono; frames take name; arrows also route straight|curve|elbow, points [{"x":0,"y":0}] (waypoints between the ends, in page units) and startHead/endHead none|arrow|triangle|dot|diamond|bar. Not every type takes every prop.
 Send at most about 60 ops per call and split a bigger drawing over several calls. "$" ids only last for one call: after that use the real ids from its result.`
 
 var pCanvasOps = Param{Name: "ops", Type: "object[]", In: InBody, Required: true, Description: canvas.OpsGuide() + canvasPropsHelp, Schema: canvas.OpsSchema()}

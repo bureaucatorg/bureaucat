@@ -88,7 +88,7 @@ func TestCanvasOpsParam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"const":"appendText"`, `"const":"highlight"`, `"occurrence"`, "Highlighting:"} {
+	for _, want := range []string{`"const":"appendText"`, `"const":"mark"`, `"occurrence"`, "Marking text:"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("edit_canvas schema has no %s", want)
 		}

@@ -28,6 +28,8 @@ async function uploadFile(file: File): Promise<string> {
 // Inkspace applies theme and readOnly live, and reads the rest once.
 const options = computed<InkspaceOptions>(() => ({
   sync: { url: `/api/v1/projects/${props.projectKey}/pages/${props.pageNum}/canvas`, docId: "sync" },
+  // The default key comes from docId, which is the same for every canvas.
+  rememberView: `inkspace:view:${props.projectKey}/${props.pageNum}`,
   user: { id: user.value?.id, name: `${user.value?.first_name ?? ""} ${user.value?.last_name ?? ""}`.trim() },
   theme: themeName.value,
   readOnly: props.readOnly,
