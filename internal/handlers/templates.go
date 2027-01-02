@@ -27,7 +27,7 @@ const (
 	FieldNumber   = "number"
 	FieldSelect   = "select"
 
-	maxTemplateFields  = 50
+	maxTemplateFields  = 1000
 	maxFieldLabelLen   = 200
 	maxFieldOptions    = 100
 	maxFieldValueLen   = 10000
