@@ -70,93 +70,82 @@ watch(() => props.projectKey, load, { immediate: true });
 </script>
 
 <template>
-  <div class="space-y-4">
-    <div>
-      <h3 class="font-semibold">Git</h3>
-      <p class="text-sm text-muted-foreground">
-        Pull requests link to a task when its key (e.g. {{ projectKey }}-12) is in the branch, title or description.
-        Forge connections are set up by workspace admins in the workspace's settings.
-      </p>
+  <AdminSection
+    title="Close tasks from pull requests"
+    description="When every linked pull request is merged or closed, and at least one was merged, move the task to the state below."
+  >
+    <template #action>
+      <Loader2 v-if="loading" class="size-4 animate-spin text-muted-foreground" />
+      <Switch
+        id="git-auto-close"
+        aria-label="Close tasks from pull requests"
+        :checked="autoClose"
+        :disabled="!isAdmin || loading || saving"
+        @update:checked="toggleAutoClose"
+      />
+    </template>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p class="text-xs font-medium text-muted-foreground">Move to</p>
+      <Popover v-model:open="pickerOpen">
+        <PopoverTrigger as-child>
+          <Button variant="outline" size="sm" class="min-w-40 justify-between" :disabled="!isAdmin || loading || saving">
+            <span class="flex items-center gap-2 truncate">
+              <span
+                v-if="closeState"
+                class="size-2.5 shrink-0 rounded-full"
+                :style="{ backgroundColor: schemeColor(closeState.color) }"
+              />
+              {{ closeState?.name ?? "Pick a state" }}
+            </span>
+            <ChevronDown class="size-3.5 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" class="w-56 p-0">
+          <Command>
+            <CommandInput placeholder="Search states..." />
+            <CommandList>
+              <CommandEmpty>No completed state.</CommandEmpty>
+              <CommandGroup>
+                <CommandItem
+                  v-for="state in completedStates"
+                  :key="state.id"
+                  :value="`${state.name} ${state.id}`"
+                  @select="pickState(state)"
+                >
+                  <Check class="size-3.5" :class="state.id === closeStateId ? 'opacity-100' : 'opacity-0'" />
+                  <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(state.color) }" />
+                  <span class="truncate">{{ state.name }}</span>
+                </CommandItem>
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-6">
-      <Loader2 class="size-5 animate-spin text-muted-foreground" />
-    </div>
-
-    <Card v-else>
-      <CardContent class="space-y-4 pt-6">
-        <div class="flex items-start justify-between gap-4">
-          <div class="space-y-1">
-            <Label for="git-auto-close">Close tasks when their pull requests are done</Label>
-            <p class="text-sm text-muted-foreground">
-              Once every linked pull request is merged or closed, and at least one was merged, the task moves to the
-              state below. The workflow still applies: a move it doesn't allow is skipped and listed here.
-            </p>
+    <div v-if="errors.length" class="space-y-2">
+      <p class="text-xs font-medium text-muted-foreground">Recent failures</p>
+      <ul class="divide-y rounded-md border">
+        <li v-for="e in errors" :key="e.id" class="px-3 py-2 text-sm">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+            <NuxtLink
+              v-if="e.project_key && e.task_number"
+              :to="`/projects/${e.project_key}/tasks/${e.task_number}`"
+              class="font-mono text-xs hover:underline"
+            >
+              {{ e.task_id }}
+            </NuxtLink>
+            <span class="text-xs text-muted-foreground">{{ formatDate(e.created_at) }}</span>
           </div>
-          <Switch
-            id="git-auto-close"
-            :checked="autoClose"
-            :disabled="!isAdmin || saving"
-            @update:checked="toggleAutoClose"
-          />
-        </div>
+          <p class="text-muted-foreground">{{ e.message }}</p>
+        </li>
+      </ul>
+    </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="text-sm">Move to</p>
-          <Popover v-model:open="pickerOpen">
-            <PopoverTrigger as-child>
-              <Button variant="outline" size="sm" class="min-w-40 justify-between" :disabled="!isAdmin || saving">
-                <span class="flex items-center gap-2 truncate">
-                  <span
-                    v-if="closeState"
-                    class="size-2.5 shrink-0 rounded-full"
-                    :style="{ backgroundColor: schemeColor(closeState.color) }"
-                  />
-                  {{ closeState?.name ?? "Pick a state" }}
-                </span>
-                <ChevronDown class="size-3.5 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" class="w-56 p-0">
-              <Command>
-                <CommandInput placeholder="Search states..." />
-                <CommandList>
-                  <CommandEmpty>No completed state.</CommandEmpty>
-                  <CommandGroup>
-                    <CommandItem
-                      v-for="state in completedStates"
-                      :key="state.id"
-                      :value="`${state.name} ${state.id}`"
-                      @select="pickState(state)"
-                    >
-                      <Check class="size-3.5" :class="state.id === closeStateId ? 'opacity-100' : 'opacity-0'" />
-                      <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(state.color) }" />
-                      <span class="truncate">{{ state.name }}</span>
-                    </CommandItem>
-                  </CommandGroup>
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
-        </div>
-
-        <div v-if="errors.length" class="space-y-2 border-t pt-4">
-          <p class="text-sm font-medium">Recent auto-close failures</p>
-          <ul class="space-y-2">
-            <li v-for="e in errors" :key="e.id" class="text-sm">
-              <NuxtLink
-                v-if="e.project_key && e.task_number"
-                :to="`/projects/${e.project_key}/tasks/${e.task_number}`"
-                class="font-mono text-xs hover:underline"
-              >
-                {{ e.task_id }}
-              </NuxtLink>
-              <span class="text-muted-foreground"> {{ e.message }}</span>
-              <span class="block text-xs text-muted-foreground">{{ formatDate(e.created_at) }}</span>
-            </li>
-          </ul>
-        </div>
-      </CardContent>
-    </Card>
-  </div>
+    <template #hint>
+      Pull requests link to a task when its key (e.g. {{ projectKey }}-12) is in the branch, title or description.
+      Moves the workflow doesn't allow are skipped and listed above. Workspace admins set up forge connections in the workspace's settings.
+    </template>
+  </AdminSection>
 </template>

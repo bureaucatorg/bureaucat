@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { Users, Key, ArrowRight, Loader2, Upload, CheckCircle2, BarChart3, Trash2, Network, Building2 } from "lucide-vue-next";
-import { useEventListener } from "@vueuse/core";
 import { toast } from "vue-sonner";
 import type { MattermostSettings, SMTPSettings, AssistantSettings, BrandingAsset } from "~/composables/useSettings";
 import { ACTIVITY_TYPE_LABELS } from "~/types";
@@ -391,30 +390,6 @@ const sections = [
   { id: "about", label: "About" },
 ] as const;
 
-const activeSection = ref<string>(sections[0].id);
-
-function updateActiveSection() {
-  const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-  if (atBottom) {
-    activeSection.value = sections[sections.length - 1].id;
-    return;
-  }
-  let current: string = sections[0].id;
-  for (const s of sections) {
-    const el = document.getElementById(s.id);
-    if (el && el.getBoundingClientRect().top <= 140) current = s.id;
-  }
-  activeSection.value = current;
-}
-
-function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  history.replaceState(history.state, "", `#${id}`);
-}
-
-useEventListener(window, "scroll", updateActiveSection, { passive: true });
-onMounted(updateActiveSection);
-
 const importStats = computed(() => {
   const r = importResult.value;
   if (!r) return [];
@@ -436,22 +411,7 @@ const importStats = computed(() => {
 <template>
   <AdminPage title="Admin" description="Manage users, access and instance-wide settings." :breadcrumb="false">
     <div class="lg:grid lg:grid-cols-[10rem_minmax(0,1fr)] lg:gap-10">
-      <nav
-        aria-label="Admin sections"
-        class="sticky top-12 z-30 -mx-6 mb-6 flex gap-1 overflow-x-auto border-b bg-background/95 px-6 py-2 backdrop-blur lg:top-20 lg:mx-0 lg:mb-0 lg:flex-col lg:self-start lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
-      >
-        <a
-          v-for="s in sections"
-          :key="s.id"
-          :href="`#${s.id}`"
-          :aria-current="activeSection === s.id ? 'true' : undefined"
-          class="shrink-0 rounded-md px-2.5 py-1.5 text-sm transition-colors"
-          :class="activeSection === s.id ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'"
-          @click.prevent="scrollToSection(s.id)"
-        >
-          {{ s.label }}
-        </a>
-      </nav>
+      <SectionNav :sections="sections" label="Admin sections" />
 
       <div class="min-w-0 space-y-12">
         <section id="overview" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">

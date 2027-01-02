@@ -38,6 +38,12 @@ const projectKey = computed(() => route.params.key as string);
 const validTabs = ["tasks", "board", "pages", "cycles", "modules", "views", "members", "stats", "workflow", "settings"] as const;
 type TabValue = (typeof validTabs)[number];
 const adminTabs = ["workflow", "settings"];
+const settingsSections = [
+  { id: "settings-general", label: "General" },
+  { id: "settings-tasks", label: "Tasks" },
+  { id: "settings-integrations", label: "Integrations" },
+  { id: "settings-danger", label: "Danger zone" },
+] as const;
 
 const activeTab = computed({
   get: () => {
@@ -982,51 +988,59 @@ onMounted(async () => {
             </TabsContent>
 
             <!-- Settings Tab -->
-            <TabsContent v-if="isAdmin" value="settings" class="mt-6 space-y-8">
-              <ProjectSettings
-                :project="currentProject"
-                :is-admin="isAdmin"
-                @refresh="handleSettingsRefresh"
-              />
+            <TabsContent
+              v-if="isAdmin"
+              value="settings"
+              class="mt-6 lg:grid lg:grid-cols-[10rem_minmax(0,1fr)] lg:gap-10"
+            >
+              <SectionNav :sections="settingsSections" label="Project settings sections" />
 
-              <Separator />
+              <div class="min-w-0 space-y-12">
+                <section id="settings-general" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+                  <h2 class="text-base font-semibold">General</h2>
+                  <ProjectSettings
+                    :project="currentProject"
+                    :is-admin="isAdmin"
+                    @refresh="handleSettingsRefresh"
+                  />
+                </section>
 
-              <StatesManager
-                :states="states"
-                :project-key="projectKey"
-                :is-admin="isAdmin"
-                @refresh="listStates(projectKey)"
-                @open-workflow="activeTab = 'workflow'"
-              />
+                <section id="settings-tasks" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+                  <h2 class="text-base font-semibold">Tasks</h2>
+                  <StatesManager
+                    :states="states"
+                    :project-key="projectKey"
+                    :is-admin="isAdmin"
+                    @refresh="listStates(projectKey)"
+                    @open-workflow="activeTab = 'workflow'"
+                  />
+                  <LabelsManager
+                    :labels="labels"
+                    :project-key="projectKey"
+                    :is-admin="isAdmin"
+                    @refresh="listLabels(projectKey)"
+                  />
+                  <TemplatesManager
+                    :templates="templates"
+                    :labels="labels"
+                    :members="members"
+                    :project-key="projectKey"
+                    :is-admin="isAdmin"
+                    :require-template="!!currentProject?.require_template"
+                    @refresh="listTemplates(projectKey)"
+                  />
+                </section>
 
-              <Separator />
+                <section id="settings-integrations" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+                  <h2 class="text-base font-semibold">Integrations</h2>
+                  <ProjectGitSettings :project-key="projectKey" :states="states" :is-admin="isAdmin" />
+                </section>
 
-              <LabelsManager
-                :labels="labels"
-                :project-key="projectKey"
-                :is-admin="isAdmin"
-                @refresh="listLabels(projectKey)"
-              />
-
-              <Separator />
-
-              <TemplatesManager
-                :templates="templates"
-                :labels="labels"
-                :members="members"
-                :project-key="projectKey"
-                :is-admin="isAdmin"
-                :require-template="!!currentProject?.require_template"
-                @refresh="listTemplates(projectKey)"
-              />
-
-              <Separator />
-
-              <ProjectGitSettings :project-key="projectKey" :states="states" :is-admin="isAdmin" />
-
-              <Separator />
-
-              <ProjectDangerZone :project="currentProject" />
+                <section id="settings-danger" class="scroll-mt-28 space-y-4 lg:scroll-mt-20">
+                  <h2 class="text-base font-semibold">Danger zone</h2>
+                  <ProjectDangerZone :project="currentProject" @refresh="handleSettingsRefresh" />
+                </section>
+              </div>
             </TabsContent>
           </Tabs>
         </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus, Trash2, Pencil, Loader2, Check, X } from "lucide-vue-next";
+import { Plus, Trash2, Loader2 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { ProjectLabel } from "~/types";
 import { LABEL_COLORS as presetColors } from "~/utils/labelColors";
@@ -87,6 +87,7 @@ async function handleDelete(label: ProjectLabel) {
 
   if (result.success) {
     toast.success("Label deleted");
+    if (editingId.value === label.id) cancelEdit();
     emit("refresh");
   } else {
     toast.error(result.error || "Failed to delete label");
@@ -95,165 +96,114 @@ async function handleDelete(label: ProjectLabel) {
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div class="flex items-center justify-between">
-      <div>
-        <h3 class="font-semibold">Labels</h3>
-        <p class="text-sm text-muted-foreground">
-          Categorize tasks with custom labels
-        </p>
-      </div>
-      <Button
-        v-if="isAdmin && !showCreateForm"
-        size="sm"
-        @click="showCreateForm = true"
-      >
-        <Plus class="mr-1.5 size-4" />
-        Add Label
+  <AdminSection title="Labels" :description="isAdmin && labels.length ? 'Categorize tasks with custom labels. Click one to edit or delete it.' : 'Categorize tasks with custom labels.'">
+    <template v-if="isAdmin && !showCreateForm" #action>
+      <Button size="sm" variant="outline" @click="showCreateForm = true">
+        <Plus class="size-3.5" />
+        Add label
       </Button>
-    </div>
+    </template>
 
-    <!-- Create form -->
-    <Card v-if="showCreateForm" class="border-dashed">
-      <CardContent class="pt-6">
-        <form class="space-y-4" @submit.prevent="handleCreate">
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div class="space-y-2">
-              <Label>Name</Label>
-              <Input
-                v-model="newLabel.name"
-                placeholder="Label name"
-                :disabled="loading"
-              />
-            </div>
-            <div class="space-y-2">
-              <Label>Color</Label>
-              <div class="flex flex-wrap gap-1">
-                <button
-                  v-for="color in presetColors"
-                  :key="color"
-                  type="button"
-                  :aria-label="`Select color ${color}`"
-                  class="size-6 rounded border-2 transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
-                  :class="{
-                    'border-foreground scale-110': newLabel.color === color,
-                    'border-transparent': newLabel.color !== color,
-                  }"
-                  :style="{ backgroundColor: schemeColor(color) }"
-                  @click="newLabel.color = color"
-                />
-              </div>
-            </div>
-          </div>
-          <div class="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              :disabled="loading"
-              @click="showCreateForm = false"
-            >
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" :disabled="loading || !newLabel.name">
-              <Loader2 v-if="loading" class="mr-1.5 size-4 animate-spin" />
-              Create
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+    <form v-if="showCreateForm" class="space-y-4 rounded-md border p-3" @submit.prevent="handleCreate">
+      <div class="space-y-1.5">
+        <Label for="new-label-name">Name</Label>
+        <Input id="new-label-name" v-model="newLabel.name" placeholder="Label name" :disabled="loading" />
+      </div>
+      <div class="space-y-2">
+        <Label>Color</Label>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="color in presetColors"
+            :key="color"
+            type="button"
+            :aria-label="`Select color ${color}`"
+            :aria-pressed="newLabel.color === color"
+            class="size-5 rounded-full outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+            :class="{ 'ring-2 ring-foreground ring-offset-2 ring-offset-card': newLabel.color === color }"
+            :style="{ backgroundColor: schemeColor(color) }"
+            @click="newLabel.color = color"
+          />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <Button type="button" variant="outline" size="sm" :disabled="loading" @click="showCreateForm = false">
+          Cancel
+        </Button>
+        <Button type="submit" size="sm" :disabled="loading || !newLabel.name.trim()">
+          <Loader2 v-if="loading" class="size-3.5 animate-spin" />
+          Create
+        </Button>
+      </div>
+    </form>
 
-    <!-- Labels list -->
-    <div v-if="labels.length === 0" class="py-8 text-center text-sm text-muted-foreground">
-      No labels yet. Create your first label to categorize tasks.
-    </div>
-    <div v-else class="space-y-2">
-      <div
+    <p v-if="labels.length === 0 && !showCreateForm" class="text-sm text-muted-foreground">No labels yet.</p>
+    <ul v-else-if="labels.length" class="flex flex-wrap gap-1.5">
+      <li
         v-for="label in labels"
         :key="label.id"
-        class="flex items-center gap-3 rounded-lg border px-3 py-2"
+        class="min-w-0 max-w-full"
+        :class="{ 'w-full': editingId === label.id }"
       >
-        <template v-if="editingId === label.id">
+        <form
+          v-if="editingId === label.id"
+          class="my-1 flex flex-wrap items-center gap-3 rounded-md border p-3"
+          @submit.prevent="handleUpdate"
+          @keydown.esc="cancelEdit"
+        >
           <Input
             v-model="editForm.name"
-            class="h-8 flex-1"
+            aria-label="Label name"
+            class="h-8 w-full sm:w-auto sm:min-w-40 sm:flex-1"
             :disabled="loading"
           />
-          <div class="flex gap-1">
+          <div class="flex flex-wrap gap-1.5">
             <button
               v-for="color in presetColors"
               :key="color"
               type="button"
               :aria-label="`Select color ${color}`"
-              class="size-5 rounded transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
-              :class="{
-                'ring-2 ring-foreground ring-offset-1': editForm.color === color,
-              }"
+              :aria-pressed="editForm.color === color"
+              class="size-5 rounded-full outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+              :class="{ 'ring-2 ring-foreground ring-offset-2 ring-offset-card': editForm.color === color }"
               :style="{ backgroundColor: schemeColor(color) }"
               @click="editForm.color = color"
             />
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Save"
-            class="size-8"
-            :disabled="loading"
-            @click="handleUpdate"
-          >
-            <Loader2 v-if="loading" class="size-4 animate-spin" />
-            <Check v-else class="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Cancel"
-            class="size-8"
-            :disabled="loading"
-            @click="cancelEdit"
-          >
-            <X class="size-4" />
-          </Button>
-        </template>
-        <template v-else>
-          <span
-            class="rounded px-2 py-0.5 text-sm font-medium"
-            :style="{
-              backgroundColor: schemeTint(label.color),
-              color: schemeColor(label.color),
-            }"
-          >
-            {{ label.name }}
-          </span>
-          <span class="flex-1" />
-          <Button
-            v-if="isAdmin"
-            variant="ghost"
-            size="icon"
-            aria-label="Edit label"
-            class="size-8"
-            @click="startEdit(label)"
-          >
-            <Pencil class="size-4" />
-          </Button>
-          <Button
-            v-if="isAdmin"
-            variant="ghost"
-            size="icon"
-            aria-label="Delete label"
-            class="size-8 text-destructive hover:text-destructive"
-            :disabled="deletingId === label.id"
-            @click="handleDelete(label)"
-          >
-            <Loader2
-              v-if="deletingId === label.id"
-              class="size-4 animate-spin"
-            />
-            <Trash2 v-else class="size-4" />
-          </Button>
-        </template>
-      </div>
-    </div>
-  </div>
+          <div class="flex w-full items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="mr-auto text-destructive hover:text-destructive"
+              :disabled="loading || deletingId === label.id"
+              @click="handleDelete(label)"
+            >
+              <Loader2 v-if="deletingId === label.id" class="size-3.5 animate-spin" />
+              <Trash2 v-else class="size-3.5" />
+              Delete
+            </Button>
+            <Button type="button" variant="outline" size="sm" :disabled="loading" @click="cancelEdit">
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" :disabled="loading || !editForm.name.trim()">
+              <Loader2 v-if="loading" class="size-3.5 animate-spin" />
+              Save
+            </Button>
+          </div>
+        </form>
+        <component
+          :is="isAdmin ? 'button' : 'span'"
+          v-else
+          :type="isAdmin ? 'button' : undefined"
+          :aria-label="isAdmin ? `Edit ${label.name}` : undefined"
+          class="block max-w-full truncate rounded px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          :class="{ 'cursor-pointer transition-opacity hover:opacity-75': isAdmin }"
+          :style="{ backgroundColor: schemeTint(label.color), color: schemeColor(label.color) }"
+          @click="isAdmin && startEdit(label)"
+        >
+          {{ label.name }}
+        </component>
+      </li>
+    </ul>
+  </AdminSection>
 </template>

@@ -83,61 +83,29 @@ function fieldSummary(t: TaskTemplate) {
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h3 class="font-semibold">Templates</h3>
-        <p class="text-sm text-muted-foreground">
-          Structured forms people fill when creating tasks
-        </p>
-      </div>
-      <Button
-        v-if="isAdmin && !showCreateForm"
-        size="sm"
-        @click="showCreateForm = true"
-      >
-        <Plus class="mr-1.5 size-4" />
-        Add Template
+  <AdminSection title="Templates" description="Structured forms people fill when creating tasks.">
+    <template v-if="isAdmin && !showCreateForm" #action>
+      <Button size="sm" variant="outline" @click="showCreateForm = true">
+        <Plus class="size-3.5" />
+        Add template
       </Button>
-    </div>
+    </template>
 
-    <div class="flex items-center justify-between gap-4 rounded-lg border px-3 py-2">
-      <div>
-        <p class="text-sm font-medium">Require a template</p>
-        <p class="text-xs text-muted-foreground">
-          New tasks must use one of these templates. Subtasks are exempt.
-        </p>
-      </div>
-      <Switch
-        :checked="requireTemplate"
-        :disabled="!isAdmin || savingSettings || (!requireTemplate && templates.length === 0)"
-        @update:checked="toggleRequire"
+    <div v-if="showCreateForm" class="rounded-md border p-3 sm:p-4">
+      <TemplateForm
+        :labels="labels"
+        :members="members"
+        :loading="loading"
+        submit-label="Create"
+        @submit="handleCreate"
+        @cancel="showCreateForm = false"
       />
     </div>
 
-    <Card v-if="showCreateForm" class="border-dashed">
-      <CardContent class="pt-6">
-        <TemplateForm
-          :labels="labels"
-          :members="members"
-          :loading="loading"
-          submit-label="Create"
-          @submit="handleCreate"
-          @cancel="showCreateForm = false"
-        />
-      </CardContent>
-    </Card>
-
-    <div v-if="templates.length === 0" class="py-8 text-center text-sm text-muted-foreground">
-      No templates yet. Create your first template to speed up task creation.
-    </div>
-    <div v-else class="space-y-2">
-      <div
-        v-for="template in templates"
-        :key="template.id"
-        class="rounded-lg border px-3 py-2"
-      >
-        <div v-if="editingId === template.id" class="py-2">
+    <p v-if="templates.length === 0 && !showCreateForm" class="text-sm text-muted-foreground">No templates yet.</p>
+    <ul v-else-if="templates.length" class="divide-y rounded-md border">
+      <li v-for="template in templates" :key="template.id" class="px-3 py-2">
+        <div v-if="editingId === template.id" class="py-1 sm:p-1">
           <TemplateForm
             :template="template"
             :labels="labels"
@@ -148,37 +116,52 @@ function fieldSummary(t: TaskTemplate) {
             @cancel="editingId = null"
           />
         </div>
-        <div v-else class="flex items-center gap-3">
+        <div v-else class="flex items-center gap-1">
           <div class="min-w-0 flex-1">
-            <p class="font-medium">{{ template.name }}</p>
-            <p class="truncate text-sm text-muted-foreground">
+            <p class="truncate text-sm font-medium">{{ template.name }}</p>
+            <p v-if="template.title || fieldSummary(template)" class="truncate text-xs text-muted-foreground">
               {{ [template.title, fieldSummary(template)].filter(Boolean).join(" · ") }}
             </p>
           </div>
           <Button
             v-if="isAdmin"
             variant="ghost"
-            size="icon"
-            aria-label="Edit template"
-            class="size-8"
+            size="icon-sm"
+            :aria-label="`Edit ${template.name}`"
+            title="Edit template"
+            class="text-muted-foreground"
             @click="editingId = template.id"
           >
-            <Pencil class="size-4" />
+            <Pencil class="size-3.5" />
           </Button>
           <Button
             v-if="isAdmin"
             variant="ghost"
-            size="icon"
-            aria-label="Delete template"
-            class="size-8 text-destructive hover:text-destructive"
+            size="icon-sm"
+            :aria-label="`Delete ${template.name}`"
+            title="Delete template"
+            class="text-muted-foreground hover:text-destructive"
             :disabled="deletingId === template.id"
             @click="handleDelete(template)"
           >
-            <Loader2 v-if="deletingId === template.id" class="size-4 animate-spin" />
-            <Trash2 v-else class="size-4" />
+            <Loader2 v-if="deletingId === template.id" class="size-3.5 animate-spin" />
+            <Trash2 v-else class="size-3.5" />
           </Button>
         </div>
+      </li>
+    </ul>
+
+    <div class="flex items-center justify-between gap-4 border-t pt-4">
+      <div class="min-w-0">
+        <p class="text-sm font-medium">Require a template</p>
+        <p class="text-xs text-muted-foreground">New tasks must use one of these templates. Subtasks are exempt.</p>
       </div>
+      <Switch
+        aria-label="Require a template"
+        :checked="requireTemplate"
+        :disabled="!isAdmin || savingSettings || (!requireTemplate && templates.length === 0)"
+        @update:checked="toggleRequire"
+      />
     </div>
-  </div>
+  </AdminSection>
 </template>

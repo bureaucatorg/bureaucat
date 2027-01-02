@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Loader2, Trash2 } from "lucide-vue-next";
+import { Loader2 } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { Project } from "~/types";
 
@@ -7,8 +7,14 @@ const props = defineProps<{
   project: Project;
 }>();
 
+const emit = defineEmits<{
+  refresh: [];
+}>();
+
 const router = useRouter();
-const { deleteProject } = useProjects();
+const { deleteProject, setProjectDisabled } = useProjects();
+
+const togglingDisabled = ref(false);
 
 const deleteLoading = ref(false);
 const showDeleteConfirm = ref(false);
@@ -25,43 +31,53 @@ async function handleDelete() {
     toast.error(result.error || "Failed to delete project");
   }
 }
+
+async function handleToggleDisabled(disabled: boolean) {
+  togglingDisabled.value = true;
+  const result = await setProjectDisabled(props.project.project_key, disabled);
+  togglingDisabled.value = false;
+
+  if (result.success) {
+    toast.success(disabled ? "Project disabled" : "Project enabled");
+    emit("refresh");
+  } else {
+    toast.error(result.error || "Failed to update project");
+  }
+}
 </script>
 
 <template>
   <div class="space-y-4">
-    <div>
-      <h3 class="font-semibold text-destructive">Danger Zone</h3>
-      <p class="text-sm text-muted-foreground">
-        Irreversible actions
-      </p>
-    </div>
+    <AdminSection
+      title="Disable project"
+      description="Make the project read-only. Tasks can't be created, edited, moved or commented on until it is re-enabled."
+    >
+      <template #action>
+        <Switch
+          :checked="project.disabled"
+          :disabled="togglingDisabled"
+          aria-label="Disable project"
+          @update:checked="handleToggleDisabled"
+        />
+      </template>
+    </AdminSection>
 
-    <Card class="border-destructive/50">
-      <CardContent class="pt-6">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="font-medium">Delete Project</p>
-            <p class="text-sm text-muted-foreground">
-              Permanently delete this project and all its data
-            </p>
-          </div>
-          <Button
-            variant="destructive"
-            :disabled="deleteLoading"
-            @click="showDeleteConfirm = true"
-          >
-            <Trash2 class="mr-2 size-4" />
-            Delete Project
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <AdminSection
+      class="border-destructive/50"
+      title="Delete project"
+      description="Permanently delete this project and all its data."
+    >
+      <template #action>
+        <Button size="sm" variant="destructive" :disabled="deleteLoading" @click="showDeleteConfirm = true">
+          Delete
+        </Button>
+      </template>
+    </AdminSection>
 
-    <!-- Delete confirmation dialog -->
     <Dialog v-model:open="showDeleteConfirm">
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete Project</DialogTitle>
+          <DialogTitle>Delete project</DialogTitle>
           <DialogDescription>
             Are you sure you want to delete <strong>{{ project.name }}</strong>?
             This will permanently delete all tasks, comments, and activity logs.
@@ -70,6 +86,7 @@ async function handleDelete() {
         </DialogHeader>
         <DialogFooter>
           <Button
+            size="sm"
             variant="outline"
             :disabled="deleteLoading"
             @click="showDeleteConfirm = false"
@@ -77,12 +94,13 @@ async function handleDelete() {
             Cancel
           </Button>
           <Button
+            size="sm"
             variant="destructive"
             :disabled="deleteLoading"
             @click="handleDelete"
           >
-            <Loader2 v-if="deleteLoading" class="mr-2 size-4 animate-spin" />
-            Delete Project
+            <Loader2 v-if="deleteLoading" class="size-3.5 animate-spin" />
+            Delete project
           </Button>
         </DialogFooter>
       </DialogContent>
