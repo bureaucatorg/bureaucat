@@ -50,11 +50,7 @@ const isOpen = computed(() => props.openInPanel && isTaskOpen(resolvedKey.value,
 function onRowClick(e: MouseEvent) {
   if (!props.openInPanel || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
   e.preventDefault();
-  openTask({
-    projectKey: resolvedKey.value,
-    taskNumber: props.task.task_number,
-    title: `${props.task.task_id}: ${props.task.title}`,
-  });
+  openTask(resolvedKey.value, props.task.task_number);
 }
 
 // Inline state editing is only offered to members who have states to pick from.

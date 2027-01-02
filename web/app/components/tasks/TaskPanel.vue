@@ -9,17 +9,20 @@ interface ProjectData {
   labels: ProjectLabel[];
 }
 
-const { target, closeTask, restoreTask } = useTaskPanel();
+const { target, openTask, closeTask } = useTaskPanel();
 const { currentProject, states, members, labels } = useProjects();
 const { canDock, docked } = useTaskPanelDocked();
 const { width, min, max, setWidth, resetWidth } = useTaskPanelWidth();
 const { visible: assistantVisible } = useAssistant();
 const { getAuthHeader } = useAuth();
-const route = useRoute();
+const router = useRouter();
 
 const panel = ref<HTMLElement | null>(null);
-const targetKey = computed(() => target.value?.projectKey.toUpperCase());
-const pageKey = computed(() => (typeof route.params.key === "string" ? route.params.key.toUpperCase() : undefined));
+const targetKey = computed(() => target.value?.projectKey);
+const pageKey = computed(() => {
+  const { key } = router.currentRoute.value.params;
+  return typeof key === "string" ? key.toUpperCase() : undefined;
+});
 
 // Pages outside a project (the dashboard) have no project data, so the panel loads its own.
 const loaded = shallowRef<ProjectData | null>(null);
@@ -52,13 +55,9 @@ const data = computed<ProjectData | null>(() => {
     : loaded.value;
   return source && source.project.project_key === targetKey.value ? source : null;
 });
-const canEdit = computed(
-  () => !!data.value && ["admin", "member"].includes(data.value.project.role ?? "") && !data.value.project.disabled
-);
 let returnFocusTo: HTMLElement | null = null;
 
-restoreTask();
-watch(targetKey, loadProjectData, { immediate: true });
+watch([targetKey, pageKey], loadProjectData, { immediate: true });
 onDataChanged(loadProjectData);
 
 watch(target, async (next) => {
@@ -73,14 +72,21 @@ watch(target, async (next) => {
   panel.value?.focus({ preventScroll: true });
 });
 
-// The open task belongs to the page it was opened from; tab and filter changes keep it.
-watch(() => route.path, closeTask);
-
 watch(assistantVisible, (visible) => {
-  if (visible && !canDock.value) closeTask();
+  if (visible && !canDock.value) closeTask({ replace: true });
 });
 
-onUnmounted(closeTask);
+// Replaced rather than pushed, so going back doesn't land on a task that is no longer there.
+function onDeleted() {
+  closeTask({ replace: true });
+  notifyDataChanged();
+}
+
+function onMoved(payload: { targetKey: string; newTaskNumber?: number }) {
+  if (payload.newTaskNumber === undefined) closeTask({ replace: true });
+  else openTask(payload.targetKey, payload.newTaskNumber, { replace: true });
+  notifyDataChanged();
+}
 
 function onEscape(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
@@ -97,7 +103,7 @@ function onEscape(e: KeyboardEvent) {
     class="fixed inset-y-0 right-0 z-40 flex flex-col border-l bg-background outline-none"
     :class="!docked && 'left-12'"
     :style="docked ? { width: `${width}px` } : undefined"
-    :aria-label="target.title"
+    :aria-label="`Task ${target.projectKey}-${target.taskNumber}`"
     @keydown.esc="onEscape"
   >
     <PanelResizeHandle
@@ -110,30 +116,29 @@ function onEscape(e: KeyboardEvent) {
       @resize="setWidth"
       @reset="resetWidth"
     />
-    <header class="flex h-12 shrink-0 items-center gap-1 border-b pl-4 pr-2">
-      <span class="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-        {{ target.projectKey }}-{{ target.taskNumber }}
-      </span>
+    <header class="flex h-12 shrink-0 items-center justify-end gap-1 border-b px-2">
       <Button variant="ghost" size="sm" class="gap-1.5" as-child>
         <NuxtLink :to="`/projects/${target.projectKey}/tasks/${target.taskNumber}`">
           <Maximize2 class="size-3.5" />
           Open full page
         </NuxtLink>
       </Button>
-      <Button variant="ghost" size="icon" title="Close" aria-label="Close task panel" @click="closeTask">
+      <Button variant="ghost" size="icon" title="Close" aria-label="Close task panel" @click="closeTask()">
         <X class="size-4" />
       </Button>
     </header>
     <div :key="`${target.projectKey}-${target.taskNumber}`" class="min-h-0 flex-1 overflow-y-auto p-5">
-      <TaskDetailCard
-        class="@container"
+      <TaskDetail
         :project-key="target.projectKey"
-        :task-number="target.taskNumber"
-        :states="data?.states ?? []"
-        :members="data?.members ?? []"
-        :project-labels="data?.labels ?? []"
-        :is-member="canEdit"
+        :task-num="target.taskNumber"
+        :project="data?.project ?? null"
+        :project-states="data?.states"
+        :members="data?.members"
+        :project-labels="data?.labels"
+        in-panel
         @updated="notifyDataChanged"
+        @deleted="onDeleted"
+        @moved="onMoved"
       />
     </div>
   </aside>

@@ -51,11 +51,7 @@ function handleDragEnd() {
 async function openDetail() {
   // A drag ends with a click on some browsers; never treat that as a card tap.
   if (isDragging.value) return;
-  openTask({
-    projectKey: props.projectKey,
-    taskNumber: props.task.task_number,
-    title: `${props.task.task_id}: ${props.task.title}`,
-  });
+  await openTask(props.projectKey, props.task.task_number);
   // Docking the panel narrows the board, which can push this card out of view.
   await nextTick();
   cardEl.value?.scrollIntoView({ block: "nearest", inline: "nearest" });

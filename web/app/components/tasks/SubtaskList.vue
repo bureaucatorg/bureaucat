@@ -48,11 +48,7 @@ const { openTask, refreshTask, isTaskOpen } = useTaskPanel();
 
 function openDetail(subtask: Subtask) {
   if (props.selectable) return;
-  openTask({
-    projectKey: subtask.project_key,
-    taskNumber: subtask.task_number,
-    title: `${subtask.task_id}: ${subtask.title}`,
-  });
+  openTask(subtask.project_key, subtask.task_number);
 }
 
 function isolateClick(event: Event) {
