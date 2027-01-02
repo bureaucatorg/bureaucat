@@ -10,6 +10,13 @@ export const WEBHOOK_EVENTS: { value: string; label: string; hint: string }[] = 
   { value: "comment.created", label: "Comment created", hint: "" },
   { value: "comment.updated", label: "Comment updated", hint: "" },
   { value: "comment.deleted", label: "Comment deleted", hint: "" },
+  { value: "blocker.added", label: "Blocker added", hint: "Sent for both linked tasks" },
+  { value: "blocker.removed", label: "Blocker removed", hint: "Sent for both linked tasks" },
+  { value: "link.added", label: "Link added", hint: "" },
+  { value: "link.removed", label: "Link removed", hint: "" },
+  { value: "pull_request.linked", label: "Pull request linked", hint: "By a git webhook or restored by hand" },
+  { value: "pull_request.unlinked", label: "Pull request unlinked", hint: "By a git webhook or by hand" },
+  { value: "pull_request.state_changed", label: "Pull request state changed", hint: "Merged, closed or reopened" },
 ];
 
 export interface Webhook {

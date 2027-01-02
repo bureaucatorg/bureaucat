@@ -23,7 +23,7 @@ import (
 
 const maxGitWebhookBody = 5 << 20
 
-// gitActivity is a git-driven activity entry, logged after the sync transaction commits.
+// gitActivity is a git-driven activity entry.
 type gitActivity struct {
 	taskID       uuid.UUID
 	activityType activity.ActivityType
@@ -242,26 +242,13 @@ func (h *TaskHandler) syncPullRequest(ctx context.Context, conn store.GitConnect
 		linked[taskID] = true
 		touched[taskID] = true
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return err
-	}
-
-	gitCtx := auth.WithVia(ctx, auth.ViaGit)
-	silent := activity.WithoutNotifications(gitCtx)
-	for _, l := range logs {
-		h.logGitActivity(silent, l)
-	}
 
 	// open <-> draft flips aren't worth a feed entry; merges, closes and reopens are.
 	stateChanged := hadPrev && prev.State != pr.State && (gitforge.IsDone(prev.State) || gitforge.IsDone(pr.State))
 	if stateChanged {
 		for taskID := range linked {
 			touched[taskID] = true
-			task, err := h.store.GetTaskByID(ctx, taskID)
-			if err != nil || !isClosedStateType(task.StateType) {
-				continue
-			}
-			h.logGitActivity(silent, gitActivity{
+			logs = append(logs, gitActivity{
 				taskID:       taskID,
 				activityType: activity.PRStateChanged,
 				oldValue:     map[string]any{"state": prev.State},
@@ -270,20 +257,43 @@ func (h *TaskHandler) syncPullRequest(ctx context.Context, conn store.GitConnect
 		}
 	}
 
+	gitCtx := auth.WithVia(ctx, auth.ViaGit)
+	feed := h.activityService.Feed(q)
+	for _, l := range logs {
+		// Links outlive a deleted task, which has nothing left to report.
+		if _, err := q.GetTaskByID(ctx, l.taskID); errors.Is(err, pgx.ErrNoRows) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		feed.Log(activity.WithoutNotifications(gitCtx), l.params())
+	}
+	if err := feed.Err(); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	feed.Notify()
+
 	for taskID := range touched {
 		h.gitAutoClose(gitCtx, taskID, baseURL)
 	}
 	return nil
 }
 
-func (h *TaskHandler) logGitActivity(ctx context.Context, a gitActivity) {
-	if err := h.activityService.LogActivity(ctx, activity.LogActivityParams{
+func (a gitActivity) params() activity.LogActivityParams {
+	return activity.LogActivityParams{
 		TaskID:       a.taskID,
 		ActivityType: a.activityType,
 		ActorID:      uuid.Nil,
 		OldValue:     a.oldValue,
 		NewValue:     a.newValue,
-	}); err != nil {
+	}
+}
+
+func (h *TaskHandler) logGitActivity(ctx context.Context, a gitActivity) {
+	if err := h.activityService.LogActivity(ctx, a.params()); err != nil {
 		log.Printf("git: failed to log %s on task %s: %v", a.activityType, a.taskID, err)
 	}
 }

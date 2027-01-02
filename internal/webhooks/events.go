@@ -23,6 +23,13 @@ const (
 	CommentCreated   = "comment.created"
 	CommentUpdated   = "comment.updated"
 	CommentDeleted   = "comment.deleted"
+	BlockerAdded     = "blocker.added"
+	BlockerRemoved   = "blocker.removed"
+	LinkAdded        = "link.added"
+	LinkRemoved      = "link.removed"
+	PRLinked         = "pull_request.linked"
+	PRUnlinked       = "pull_request.unlinked"
+	PRStateChanged   = "pull_request.state_changed"
 
 	pingEvent = "ping"
 )
@@ -31,6 +38,8 @@ const (
 var EventTypes = []string{
 	TaskCreated, TaskUpdated, TaskStateChanged, TaskDeleted, TaskMoved,
 	CommentCreated, CommentUpdated, CommentDeleted,
+	BlockerAdded, BlockerRemoved, LinkAdded, LinkRemoved,
+	PRLinked, PRUnlinked, PRStateChanged,
 }
 
 type envelope struct {
@@ -40,13 +49,16 @@ type envelope struct {
 }
 
 type eventData struct {
-	// Nil for git auto-close, which has no user behind it.
-	Actor   *person        `json:"actor"`
-	Via     string         `json:"via"`
-	Project projectRef     `json:"project"`
-	Task    any            `json:"task"`
-	Changes map[string]any `json:"changes,omitempty"`
-	Comment *comment       `json:"comment,omitempty"`
+	// Nil for changes made by a forge webhook, which have no user behind them.
+	Actor       *person        `json:"actor"`
+	Via         string         `json:"via"`
+	Project     projectRef     `json:"project"`
+	Task        any            `json:"task"`
+	Changes     map[string]any `json:"changes,omitempty"`
+	Comment     *comment       `json:"comment,omitempty"`
+	Blocker     *blocker       `json:"blocker,omitempty"`
+	Link        *link          `json:"link,omitempty"`
+	PullRequest *pullRequest   `json:"pull_request,omitempty"`
 }
 
 type person struct {
@@ -61,7 +73,7 @@ type projectRef struct {
 	Name string    `json:"name"`
 }
 
-// taskRef is all a workspace gets about a task that has left it.
+// taskRef stands in for a task the webhook may not cover: one that left the workspace, or a linked one.
 type taskRef struct {
 	ID  uuid.UUID `json:"id"`
 	Key string    `json:"key,omitempty"`
@@ -103,6 +115,28 @@ type comment struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// blocker is a blocker link as seen from the event's task, which is "blocked_by" or "blocking" Task.
+type blocker struct {
+	Relation string  `json:"relation"`
+	Task     taskRef `json:"task"`
+}
+
+type link struct {
+	ID    string `json:"id"`
+	URL   string `json:"url"`
+	Title string `json:"title"`
+}
+
+type pullRequest struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Repo     string `json:"repo"`
+	Number   int32  `json:"number"`
+	Title    string `json:"title"`
+	URL      string `json:"url"`
+	State    string `json:"state"`
+}
+
 type fromTo struct {
 	From any `json:"from"`
 	To   any `json:"to"`
@@ -138,6 +172,10 @@ type draft struct {
 	row     outboxRow
 	changes map[string]any
 	comment *activityValue
+
+	blocker     *blocker
+	link        *link
+	pullRequest *pullRequest
 }
 
 func parseValue(raw []byte) (activityValue, error) {
@@ -228,6 +266,14 @@ func fold(rows []outboxRow) ([]*draft, error) {
 				return nil, err
 			}
 			out = append(out, d)
+
+		case activity.BlockerAdded, activity.BlockerRemoved, activity.LinkAdded, activity.LinkRemoved,
+			activity.PRLinked, activity.PRUnlinked, activity.PRStateChanged:
+			d, err := linkDraft(r)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, d)
 		}
 	}
 	return out, nil
@@ -300,6 +346,74 @@ func commentDraft(r outboxRow) (*draft, error) {
 	}}, nil
 }
 
+// linkDraft covers blockers, manual links and pull requests. Removals store what was removed in old_value.
+func linkDraft(r outboxRow) (*draft, error) {
+	raw := r.NewValue
+	if len(raw) == 0 {
+		raw = r.OldValue
+	}
+	d := &draft{row: r}
+	typ := activity.ActivityType(r.ActivityType)
+	switch typ {
+	case activity.BlockerAdded, activity.BlockerRemoved:
+		var v struct {
+			ID  uuid.UUID `json:"id"`
+			Key string    `json:"task_id"`
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return nil, err
+		}
+		d.typ = BlockerAdded
+		if typ == activity.BlockerRemoved {
+			d.typ = BlockerRemoved
+		}
+		d.blocker = &blocker{Relation: r.FieldName.String, Task: taskRef{ID: v.ID, Key: v.Key}}
+
+	case activity.LinkAdded, activity.LinkRemoved:
+		var v struct {
+			ID    string `json:"link_id"`
+			URL   string `json:"url"`
+			Title string `json:"title"`
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return nil, err
+		}
+		d.typ = LinkAdded
+		if typ == activity.LinkRemoved {
+			d.typ = LinkRemoved
+		}
+		d.link = &link{ID: v.ID, URL: v.URL, Title: v.Title}
+
+	default:
+		var v struct {
+			pullRequest
+			ID string `json:"pull_request_id"`
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return nil, err
+		}
+		pr := v.pullRequest
+		pr.ID = v.ID
+		d.pullRequest = &pr
+		switch typ {
+		case activity.PRLinked:
+			d.typ = PRLinked
+		case activity.PRUnlinked:
+			d.typ = PRUnlinked
+		default:
+			d.typ = PRStateChanged
+			var before struct {
+				State string `json:"state"`
+			}
+			if err := json.Unmarshal(r.OldValue, &before); err != nil {
+				return nil, err
+			}
+			d.changes = map[string]any{"state": fromTo{before.State, pr.State}}
+		}
+	}
+	return d, nil
+}
+
 // emit stores a draft as an event with one delivery per subscribed webhook.
 func emit(ctx context.Context, q store.Querier, d *draft) error {
 	project, err := q.GetWebhookProject(ctx, d.row.ProjectID)
@@ -334,6 +448,10 @@ func emit(ctx context.Context, q store.Querier, d *draft) error {
 		Project: projectRef{ID: project.ID, Key: project.ProjectKey, Name: project.Name},
 		Task:    snapshot,
 		Changes: d.changes,
+
+		Blocker:     d.blocker,
+		Link:        d.link,
+		PullRequest: d.pullRequest,
 	}
 	if d.comment != nil {
 		if data.Comment, err = commentSnapshot(ctx, q, *d.comment); err != nil {

@@ -20,6 +20,13 @@ var webhookTypes = map[ActivityType]bool{
 	CommentCreated:  true,
 	CommentUpdated:  true,
 	CommentDeleted:  true,
+	BlockerAdded:    true,
+	BlockerRemoved:  true,
+	LinkAdded:       true,
+	LinkRemoved:     true,
+	PRLinked:        true,
+	PRUnlinked:      true,
+	PRStateChanged:  true,
 }
 
 type batchKey struct{}

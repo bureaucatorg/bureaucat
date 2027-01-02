@@ -191,21 +191,28 @@ func (h *TaskHandler) setTaskPullRequestLinked(c *echo.Context, linked bool) err
 	}
 
 	entry := activity.LogActivityParams{TaskID: task.ID, ActorID: userID}
-	var changed int64
-	if linked {
-		changed, err = h.store.RestoreTaskPullRequestByURL(ctx, store.RestoreTaskPullRequestByURLParams{TaskID: task.ID, Url: pr.Url})
-		entry.ActivityType = activity.PRLinked
-		entry.NewValue = pullRequestValue(pr, "")
-	} else {
-		changed, err = h.store.UnlinkTaskPullRequestByURL(ctx, store.UnlinkTaskPullRequestByURLParams{TaskID: task.ID, Url: pr.Url})
-		entry.ActivityType = activity.PRUnlinked
-		entry.OldValue = pullRequestValue(pr, "")
-	}
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		var changed int64
+		var err error
+		if linked {
+			changed, err = q.RestoreTaskPullRequestByURL(ctx, store.RestoreTaskPullRequestByURLParams{TaskID: task.ID, Url: pr.Url})
+			entry.ActivityType = activity.PRLinked
+			entry.NewValue = pullRequestValue(pr, "")
+		} else {
+			changed, err = q.UnlinkTaskPullRequestByURL(ctx, store.UnlinkTaskPullRequestByURLParams{TaskID: task.ID, Url: pr.Url})
+			entry.ActivityType = activity.PRUnlinked
+			entry.OldValue = pullRequestValue(pr, "")
+		}
+		if err != nil {
+			return err
+		}
+		if changed > 0 {
+			feed.Log(activity.WithoutNotifications(ctx), entry)
+		}
+		return nil
+	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update pull request link")
-	}
-	if changed > 0 {
-		h.activityService.LogActivity(activity.WithoutNotifications(ctx), entry)
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -313,11 +320,25 @@ func (h *TaskHandler) CreateTaskLink(c *echo.Context) error {
 	if count >= maxTaskLinks {
 		return echo.NewHTTPError(http.StatusBadRequest, "a task can have at most 50 links")
 	}
-	row, err := h.store.CreateTaskLink(ctx, store.CreateTaskLinkParams{
-		TaskID:    task.ID,
-		Url:       link,
-		Title:     title,
-		CreatedBy: pgtype.UUID{Bytes: userID, Valid: true},
+	var row store.TaskLink
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		var err error
+		row, err = q.CreateTaskLink(ctx, store.CreateTaskLinkParams{
+			TaskID:    task.ID,
+			Url:       link,
+			Title:     title,
+			CreatedBy: pgtype.UUID{Bytes: userID, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		feed.Log(activity.WithoutNotifications(ctx), activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.LinkAdded,
+			ActorID:      userID,
+			NewValue:     map[string]any{"link_id": row.ID.String(), "url": row.Url, "title": row.Title},
+		})
+		return nil
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return echo.NewHTTPError(http.StatusConflict, "this link is already on the task")
@@ -325,13 +346,6 @@ func (h *TaskHandler) CreateTaskLink(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add link")
 	}
-
-	h.activityService.LogActivity(activity.WithoutNotifications(ctx), activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.LinkAdded,
-		ActorID:      userID,
-		NewValue:     map[string]any{"link_id": row.ID.String(), "url": row.Url, "title": row.Title},
-	})
 	return c.JSON(http.StatusCreated, TaskLinkResponse{ID: row.ID, URL: row.Url, Title: row.Title, CreatedAt: row.CreatedAt.Time})
 }
 
@@ -363,15 +377,21 @@ func (h *TaskHandler) DeleteTaskLink(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "link not found")
 	}
-	if err := h.store.DeleteTaskLink(ctx, store.DeleteTaskLinkParams{ID: linkID, TaskID: task.ID}); err != nil {
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		if err := q.DeleteTaskLink(ctx, store.DeleteTaskLinkParams{ID: linkID, TaskID: task.ID}); err != nil {
+			return err
+		}
+		feed.Log(activity.WithoutNotifications(ctx), activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.LinkRemoved,
+			ActorID:      userID,
+			OldValue:     map[string]any{"link_id": link.ID.String(), "url": link.Url, "title": link.Title},
+		})
+		return nil
+	})
+	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to remove link")
 	}
-	h.activityService.LogActivity(activity.WithoutNotifications(ctx), activity.LogActivityParams{
-		TaskID:       task.ID,
-		ActivityType: activity.LinkRemoved,
-		ActorID:      userID,
-		OldValue:     map[string]any{"link_id": link.ID.String(), "url": link.Url, "title": link.Title},
-	})
 	return c.NoContent(http.StatusNoContent)
 }
 

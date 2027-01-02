@@ -43,6 +43,17 @@ type hookEvent struct {
 		Comment *struct {
 			Content string `json:"content"`
 		} `json:"comment"`
+		Blocker *struct {
+			Relation string         `json:"relation"`
+			Task     map[string]any `json:"task"`
+		} `json:"blocker"`
+		Link *struct {
+			URL string `json:"url"`
+		} `json:"link"`
+		PullRequest *struct {
+			Number int    `json:"number"`
+			State  string `json:"state"`
+		} `json:"pull_request"`
 	} `json:"data"`
 }
 
@@ -113,6 +124,8 @@ func (r *receiver) wait(t *testing.T, typ string, n int) {
 var allWebhookEvents = []string{
 	"task.created", "task.updated", "task.state_changed", "task.deleted", "task.moved",
 	"comment.created", "comment.updated", "comment.deleted",
+	"blocker.added", "blocker.removed", "link.added", "link.removed",
+	"pull_request.linked", "pull_request.unlinked", "pull_request.state_changed",
 }
 
 func newWebhook(t *testing.T, p project, r *receiver, extra map[string]any) webhook {
@@ -173,6 +186,85 @@ func TestWebhookTaskLifecycle(t *testing.T) {
 
 	if n := len(r.ofType("task.updated")); n != 1 {
 		t.Fatalf("got %d task.updated events, want 1", n)
+	}
+}
+
+func TestWebhookBlockersAndLinks(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	other := newProjectIn(t, p.WorkspaceKey, p.WorkspaceID)
+	r, scoped := newReceiver(t), newReceiver(t)
+	newWebhook(t, p, r, nil)
+	newWebhook(t, p, scoped, map[string]any{"project_scope": "only", "project_ids": []uuid.UUID{p.ID}})
+
+	tk := env.admin.createTask(t, p, map[string]any{"title": "Ship"})
+	dep := env.admin.createTask(t, other, map[string]any{"title": "Dependency"})
+	blockers := p.path("/tasks/%d/blockers", tk.TaskNumber)
+	env.admin.must(t, http.MethodPost, blockers, blockedBy(dep.ID), http.StatusOK, nil)
+	env.admin.must(t, http.MethodPost, blockers, blockedBy(dep.ID), http.StatusOK, nil)
+	env.admin.must(t, http.MethodDelete, blockers+"/"+dep.ID.String(), nil, http.StatusOK, nil)
+	links := p.path("/tasks/%d/links", tk.TaskNumber)
+	var link struct {
+		ID uuid.UUID `json:"id"`
+	}
+	env.admin.must(t, http.MethodPost, links, map[string]string{"url": "https://example.com/spec"}, http.StatusCreated, &link)
+	env.admin.expect(t, http.MethodPost, links, map[string]string{"url": "https://example.com/spec"}, http.StatusConflict)
+	env.admin.expect(t, http.MethodDelete, links+"/"+link.ID.String(), nil, http.StatusNoContent)
+
+	r.wait(t, "blocker.added", 2)
+	r.wait(t, "blocker.removed", 2)
+	scoped.wait(t, "blocker.added", 1)
+	scoped.wait(t, "blocker.removed", 1)
+	scoped.wait(t, "link.added", 1)
+	scoped.wait(t, "link.removed", 1)
+
+	relations := map[any]string{}
+	for _, e := range r.ofType("blocker.added") {
+		relations[e.Data.Task["key"]] = e.Data.Blocker.Relation
+	}
+	if len(relations) != 2 || relations[tk.TaskID] != "blocked_by" || relations[dep.TaskID] != "blocking" {
+		t.Fatalf("blocker.added: got relations %v", relations)
+	}
+	added := scoped.ofType("blocker.added")
+	if len(added) != 1 || added[0].Data.Task["key"] != tk.TaskID {
+		t.Fatalf("scoped webhook got %+v, want only its own project's task", added)
+	}
+	if b := added[0].Data.Blocker.Task; b["key"] != dep.TaskID || b["title"] != nil {
+		t.Fatalf("blocker: got %v, want the other task's key and no title", b)
+	}
+	if got := scoped.ofType("link.added"); len(got) != 1 || got[0].Data.Link.URL != "https://example.com/spec" {
+		t.Fatalf("link.added: got %+v", got)
+	}
+}
+
+func TestWebhookPullRequests(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	conn := newGitHubConnection(t, p)
+	r := newReceiver(t)
+	newWebhook(t, p, r, nil)
+	tk := env.admin.createTask(t, p, map[string]any{})
+	t0 := time.Now().Add(-time.Hour)
+	send := func(title, state string, merged bool, at time.Time) {
+		t.Helper()
+		if s := sendGitHubPR(t, conn, githubEvent{Number: 5, Title: title, Branch: "b", State: state, Merged: merged, At: at}); s != http.StatusOK {
+			t.Fatalf("git webhook: %d", s)
+		}
+	}
+	send(tk.TaskID, "open", false, t0)
+	send(tk.TaskID, "closed", true, t0.Add(time.Minute))
+	send("No key", "closed", true, t0.Add(2*time.Minute))
+	r.wait(t, "pull_request.linked", 1)
+	r.wait(t, "pull_request.state_changed", 1)
+	r.wait(t, "pull_request.unlinked", 1)
+
+	// The task is still open and auto-close is off, so only the event tells receivers about the merge.
+	got := r.ofType("pull_request.state_changed")[0].Data
+	if got.Actor != nil || got.Task["key"] != tk.TaskID || got.PullRequest.Number != 5 || got.PullRequest.State != "merged" {
+		t.Fatalf("pull_request.state_changed: got %+v", got)
+	}
+	if c := got.Changes["state"]; c["from"] != "open" || c["to"] != "merged" {
+		t.Fatalf("pull_request.state_changed: got changes %v", c)
 	}
 }
 

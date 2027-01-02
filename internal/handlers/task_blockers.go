@@ -322,13 +322,17 @@ func (h *TaskHandler) AddTaskBlockers(c *echo.Context) error {
 		}
 	}
 
+	feed := h.activityService.Feed(q)
+	for _, other := range added {
+		logBlockerActivity(ctx, feed, activity.BlockerAdded, task, other, req.Relation, userID)
+	}
+	if err := feed.Err(); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add blockers")
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add blockers")
 	}
-
-	for _, other := range added {
-		h.logBlockerActivity(ctx, activity.BlockerAdded, task, other, req.Relation, userID)
-	}
+	feed.Notify()
 
 	return c.JSON(http.StatusOK, map[string]int{"added": len(added)})
 }
@@ -367,23 +371,30 @@ func (h *TaskHandler) RemoveTaskBlocker(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "task not found")
 	}
 
-	removed, err := h.store.RemoveTaskBlockerLink(ctx, store.RemoveTaskBlockerLinkParams{
-		AID: task.ID,
-		BID: other.ID,
+	var removed []store.RemoveTaskBlockerLinkRow
+	err = inActivityTx(ctx, h.pool, h.activityService, func(q *store.Queries, feed *activity.Feed) error {
+		var err error
+		removed, err = q.RemoveTaskBlockerLink(ctx, store.RemoveTaskBlockerLinkParams{
+			AID: task.ID,
+			BID: other.ID,
+		})
+		if err != nil {
+			return err
+		}
+		for _, r := range removed {
+			relation := blockerRelationBlocking
+			if r.TaskID == task.ID {
+				relation = blockerRelationBlockedBy
+			}
+			logBlockerActivity(ctx, feed, activity.BlockerRemoved, task, other, relation, userID)
+		}
+		return nil
 	})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to remove blocker")
 	}
 	if len(removed) == 0 {
 		return echo.NewHTTPError(http.StatusNotFound, "link not found")
-	}
-
-	for _, r := range removed {
-		relation := blockerRelationBlocking
-		if r.TaskID == task.ID {
-			relation = blockerRelationBlockedBy
-		}
-		h.logBlockerActivity(ctx, activity.BlockerRemoved, task, other, relation, userID)
 	}
 
 	return c.JSON(http.StatusOK, MessageResponse{Message: "blocker removed"})
@@ -413,7 +424,7 @@ func blockerPair(taskID, otherID uuid.UUID, relation string) (uuid.UUID, uuid.UU
 
 // logBlockerActivity records the link change on both tasks, each from its own
 // point of view (field_name is the relation as seen from that task).
-func (h *TaskHandler) logBlockerActivity(ctx context.Context, t activity.ActivityType, task store.GetTaskByProjectAndNumberRow, other store.GetBlockerTaskRefRow, relation string, actorID uuid.UUID) {
+func logBlockerActivity(ctx context.Context, feed *activity.Feed, t activity.ActivityType, task store.GetTaskByProjectAndNumberRow, other store.GetBlockerTaskRefRow, relation string, actorID uuid.UUID) {
 	inverse := blockerRelationBlockedBy
 	if relation == blockerRelationBlockedBy {
 		inverse = blockerRelationBlocking
@@ -446,7 +457,7 @@ func (h *TaskHandler) logBlockerActivity(ctx context.Context, t activity.Activit
 		} else {
 			params.OldValue = s.ref
 		}
-		h.activityService.LogActivity(ctx, params)
+		feed.Log(ctx, params)
 	}
 }
 

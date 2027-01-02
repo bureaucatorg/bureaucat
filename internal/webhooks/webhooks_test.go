@@ -216,6 +216,34 @@ func TestFoldDeleteWins(t *testing.T) {
 	}
 }
 
+func TestFoldLinks(t *testing.T) {
+	other := uuid.New()
+	blockerRow := row(activity.BlockerRemoved, "web", "blocked_by", map[string]any{"id": other, "task_id": "OPS-7", "title": "Secret"}, nil)
+	pr := map[string]any{"pull_request_id": "pr-1", "provider": "github", "repo": "acme/api", "number": 4, "title": "Login", "url": "https://x/4", "state": "merged"}
+	types, drafts := foldTypes(t,
+		blockerRow,
+		row(activity.LinkAdded, "web", "", nil, map[string]any{"link_id": "l-1", "url": "https://x", "title": "Spec"}),
+		row(activity.PRUnlinked, "git", "", pr, nil),
+		row(activity.PRStateChanged, "git", "", map[string]any{"state": "open"}, pr),
+	)
+	if !reflect.DeepEqual(types, []string{BlockerRemoved, LinkAdded, PRUnlinked, PRStateChanged}) {
+		t.Fatalf("got %v", types)
+	}
+	if want := (blocker{Relation: "blocked_by", Task: taskRef{ID: other, Key: "OPS-7"}}); *drafts[0].blocker != want {
+		t.Errorf("blocker: got %+v, want %+v", *drafts[0].blocker, want)
+	}
+	if want := (link{ID: "l-1", URL: "https://x", Title: "Spec"}); *drafts[1].link != want {
+		t.Errorf("link: got %+v, want %+v", *drafts[1].link, want)
+	}
+	want := pullRequest{ID: "pr-1", Provider: "github", Repo: "acme/api", Number: 4, Title: "Login", URL: "https://x/4", State: "merged"}
+	if *drafts[2].pullRequest != want || *drafts[3].pullRequest != want {
+		t.Errorf("pull request: got %+v and %+v, want %+v", *drafts[2].pullRequest, *drafts[3].pullRequest, want)
+	}
+	if got := drafts[3].changes["state"]; got != (fromTo{"open", "merged"}) {
+		t.Errorf("state change: got %+v", got)
+	}
+}
+
 func TestActiveSecrets(t *testing.T) {
 	prev := pgtype.Text{String: "old", Valid: true}
 	at := func(d time.Duration) pgtype.Timestamptz { return pgtype.Timestamptz{Time: time.Now().Add(d), Valid: true} }
