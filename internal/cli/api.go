@@ -76,6 +76,8 @@ func paramFlag(p assistant.Param) cli.Flag {
 	switch p.Type {
 	case "integer":
 		return &cli.IntFlag{Name: kebab(p.Name), Usage: usage, Required: p.Required}
+	case "number":
+		return &cli.FloatFlag{Name: kebab(p.Name), Usage: usage, Required: p.Required}
 	case "boolean":
 		return &cli.BoolFlag{Name: kebab(p.Name), Usage: usage, Required: p.Required}
 	case "string[]", "integer[]":
@@ -97,6 +99,8 @@ func toolArgs(cmd *cli.Command, params []assistant.Param) (map[string]any, error
 		switch p.Type {
 		case "integer":
 			args[p.Name] = cmd.Int(name)
+		case "number":
+			args[p.Name] = cmd.Float(name)
 		case "boolean":
 			args[p.Name] = cmd.Bool(name)
 		case "string[]":

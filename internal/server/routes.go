@@ -184,6 +184,12 @@ func (s *Server) registerRoutes() {
 			workspaceGroup.GET("/members/:userId/projects", s.workspaceHandler.ListMemberProjects, wsAdmin)
 			workspaceGroup.DELETE("/members/:userId", s.workspaceHandler.RemoveMember, wsAdmin)
 
+			// Template fields shared by the workspace's projects
+			workspaceGroup.GET("/shared_fields", s.workspaceHandler.ListSharedFields)
+			workspaceGroup.POST("/shared_fields", s.workspaceHandler.CreateSharedField, wsAdmin)
+			workspaceGroup.PUT("/shared_fields/:fieldId", s.workspaceHandler.UpdateSharedField, wsAdmin)
+			workspaceGroup.DELETE("/shared_fields/:fieldId", s.workspaceHandler.DeleteSharedField, wsAdmin)
+
 			// Git connections expose webhook secrets, so PATs are refused.
 			if s.taskHandler != nil {
 				gitGroup := workspaceGroup.Group("/git/connections", auth.RejectPAT(), wsAdmin)

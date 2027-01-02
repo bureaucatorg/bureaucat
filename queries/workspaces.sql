@@ -165,7 +165,8 @@ LIMIT 20;
 -- name: ListWorkspaceMembers :many
 -- Admins first, then by name. A NULL page_size returns every match.
 SELECT wm.id, wm.workspace_id, wm.user_id, wm.joined_at, wm.role,
-       u.username, u.email, u.first_name, u.last_name, u.avatar_url
+       u.username, u.email, u.first_name, u.last_name, u.avatar_url,
+       (u.deactivated_at IS NOT NULL)::boolean AS deactivated
 FROM workspace_members wm
 JOIN users u ON wm.user_id = u.id
 WHERE wm.workspace_id = sqlc.arg('workspace_id')::uuid

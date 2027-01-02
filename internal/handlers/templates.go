@@ -50,6 +50,8 @@ type TemplateField struct {
 	Multiple bool     `json:"multiple,omitempty"`
 	Min      *float64 `json:"min,omitempty"`
 	Max      *float64 `json:"max,omitempty"`
+	// SharedFieldID links to a workspace shared field, which then sets everything but key and show_if.
+	SharedFieldID *uuid.UUID `json:"shared_field_id,omitempty"`
 	// ShowIf hides the field unless an earlier field's answer matches.
 	ShowIf *FieldCondition `json:"show_if,omitempty"`
 }
@@ -253,6 +255,7 @@ func hasUserField(fields []TemplateField) bool {
 }
 
 // checkFieldUsers ensures every user offered by a user field is a project member.
+// Shared fields list workspace members; those outside the project just aren't offered.
 func checkFieldUsers(ctx context.Context, q store.Querier, projectID uuid.UUID, fields []TemplateField) error {
 	if !hasUserField(fields) {
 		return nil
@@ -266,7 +269,7 @@ func checkFieldUsers(ctx context.Context, q store.Querier, projectID uuid.UUID, 
 		ids[m.UserID.String()] = true
 	}
 	for _, f := range fields {
-		if f.Type != FieldUser {
+		if f.Type != FieldUser || f.SharedFieldID != nil {
 			continue
 		}
 		for _, id := range f.Options {
@@ -699,11 +702,14 @@ func (h *ProjectHandler) CreateTemplate(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	fields, err := normalizeTemplateFields(req.Fields)
+	tx, err := h.pool.Begin(ctx)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create template")
 	}
-	if err := checkFieldUsers(ctx, h.store, projectID, fields); err != nil {
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
+	fields, err := prepareTemplateFields(ctx, q, projectID, req.Fields)
+	if err != nil {
 		return err
 	}
 	if req.DefaultLabels == nil {
@@ -712,7 +718,7 @@ func (h *ProjectHandler) CreateTemplate(c *echo.Context) error {
 	if req.DefaultAssignees == nil {
 		req.DefaultAssignees = []uuid.UUID{}
 	}
-	if err := checkTemplateDefaults(ctx, h.store, projectID, req.DefaultPriority, req.DefaultLabels, req.DefaultAssignees); err != nil {
+	if err := checkTemplateDefaults(ctx, q, projectID, req.DefaultPriority, req.DefaultLabels, req.DefaultAssignees); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	if err := validateEstimate(req.DefaultEstimate); err != nil {
@@ -720,7 +726,7 @@ func (h *ProjectHandler) CreateTemplate(c *echo.Context) error {
 	}
 	fieldsJSON, _ := json.Marshal(fields)
 
-	t, err := h.store.CreateTaskTemplate(ctx, store.CreateTaskTemplateParams{
+	t, err := q.CreateTaskTemplate(ctx, store.CreateTaskTemplateParams{
 		ProjectID:        projectID,
 		Name:             req.Name,
 		Title:            req.Title,
@@ -733,6 +739,9 @@ func (h *ProjectHandler) CreateTemplate(c *echo.Context) error {
 		DefaultAssignees: req.DefaultAssignees,
 	})
 	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create template")
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create template")
 	}
 	return c.JSON(http.StatusCreated, toTemplateResponse(t))
@@ -773,13 +782,16 @@ func (h *ProjectHandler) UpdateTemplate(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update template")
+	}
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
 	var fieldsJSON []byte
 	if req.Fields != nil {
-		fields, err := normalizeTemplateFields(*req.Fields)
+		fields, err := prepareTemplateFields(ctx, q, projectID, *req.Fields)
 		if err != nil {
-			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
-		}
-		if err := checkFieldUsers(ctx, h.store, projectID, fields); err != nil {
 			return err
 		}
 		fieldsJSON, _ = json.Marshal(fields)
@@ -791,14 +803,14 @@ func (h *ProjectHandler) UpdateTemplate(c *echo.Context) error {
 	if req.DefaultAssignees != nil {
 		assignees = append([]uuid.UUID{}, *req.DefaultAssignees...)
 	}
-	if err := checkTemplateDefaults(ctx, h.store, projectID, req.DefaultPriority.Value, labels, assignees); err != nil {
+	if err := checkTemplateDefaults(ctx, q, projectID, req.DefaultPriority.Value, labels, assignees); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	if err := validateEstimate(req.DefaultEstimate.Value); err != nil {
 		return err
 	}
 
-	t, err := h.store.UpdateTaskTemplate(ctx, store.UpdateTaskTemplateParams{
+	t, err := q.UpdateTaskTemplate(ctx, store.UpdateTaskTemplateParams{
 		ID:                 existing.ID,
 		Name:               stringToPgtypeText(req.Name),
 		Title:              stringToPgtypeText(req.Title),
@@ -812,6 +824,9 @@ func (h *ProjectHandler) UpdateTemplate(c *echo.Context) error {
 		DefaultAssignees:   assignees,
 	})
 	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update template")
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update template")
 	}
 	return c.JSON(http.StatusOK, toTemplateResponse(t))

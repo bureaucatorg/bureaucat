@@ -1,7 +1,7 @@
 import type {
   ConditionOp,
   EditableTemplateField,
-  ProjectMember,
+  MemberOption,
   TemplateField,
   TemplateFieldType,
   TemplateFieldValue,
@@ -56,12 +56,15 @@ export function choicesOf(field: EditableTemplateField): string[] {
   return field.type === "user" ? field.users : parseOptions(field.optionsText);
 }
 
+// Shared fields list workspace members, so they are left as they are.
 export function dropFormerMembers(
   fields: EditableTemplateField[],
-  members: ProjectMember[]
+  members: MemberOption[]
 ): EditableTemplateField[] {
   const ids = new Set(members.map((m) => m.user_id));
-  return fields.map((f) => (f.type === "user" ? { ...f, users: f.users.filter((id) => ids.has(id)) } : f));
+  return fields.map((f) =>
+    f.type === "user" && !f.sharedFieldId ? { ...f, users: f.users.filter((id) => ids.has(id)) } : f
+  );
 }
 
 export function opNeedsValue(op: ConditionOp): boolean {

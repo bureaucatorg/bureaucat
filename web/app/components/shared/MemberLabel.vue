@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { ProjectMember } from "~/types";
+import type { MemberOption } from "~/types";
 
-defineProps<{ member: ProjectMember }>();
+defineProps<{ member: MemberOption }>();
 </script>
 
 <template>

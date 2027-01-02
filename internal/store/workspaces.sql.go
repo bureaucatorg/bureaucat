@@ -604,7 +604,8 @@ func (q *Queries) ListWorkspaceMemberProjects(ctx context.Context, arg ListWorks
 
 const listWorkspaceMembers = `-- name: ListWorkspaceMembers :many
 SELECT wm.id, wm.workspace_id, wm.user_id, wm.joined_at, wm.role,
-       u.username, u.email, u.first_name, u.last_name, u.avatar_url
+       u.username, u.email, u.first_name, u.last_name, u.avatar_url,
+       (u.deactivated_at IS NOT NULL)::boolean AS deactivated
 FROM workspace_members wm
 JOIN users u ON wm.user_id = u.id
 WHERE wm.workspace_id = $1::uuid
@@ -634,6 +635,7 @@ type ListWorkspaceMembersRow struct {
 	FirstName   string             `json:"first_name"`
 	LastName    string             `json:"last_name"`
 	AvatarUrl   pgtype.Text        `json:"avatar_url"`
+	Deactivated bool               `json:"deactivated"`
 }
 
 // Admins first, then by name. A NULL page_size returns every match.
@@ -662,6 +664,7 @@ func (q *Queries) ListWorkspaceMembers(ctx context.Context, arg ListWorkspaceMem
 			&i.FirstName,
 			&i.LastName,
 			&i.AvatarUrl,
+			&i.Deactivated,
 		); err != nil {
 			return nil, err
 		}

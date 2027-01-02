@@ -191,8 +191,8 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		srv.notificationService = notifier.NewService(srv.store)
 
 		// Initialize workspace, project and task handlers
-		srv.workspaceHandler = handlers.NewWorkspaceHandler(srv.store)
-		srv.projectHandler = handlers.NewProjectHandler(srv.store)
+		srv.workspaceHandler = handlers.NewWorkspaceHandler(srv.store, srv.pool)
+		srv.projectHandler = handlers.NewProjectHandler(srv.store, srv.pool)
 		canvasService, err := canvas.NewService(srv.store, srv.pool)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create canvas service: %w", err)

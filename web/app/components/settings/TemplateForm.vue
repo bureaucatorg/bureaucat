@@ -11,6 +11,7 @@ import type {
 } from "~/types";
 import { mdToHtml } from "~/utils/markdown";
 import { choicesOf, conditionProblem, dropFormerMembers, hasChoices, opNeedsValue } from "~/utils/templateConditions";
+import { editableField, fieldDefinition } from "~/utils/templateFields";
 import { ESTIMATE_MAX, parseEstimateInput } from "~/types";
 
 const props = defineProps<{
@@ -38,17 +39,9 @@ const priorities = [
 function toEditable(f: TemplateField, i: number, all: TemplateField[]): EditableTemplateField {
   const cond = f.show_if;
   return {
-    uid: `${f.key}-${i}`,
+    ...editableField(f, `${f.key}-${i}`),
     key: f.key,
-    label: f.label,
-    type: f.type,
-    description: f.description ?? "",
-    required: f.required,
-    optionsText: f.type === "select" ? (f.options ?? []).join("\n") : "",
-    users: f.type === "user" ? [...(f.options ?? [])] : [],
-    multiple: !!f.multiple,
-    min: f.min != null ? String(f.min) : "",
-    max: f.max != null ? String(f.max) : "",
+    sharedFieldId: f.shared_field_id ?? null,
     showIf: cond
       ? {
           field: `${cond.field}-${all.findIndex((o) => o.key === cond.field)}`,
@@ -70,11 +63,6 @@ function slugify(label: string) {
   );
 }
 
-function toNumber(v: string | number) {
-  const s = String(v).trim();
-  return s === "" || !Number.isFinite(Number(s)) ? undefined : Number(s);
-}
-
 function fromEditable(list: EditableTemplateField[]): TemplateField[] {
   const used = new Set<string>();
   const keys = new Map<string, string>();
@@ -85,20 +73,12 @@ function fromEditable(list: EditableTemplateField[]): TemplateField[] {
     used.add(key);
     keys.set(f.uid, key);
   }
-  return list.map((f) => {
-    return {
-      key: keys.get(f.uid)!,
-      label: f.label.trim(),
-      type: f.type,
-      description: f.description.trim() || undefined,
-      required: f.required,
-      options: hasChoices(f.type) ? choicesOf(f) : undefined,
-      multiple: hasChoices(f.type) ? f.multiple : undefined,
-      min: f.type === "number" ? toNumber(f.min) : undefined,
-      max: f.type === "number" ? toNumber(f.max) : undefined,
-      show_if: toCondition(f, list, keys),
-    };
-  });
+  return list.map((f) => ({
+    ...fieldDefinition(f),
+    key: keys.get(f.uid)!,
+    shared_field_id: f.sharedFieldId ?? undefined,
+    show_if: toCondition(f, list, keys),
+  }));
 }
 
 function toCondition(

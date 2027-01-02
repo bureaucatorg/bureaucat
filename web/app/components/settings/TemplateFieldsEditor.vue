@@ -1,42 +1,51 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-vue-next";
-import type { EditableTemplateField, ProjectMember, TemplateFieldType } from "~/types";
-import { dropFormerMembers, hasChoices } from "~/utils/templateConditions";
+import { Link2, Plus, Unlink } from "lucide-vue-next";
+import { toast } from "vue-sonner";
+import type { EditableTemplateField, ProjectMember, SharedField } from "~/types";
+import { dropFormerMembers } from "~/utils/templateConditions";
+import { blankField, editableField, fieldDefinition, fieldSummary } from "~/utils/templateFields";
 
 const props = defineProps<{ members: ProjectMember[]; disabled?: boolean }>();
 
 const fields = defineModel<EditableTemplateField[]>({ required: true });
 
+const { currentProject } = useProjects();
+const { workspaces } = useWorkspaces();
+const { listSharedFields } = useSharedFields();
+
 const knownFields = computed(() => dropFormerMembers(fields.value, props.members));
 
-const fieldTypes: { value: TemplateFieldType; label: string }[] = [
-  { value: "text", label: "Short text" },
-  { value: "textarea", label: "Long text" },
-  { value: "number", label: "Number" },
-  { value: "select", label: "Select" },
-  { value: "user", label: "Users" },
-];
+const sharedFields = ref<SharedField[]>([]);
+const workspaceKey = computed(
+  () => workspaces.value.find((w) => w.id === currentProject.value?.workspace_id)?.workspace_key
+);
+const unusedSharedFields = computed(() => {
+  const used = new Set(fields.value.map((f) => f.sharedFieldId));
+  return sharedFields.value.filter((s) => !used.has(s.id));
+});
+
+watch(
+  workspaceKey,
+  async (key) => {
+    sharedFields.value = [];
+    if (!key) return;
+    const result = await listSharedFields(key);
+    if (key !== workspaceKey.value) return;
+    if (result.success) sharedFields.value = result.data ?? [];
+    else toast.error(result.error || "Failed to load shared fields");
+  },
+  { immediate: true }
+);
 
 let seq = 0;
+const newUid = () => `new-${Date.now()}-${seq++}`;
 
 function addField() {
-  fields.value = [
-    ...fields.value,
-    {
-      uid: `new-${Date.now()}-${seq++}`,
-      key: "",
-      label: "",
-      type: "text",
-      description: "",
-      required: true,
-      optionsText: "",
-      users: [],
-      multiple: false,
-      min: "",
-      max: "",
-      showIf: null,
-    },
-  ];
+  fields.value = [...fields.value, blankField(newUid())];
+}
+
+function addSharedField(s: SharedField) {
+  fields.value = [...fields.value, { ...editableField(s, newUid()), sharedFieldId: s.id }];
 }
 
 function removeField(i: number) {
@@ -58,122 +67,88 @@ function move(i: number, dir: -1 | 1) {
       v-for="(f, i) in fields"
       :key="f.uid"
       class="space-y-3 rounded-md border p-3"
+      :class="f.sharedFieldId && 'bg-muted/30'"
     >
-      <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Input
-          v-model="f.label"
-          placeholder="Field label, e.g. RAM (GB)"
-          class="h-8 flex-1"
-          :disabled="disabled"
-        />
-        <div class="flex items-center gap-2">
-          <Select v-model="f.type" :disabled="disabled">
-            <SelectTrigger class="h-8 w-32">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="t in fieldTypes" :key="t.value" :value="t.value">
-                {{ t.label }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <label class="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Switch v-model:checked="f.required" :disabled="disabled" />
-            Required
-          </label>
-          <div class="ml-auto flex items-center sm:ml-0">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="size-7"
-              aria-label="Move up"
-              :disabled="disabled || i === 0"
-              @click="move(i, -1)"
-            >
-              <ArrowUp class="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="size-7"
-              aria-label="Move down"
-              :disabled="disabled || i === fields.length - 1"
-              @click="move(i, 1)"
-            >
-              <ArrowDown class="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="size-7 text-destructive hover:text-destructive"
-              aria-label="Remove field"
-              :disabled="disabled"
-              @click="removeField(i)"
-            >
-              <Trash2 class="size-3.5" />
-            </Button>
+      <div v-if="f.sharedFieldId" class="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <span class="truncate text-sm font-medium">{{ f.label }}</span>
+            <Badge variant="secondary" class="shrink-0 gap-1">
+              <Link2 class="size-3" />
+              Shared
+            </Badge>
           </div>
+          <p class="text-xs text-muted-foreground">{{ fieldSummary(fieldDefinition(f)) }}</p>
         </div>
-      </div>
-
-      <Input
-        v-model="f.description"
-        placeholder="Help text (optional)"
-        class="h-8"
-        :disabled="disabled"
-      />
-
-      <div v-if="hasChoices(f.type)" class="space-y-2">
-        <div v-if="f.type === 'user'" class="space-y-1.5">
-          <p class="text-xs text-muted-foreground">
-            People can only pick from these users. Whoever is picked gets mentioned on the task.
-          </p>
-          <MemberTokenSelect
-            v-model="f.users"
-            :members="members"
+        <div class="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-7 text-muted-foreground"
+            title="Turn into a normal field that no longer follows the workspace"
             :disabled="disabled"
-            placeholder="Add users to choose from..."
+            @click="f.sharedFieldId = null"
+          >
+            <Unlink class="size-3.5" />
+            Detach
+          </Button>
+          <TemplateFieldActions
+            :first="i === 0"
+            :last="i === fields.length - 1"
+            :disabled="disabled"
+            @move="(dir) => move(i, dir)"
+            @remove="removeField(i)"
           />
         </div>
-        <Textarea
-          v-else
-          v-model="f.optionsText"
-          placeholder="One option per line"
-          rows="3"
-          :disabled="disabled"
-        />
-        <label class="flex items-center gap-2 text-xs text-muted-foreground">
-          <Checkbox v-model="f.multiple" :disabled="disabled" />
-          Allow multiple
-        </label>
       </div>
 
-      <div v-if="f.type === 'number'" class="grid grid-cols-2 gap-2">
-        <Input
-          v-model="f.min"
-          type="number"
-          placeholder="Min (optional)"
-          class="h-8"
-          :disabled="disabled"
-        />
-        <Input
-          v-model="f.max"
-          type="number"
-          placeholder="Max (optional)"
-          class="h-8"
-          :disabled="disabled"
-        />
-      </div>
+      <TemplateFieldInputs v-else :model-value="f" :members="members" :disabled="disabled">
+        <template #actions>
+          <TemplateFieldActions
+            :first="i === 0"
+            :last="i === fields.length - 1"
+            :disabled="disabled"
+            @move="(dir) => move(i, dir)"
+            @remove="removeField(i)"
+          />
+        </template>
+      </TemplateFieldInputs>
 
       <TemplateFieldCondition v-model="f.showIf" :fields="knownFields" :index="i" :members="members" :disabled="disabled" />
     </div>
 
-    <Button type="button" variant="outline" size="sm" :disabled="disabled" @click="addField">
-      <Plus class="mr-1.5 size-4" />
-      Add field
-    </Button>
+    <div class="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" size="sm" :disabled="disabled" @click="addField">
+        <Plus class="mr-1.5 size-4" />
+        Add field
+      </Button>
+      <SearchableSelect
+        :items="unusedSharedFields"
+        :get-search-text="(s) => s.label"
+        :get-key="(s) => s.id"
+        placeholder="Search shared fields..."
+        :empty-text="
+          sharedFields.length
+            ? 'No shared fields left to add'
+            : 'No shared fields yet. Workspace admins add them in the workspace settings.'
+        "
+        content-class="w-72 max-w-[calc(100vw-2rem)]"
+        @select="addSharedField"
+      >
+        <template #trigger>
+          <Button type="button" variant="outline" size="sm" :disabled="disabled">
+            <Link2 class="mr-1.5 size-4" />
+            Add shared field
+          </Button>
+        </template>
+        <template #option="{ item }">
+          <span class="min-w-0">
+            <span class="block truncate">{{ item.label }}</span>
+            <span class="block truncate text-xs text-muted-foreground">{{ fieldSummary(item) }}</span>
+          </span>
+        </template>
+      </SearchableSelect>
+    </div>
   </div>
 </template>

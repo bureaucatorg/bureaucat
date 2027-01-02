@@ -61,6 +61,10 @@ var patRoutes = map[string][]PATNeed{
 	"DELETE /api/v1/workspaces/{}/members/{}":       canWrite(PATWorkspaces),
 	"PATCH /api/v1/workspaces/{}/members/{}":        canWrite(PATWorkspaces),
 	"GET /api/v1/workspaces/{}/members/{}/projects": canRead(PATWorkspaces),
+	"GET /api/v1/workspaces/{}/shared_fields":       canRead(PATWorkspaces),
+	"POST /api/v1/workspaces/{}/shared_fields":      canWrite(PATWorkspaces),
+	"PUT /api/v1/workspaces/{}/shared_fields/{}":    canWrite(PATWorkspaces),
+	"DELETE /api/v1/workspaces/{}/shared_fields/{}": canWrite(PATWorkspaces),
 
 	"GET /api/v1/projects":          canRead(PATProjects),
 	"POST /api/v1/projects":         canWrite(PATProjects),

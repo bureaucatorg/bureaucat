@@ -33,6 +33,7 @@ export interface WorkspaceMember {
   avatar_url?: string;
   role: WorkspaceRole;
   joined_at: string;
+  deactivated?: boolean;
 }
 
 // A project membership that removing the user from the workspace deletes.

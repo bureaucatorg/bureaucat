@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
 	"bureaucat/internal/auth"
@@ -20,12 +21,14 @@ import (
 // ProjectHandler handles project-related endpoints.
 type ProjectHandler struct {
 	store store.Querier
+	pool  *pgxpool.Pool
 }
 
 // NewProjectHandler creates a new project handler.
-func NewProjectHandler(store store.Querier) *ProjectHandler {
+func NewProjectHandler(store store.Querier, pool *pgxpool.Pool) *ProjectHandler {
 	return &ProjectHandler{
 		store: store,
+		pool:  pool,
 	}
 }
 
@@ -660,12 +663,26 @@ func (h *ProjectHandler) MoveProjectToWorkspace(c *echo.Context) error {
 		}
 	}
 
-	updated, err := h.store.MoveProjectToWorkspace(ctx, store.MoveProjectToWorkspaceParams{
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to move project")
+	}
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
+	updated, err := q.MoveProjectToWorkspace(ctx, store.MoveProjectToWorkspaceParams{
 		ProjectID:   project.ID,
 		WorkspaceID: workspace.ID,
 		AddMembers:  req.MissingMembers == "add",
 	})
 	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to move project")
+	}
+	if project.WorkspaceID != workspace.ID {
+		if err := unlinkProjectTemplates(ctx, q, project.ID); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to move project")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to move project")
 	}
 

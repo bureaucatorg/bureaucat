@@ -137,8 +137,7 @@ export interface FieldCondition {
   values?: string[];
 }
 
-export interface TemplateField {
-  key: string;
+export interface SharedFieldDefinition {
   label: string;
   type: TemplateFieldType;
   description?: string;
@@ -148,8 +147,26 @@ export interface TemplateField {
   multiple?: boolean;
   min?: number;
   max?: number;
+}
+
+export interface TemplateField extends SharedFieldDefinition {
+  key: string;
+  // Links to a workspace shared field, which then sets everything but key and show_if.
+  shared_field_id?: string;
   show_if?: FieldCondition;
 }
+
+export interface SharedField extends SharedFieldDefinition {
+  id: string;
+  template_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type MemberOption = Pick<
+  ProjectMember,
+  "user_id" | "username" | "first_name" | "last_name" | "avatar_url"
+> & { deactivated?: boolean };
 
 export type TemplateFieldValue = string | number | string[] | undefined;
 
@@ -184,6 +201,7 @@ export type UpdateTemplateRequest = Partial<CreateTemplateRequest>;
 export interface EditableTemplateField {
   uid: string;
   key: string;
+  sharedFieldId: string | null;
   label: string;
   type: TemplateFieldType;
   description: string;

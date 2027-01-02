@@ -90,12 +90,23 @@ var (
 	pColor     = body("color", "string", "Hex colour, e.g. #3B82F6")
 	pUpload    = body("upload_id", "string", "upload_id of a file attached or fetched in this conversation").req()
 
-	pTemplateFields    = body("fields", "object[]", `Structured fields users must fill when creating a task. Each {"key": "lowercase_snake", "label": string, "type": "text"|"textarea"|"number"|"select"|"user", "description": help text, "required": bool, "options": [string] (select: the choices; user: UUIDs of the project members people may pick from), "multiple": bool (select, user), "min": number, "max": number (number), "show_if": {"field": key of a field earlier in the list, "op": string, "values": [string]} to show it only when that field's answer matches}. Ops: is, is_not (select, user: any/none of values; text, number: one value), contains, not_contains (text), gt, gte, lt, lte (number), filled, empty (no values). Values are always strings`)
+	pTemplateFields    = body("fields", "object[]", `Structured fields users must fill when creating a task. Each {"key": "lowercase_snake", "label": string, "type": "text"|"textarea"|"number"|"select"|"user", "description": help text, "required": bool, "options": [string] (select: the choices; user: UUIDs of the project members people may pick from), "multiple": bool (select, user), "min": number, "max": number (number), "show_if": {"field": key of a field earlier in the list, "op": string, "values": [string]} to show it only when that field's answer matches}. To reuse a workspace shared field, give {"key", "shared_field_id": UUID from list_shared_fields, "show_if"} and leave out the rest: it follows the shared definition; drop shared_field_id to make it a normal field. Ops: is, is_not (select, user: any/none of values; text, number: one value), contains, not_contains (text), gt, gte, lt, lte (number), filled, empty (no values). Values are always strings`)
 	pTemplatePriority  = body("default_priority", "integer", "Default priority applied when a task omits it: 0 none, 1 low, 2 medium, 3 high, 4 urgent")
 	pTemplateEstimate  = body("default_estimate", "integer", "Default estimate (0-999) applied when a task omits it")
 	pTemplateLabels    = body("default_labels", "string[]", "Label UUIDs applied when a task omits labels")
 	pTemplateAssignees = body("default_assignees", "string[]", "Member user UUIDs assigned when a task omits assignees")
 )
+
+var sharedFieldParams = []Param{
+	body("label", "string", "Field label, unique in the workspace").req(),
+	body("type", "string", "Field type").oneOf("text", "textarea", "number", "select", "user").req(),
+	body("description", "string", "Help text"),
+	body("required", "boolean", "Whether the field must be answered"),
+	body("options", "string[]", "select: the choices; user: UUIDs of the workspace members people may pick from"),
+	body("multiple", "boolean", "Allow several answers (select, user)"),
+	body("min", "number", "Smallest allowed value (number)"),
+	body("max", "number", "Largest allowed value (number)"),
+}
 
 const (
 	pp  = "/projects/{project_key}"
@@ -139,6 +150,14 @@ var catalog = []Tool{
 	{Name: "list_workspace_members", Title: "List workspace members", Description: "Members of a workspace with their role (member/admin), admins first; only they can join its projects (use user_id for user UUIDs). All matches unless page is set.", Method: http.MethodGet, Path: "/workspaces/{workspace_key}/members",
 		Params: []Param{pathStr("workspace_key", "Workspace key"), query("search", "string", "Filter by name, username or email"),
 			pPage, query("per_page", "integer", "Results per page, 1-100, default 50")}},
+	{Name: "list_shared_fields", Title: "List shared fields", Description: "Template fields shared across a workspace's projects, with how many templates use each.", Method: http.MethodGet, Path: "/workspaces/{workspace_key}/shared_fields",
+		Params: []Param{pathStr("workspace_key", "Workspace key")}},
+	{Name: "create_shared_field", Title: "Create shared field", Description: "Create a workspace shared field that templates in its projects can link to (workspace admin).", Method: http.MethodPost, Path: "/workspaces/{workspace_key}/shared_fields",
+		Params: append([]Param{pathStr("workspace_key", "Workspace key")}, sharedFieldParams...)},
+	{Name: "update_shared_field", Title: "Update shared field", Description: "Replace a shared field's whole definition; every template linked to it changes too (workspace admin). Send all attributes, omitted ones are cleared. Refused when it would break a template's show_if.", Method: http.MethodPut, Path: "/workspaces/{workspace_key}/shared_fields/{field_id}", Confirm: true,
+		Params: append([]Param{pathStr("workspace_key", "Workspace key"), pathStr("field_id", "Shared field UUID")}, sharedFieldParams...)},
+	{Name: "delete_shared_field", Title: "Delete shared field", Description: "Delete a shared field; templates linked to it keep it as a normal field (workspace admin).", Method: http.MethodDelete, Path: "/workspaces/{workspace_key}/shared_fields/{field_id}", Confirm: true,
+		Params: []Param{pathStr("workspace_key", "Workspace key"), pathStr("field_id", "Shared field UUID")}},
 
 	// Projects
 	{Name: "list_projects", Title: "List projects", Description: "Projects the user can access.", Method: http.MethodGet, Path: "/projects",

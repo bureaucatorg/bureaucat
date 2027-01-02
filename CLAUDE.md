@@ -184,6 +184,13 @@ PATCH|DELETE     /api/v1/projects/:key/templates/:templateId  # Update / delete 
 ```
 Templates carry typed `fields` (text, textarea, number, select, user) plus default priority/labels/assignees. A `user` field's `options` are user IDs of project members; picks render as @mentions (so they follow and get notified), and `limitUserFields` stops offering anyone who left or was deactivated. `CreateTask` takes `template_id` + `fields`; `applyTemplate` in `internal/handlers/templates.go` validates them on every path (UI, assistant, MCP, CLI) and renders answers into the description (HTML, or markdown when the extra description is markdown). A field's `show_if` `{field, op, values}` shows it only when an earlier field's answer matches (`template_conditions.go`, mirrored by `web/app/utils/templateConditions.ts`; keep both in step). Fields that depend on a hidden field are hidden too, an unanswered field only matches `empty`, and hidden fields are not required, their values are ignored and they stay out of the description. With `projects.require_template` on (set via `PATCH /projects/:key`), top-level tasks need a template; subtasks are exempt.
 
+### Shared Field Routes
+```
+GET|POST         /api/v1/workspaces/:key/shared_fields            # List (any member) / create (workspace admin)
+PUT|DELETE       /api/v1/workspaces/:key/shared_fields/:fieldId   # Replace definition / delete (workspace admin)
+```
+Single template fields shared by a workspace (`internal/handlers/shared_fields.go`). A template field with `shared_field_id` keeps its own `key` and `show_if`; the rest is a copy of the shared definition, so readers of `task_templates.fields` need no lookup. An update rewrites every linked template in one transaction and answers 409 when it would break a template's condition. Anything that saves template fields must go through `prepareTemplateFields` in its transaction, which locks project, shared fields, then templates in that order. Deleting a shared field or moving the project to another workspace leaves normal copies. A shared `user` field lists workspace members; each project only offers those who are its members.
+
 ### Git Integration Routes
 ```
 POST             /api/v1/webhooks/git/:connectionId                      # Public forge webhook, checked by HMAC (GitHub/Gitea/Forgejo), GitLab signing token or X-Gitlab-Token

@@ -97,6 +97,8 @@ async function handleDelete() {
       </Card>
     </div>
 
+    <WorkspaceSharedFields :workspace="workspace" />
+
     <WorkspaceGitSettings :workspace="workspace" />
 
     <WorkspaceWebhooks :workspace="workspace" />

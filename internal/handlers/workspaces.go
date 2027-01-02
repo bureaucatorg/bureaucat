@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
 	"bureaucat/internal/auth"
@@ -21,12 +22,14 @@ import (
 // create and delete workspaces.
 type WorkspaceHandler struct {
 	store store.Querier
+	pool  *pgxpool.Pool
 }
 
 // NewWorkspaceHandler creates a new workspace handler.
-func NewWorkspaceHandler(store store.Querier) *WorkspaceHandler {
+func NewWorkspaceHandler(store store.Querier, pool *pgxpool.Pool) *WorkspaceHandler {
 	return &WorkspaceHandler{
 		store: store,
+		pool:  pool,
 	}
 }
 
@@ -92,6 +95,8 @@ type WorkspaceMemberResponse struct {
 	AvatarURL *string   `json:"avatar_url,omitempty"`
 	Role      string    `json:"role"`
 	JoinedAt  time.Time `json:"joined_at"`
+	// Deactivated is filled in lists only.
+	Deactivated bool `json:"deactivated,omitempty"`
 }
 
 // AddWorkspaceMemberRequest represents the request to add a workspace member.
@@ -474,15 +479,16 @@ func (h *WorkspaceHandler) ListMembers(c *echo.Context) error {
 	memberResponses := make([]WorkspaceMemberResponse, len(members))
 	for i, m := range members {
 		memberResponses[i] = WorkspaceMemberResponse{
-			ID:        m.ID,
-			UserID:    m.UserID,
-			Username:  m.Username,
-			Email:     m.Email,
-			FirstName: m.FirstName,
-			LastName:  m.LastName,
-			AvatarURL: textToStringPtr(m.AvatarUrl),
-			Role:      m.Role,
-			JoinedAt:  m.JoinedAt.Time,
+			ID:          m.ID,
+			UserID:      m.UserID,
+			Username:    m.Username,
+			Email:       m.Email,
+			FirstName:   m.FirstName,
+			LastName:    m.LastName,
+			AvatarURL:   textToStringPtr(m.AvatarUrl),
+			Role:        m.Role,
+			JoinedAt:    m.JoinedAt.Time,
+			Deactivated: m.Deactivated,
 		}
 	}
 

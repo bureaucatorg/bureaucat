@@ -919,3 +919,11 @@ type WorkspaceMember struct {
 	JoinedAt    pgtype.Timestamptz `json:"joined_at"`
 	Role        string             `json:"role"`
 }
+
+type WorkspaceSharedField struct {
+	ID          uuid.UUID          `json:"id"`
+	WorkspaceID uuid.UUID          `json:"workspace_id"`
+	Definition  []byte             `json:"definition"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}

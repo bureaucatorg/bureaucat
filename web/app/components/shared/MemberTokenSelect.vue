@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { ProjectMember } from "~/types";
+import type { MemberOption } from "~/types";
 
 const props = defineProps<{
-  members: ProjectMember[];
+  members: MemberOption[];
   placeholder?: string;
   disabled?: boolean;
 }>();

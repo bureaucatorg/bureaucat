@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"bureaucat/internal/notifier"
 )
 
@@ -230,5 +232,37 @@ func TestUserFields(t *testing.T) {
 	fields[0].Options = nil
 	if _, err := checkTemplateValues(fields, nil); err == nil || !strings.Contains(err.Error(), "nobody left to pick") {
 		t.Errorf("an emptied user list should say so, got %v", err)
+	}
+}
+
+func TestApplySharedField(t *testing.T) {
+	id := uuid.New()
+	location := SharedFieldDefinition{Label: "Location", Type: FieldSelect, Options: []string{"BLR", "DEL"}}
+	fields := []TemplateField{
+		{Key: "loc", SharedFieldID: &id},
+		{Key: "floor", Label: "Floor", Type: FieldText, ShowIf: &FieldCondition{Field: "loc", Op: CondIs, Values: []string{"BLR"}}},
+	}
+
+	got, err := applySharedField(fields, id, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Key != "loc" || got[0].Label != "Location" || len(got[0].Options) != 2 || got[0].SharedFieldID == nil {
+		t.Errorf("definition not applied: %+v", got[0])
+	}
+	if fields[0].Label != "" {
+		t.Error("the input fields should not change")
+	}
+
+	location.Options = []string{"DEL"}
+	if _, err := applySharedField(got, id, location); err == nil {
+		t.Error("removing an option a condition uses should fail")
+	}
+
+	if other := uuid.New(); unlinkSharedFields(got, &other) {
+		t.Error("unlinked a field with another ID")
+	}
+	if !unlinkSharedFields(got, nil) || got[0].SharedFieldID != nil || got[0].Label != "Location" {
+		t.Errorf("an unlinked field should keep its definition: %+v", got[0])
 	}
 }

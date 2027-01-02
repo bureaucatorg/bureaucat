@@ -212,6 +212,10 @@ export function useWorkspaces() {
     return { success: true, data: result.data ?? [], total };
   }
 
+  function fetchAllMembers(workspaceKey: string) {
+    return getJSON<WorkspaceMember[]>(`/api/v1/workspaces/${workspaceKey}/members`, "Failed to fetch members");
+  }
+
   async function addMember(
     workspaceKey: string,
     data: AddWorkspaceMemberRequest
@@ -355,6 +359,7 @@ export function useWorkspaces() {
     getWorkspace,
     listWorkspaceProjects,
     fetchMembers,
+    fetchAllMembers,
     canManage,
     addMember,
     removeMember,

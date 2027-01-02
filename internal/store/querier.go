@@ -152,6 +152,7 @@ type Querier interface {
 	CreateProjectView(ctx context.Context, arg CreateProjectViewParams) (CreateProjectViewRow, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateSSOUser(ctx context.Context, arg CreateSSOUserParams) (CreateSSOUserRow, error)
+	CreateSharedField(ctx context.Context, arg CreateSharedFieldParams) (WorkspaceSharedField, error)
 	// ==================== TASKS ====================
 	CreateTask(ctx context.Context, arg CreateTaskParams) (CreateTaskRow, error)
 	CreateTaskLink(ctx context.Context, arg CreateTaskLinkParams) (TaskLink, error)
@@ -184,6 +185,7 @@ type Querier interface {
 	DeletePersonalAccessTokenProjects(ctx context.Context, tokenID uuid.UUID) error
 	DeleteProjectLabel(ctx context.Context, arg DeleteProjectLabelParams) (int64, error)
 	DeleteProjectState(ctx context.Context, arg DeleteProjectStateParams) (int64, error)
+	DeleteSharedField(ctx context.Context, id uuid.UUID) error
 	DeleteTaskCycleLinks(ctx context.Context, taskID uuid.UUID) error
 	DeleteTaskLink(ctx context.Context, arg DeleteTaskLinkParams) error
 	DeleteTaskModuleLinks(ctx context.Context, taskID uuid.UUID) error
@@ -298,6 +300,10 @@ type Querier interface {
 	HasTaskReaction(ctx context.Context, arg HasTaskReactionParams) (bool, error)
 	// Keeps the lock from changing hands until the transaction ends.
 	HoldCanvasLock(ctx context.Context, arg HoldCanvasLockParams) (uuid.UUID, error)
+	// Keeps the project in its workspace until the transaction ends.
+	HoldProjectWorkspace(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// Keeps the definitions unchanged until the transaction ends.
+	HoldSharedFields(ctx context.Context, arg HoldSharedFieldsParams) ([]WorkspaceSharedField, error)
 	InsertCanvasUpdate(ctx context.Context, arg InsertCanvasUpdateParams) error
 	IsAssignableProjectMember(ctx context.Context, arg IsAssignableProjectMemberParams) (bool, error)
 	IsProjectMember(ctx context.Context, arg IsProjectMemberParams) (bool, error)
@@ -390,6 +396,8 @@ type Querier interface {
 	// Batches quiet for 2 seconds, so a request's activity is folded together.
 	ListReadyWebhookOutbox(ctx context.Context) ([]ListReadyWebhookOutboxRow, error)
 	ListSettings(ctx context.Context) ([]Setting, error)
+	// ==================== SHARED TEMPLATE FIELDS ====================
+	ListSharedFields(ctx context.Context, workspaceID uuid.UUID) ([]ListSharedFieldsRow, error)
 	ListStateActions(ctx context.Context, stateID uuid.UUID) ([]ListStateActionsRow, error)
 	// Workspace tasks the viewer can open and attach under the given parent, own project first.
 	// Children of other parents are included, since attaching re-parents them.
@@ -466,11 +474,14 @@ type Querier interface {
 	// ==================== NOTIFICATIONS ====================
 	// Serializes find-or-create per (recipient, task) so concurrent activity can't create duplicate rows.
 	LockNotificationSlot(ctx context.Context, arg LockNotificationSlotParams) error
+	LockProjectTemplates(ctx context.Context, projectID uuid.UUID) ([]TaskTemplate, error)
+	LockSharedField(ctx context.Context, arg LockSharedFieldParams) (WorkspaceSharedField, error)
 	// Row-locks a task for the rest of the transaction; no row once it left the project.
 	LockTask(ctx context.Context, arg LockTaskParams) (uuid.UUID, error)
 	// Serializes blocker and subtask adds and task moves, so concurrent ones can't form a
 	// cycle or leave a link between workspaces. Take it before any task row lock.
 	LockTaskBlockers(ctx context.Context) error
+	LockTemplatesWithSharedField(ctx context.Context, sharedFieldID string) ([]LockTemplatesWithSharedFieldRow, error)
 	MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
 	// Returns when the current failure streak started.
@@ -562,6 +573,7 @@ type Querier interface {
 	// Sets (or clears) a task's parent. Used to attach/re-parent an existing task
 	// as a subtask.
 	SetTaskParent(ctx context.Context, arg SetTaskParentParams) error
+	SetTaskTemplateFields(ctx context.Context, arg SetTaskTemplateFieldsParams) error
 	// Mark the remaining closed-window rows processed so they are never emailed later.
 	SkipEmailNotifications(ctx context.Context, cutoff pgtype.Timestamptz) error
 	SoftDeleteComment(ctx context.Context, id uuid.UUID) error
@@ -611,6 +623,7 @@ type Querier interface {
 	UpdateProjectMemberRole(ctx context.Context, arg UpdateProjectMemberRoleParams) error
 	UpdateProjectState(ctx context.Context, arg UpdateProjectStateParams) (ProjectState, error)
 	UpdateProjectView(ctx context.Context, arg UpdateProjectViewParams) (UpdateProjectViewRow, error)
+	UpdateSharedField(ctx context.Context, arg UpdateSharedFieldParams) (WorkspaceSharedField, error)
 	UpdateTask(ctx context.Context, arg UpdateTaskParams) (UpdateTaskRow, error)
 	UpdateTaskTemplate(ctx context.Context, arg UpdateTaskTemplateParams) (TaskTemplate, error)
 	UpdateUserAvatarURL(ctx context.Context, arg UpdateUserAvatarURLParams) error
