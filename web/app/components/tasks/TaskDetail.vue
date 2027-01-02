@@ -7,6 +7,7 @@ import {
   Trash2,
   FolderInput,
   Lock,
+  MoreHorizontal,
   Check,
   X,
   Calendar as CalendarIcon,
@@ -102,6 +103,9 @@ watch(currentTask, (task) => task && emit("loaded", task));
 const loading = ref(true);
 const error = ref<string | null>(null);
 const isMissing = computed(() => /not found/i.test(error.value || ""));
+const showMoreFields = ref(false);
+// The "page" container only exists outside the panel, so the panel always stacks the fields.
+const FIELD_GROUP = "*:py-2 @2xl/page:divide-y @2xl/page:divide-border @2xl/page:*:py-3";
 const editingTitle = ref(false);
 const editingDescription = ref(false);
 const editTitle = ref("");
@@ -472,6 +476,7 @@ const parentKey = computed(() => currentTask.value?.parent_project_key ?? projec
 const movesWithParent = computed(
   () => currentTask.value?.parent_task_id != null && parentKey.value === projectKey.value
 );
+const canMove = computed(() => isMember.value && !movesWithParent.value);
 
 async function loadSubtasks() {
   subtasksLoading.value = loading.value;
@@ -662,7 +667,7 @@ watch(revision, () => loadData(true));
 </script>
 
 <template>
-  <div class="@container">
+  <div :class="inPanel ? '@container' : '@container/page'">
     <!-- Loading -->
     <div v-if="loading" class="flex items-center justify-center py-20">
       <Loader2 class="size-8 animate-spin text-muted-foreground" />
@@ -737,6 +742,29 @@ watch(revision, () => loadData(true));
           <Check v-if="copiedLink" class="size-3.5 text-emerald-500" />
           <Link v-else class="size-3.5" />
         </button>
+        <DropdownMenu v-if="canMove || canDelete">
+          <DropdownMenuTrigger as-child>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="ml-auto size-7 @2xl/page:hidden"
+              aria-label="Task actions"
+              title="Task actions"
+            >
+              <MoreHorizontal class="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem v-if="canMove" @select="showMoveDialog = true">
+              <FolderInput class="size-3.5" />
+              Move to project
+            </DropdownMenuItem>
+            <DropdownMenuItem v-if="canDelete" variant="destructive" @select="showDeleteConfirm = true">
+              <Trash2 class="size-3.5" />
+              Delete task
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </nav>
 
       <div
@@ -749,63 +777,381 @@ watch(revision, () => loadData(true));
         </span>
       </div>
 
-      <div class="flex flex-col gap-8 @2xl:flex-row">
-        <!-- Main content -->
-        <div class="min-w-0 flex-1 space-y-6">
-          <!-- Title -->
-          <div>
-            <Textarea
-              v-if="editingTitle"
-              ref="titleInput"
-              v-model="editTitle"
-              aria-label="Title"
-              rows="1"
-              class="block min-h-0 resize-none rounded-none border-0 bg-transparent p-0 text-2xl font-bold shadow-none focus-visible:ring-0 md:text-2xl dark:bg-transparent"
-              :disabled="savingTitle"
-              @keydown.enter="handleTitleEnter"
-              @keydown.escape="cancelEditTitle"
-              @blur="handleTitleBlur"
-            />
-            <h1
-              v-else
-              class="w-fit max-w-full break-words text-2xl font-bold"
-              :class="[
-                isMember && 'cursor-text rounded-md transition-colors hover:bg-muted/50',
-                !currentTask.title.trim() && 'italic text-muted-foreground',
-              ]"
-              :tabindex="isMember ? 0 : undefined"
-              @click="handleTitleClick"
-              @keydown.enter.prevent="startEditTitle()"
-            >{{ currentTask.title.trim() ? currentTask.title : "Untitled task" }}</h1>
-            <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <div v-if="currentState" class="flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
-                <component
-                  :is="stateIconMap[currentState.state_type] || Circle"
-                  class="size-3.5 stroke-[2.5]"
-                  :style="{ color: currentState.color }"
+      <div class="flex flex-col gap-6 @2xl/page:grid @2xl/page:grid-cols-[minmax(0,1fr)_16rem] @2xl/page:grid-rows-[auto_1fr] @2xl/page:gap-x-8">
+        <!-- Title -->
+        <div class="min-w-0">
+          <Textarea
+            v-if="editingTitle"
+            ref="titleInput"
+            v-model="editTitle"
+            aria-label="Title"
+            rows="1"
+            class="block min-h-0 resize-none rounded-none border-0 bg-transparent p-0 text-2xl font-bold shadow-none focus-visible:ring-0 md:text-2xl dark:bg-transparent"
+            :disabled="savingTitle"
+            @keydown.enter="handleTitleEnter"
+            @keydown.escape="cancelEditTitle"
+            @blur="handleTitleBlur"
+          />
+          <h1
+            v-else
+            class="w-fit max-w-full break-words text-2xl font-bold"
+            :class="[
+              isMember && 'cursor-text rounded-md transition-colors hover:bg-muted/50',
+              !currentTask.title.trim() && 'italic text-muted-foreground',
+            ]"
+            :tabindex="isMember ? 0 : undefined"
+            @click="handleTitleClick"
+            @keydown.enter.prevent="startEditTitle()"
+          >{{ currentTask.title.trim() ? currentTask.title : "Untitled task" }}</h1>
+          <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <div v-if="currentState" class="hidden @2xl/page:flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
+              <component
+                :is="stateIconMap[currentState.state_type] || Circle"
+                class="size-3.5 stroke-[2.5]"
+                :style="{ color: currentState.color }"
+              />
+              <span>{{ currentState.name }}</span>
+            </div>
+            <div class="hidden @2xl/page:flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
+              <span
+                class="size-2.5 rounded-full ring-1.5 ring-offset-1 ring-offset-background"
+                :style="{ backgroundColor: currentPriority.color, '--tw-ring-color': currentPriority.color }"
+              />
+              <span>{{ currentPriority.label }}</span>
+            </div>
+            <NuxtLink :to="`/profile/${currentTask.created_by}`" class="flex items-center gap-1 rounded-md border bg-muted/50 py-0.5 pl-0.5 pr-1.5 w-fit hover:bg-muted transition-colors">
+              <Avatar class="size-4">
+                <AvatarImage v-if="currentTask.creator_avatar_url" :src="currentTask.creator_avatar_url" />
+                <AvatarFallback class="text-[10px]" :seed="currentTask.created_by">
+                  {{ currentTask.creator_first_name?.[0] }}{{ currentTask.creator_last_name?.[0] }}
+                </AvatarFallback>
+              </Avatar>
+              <span>{{ currentTask.creator_first_name }} {{ currentTask.creator_last_name }}</span>
+            </NuxtLink>
+            <span>created on {{ formatDate(currentTask.created_at) }}</span>
+            <span class="@2xl/page:hidden">· updated on {{ formatDate(currentTask.updated_at) }}</span>
+          </div>
+        </div>
+
+        <!-- Sidebar -->
+        <div
+          class="min-w-0 border-y border-border py-2 @2xl/page:sticky @2xl/page:top-24 @2xl/page:col-start-2 @2xl/page:row-span-2 @2xl/page:row-start-1 @2xl/page:self-start @2xl/page:border-y-0 @2xl/page:border-l @2xl/page:py-0 @2xl/page:pl-8"
+        >
+          <div class="grid gap-x-8 @lg:grid-cols-2 @2xl/page:grid-cols-1">
+            <div class="min-w-0" :class="FIELD_GROUP">
+              <!-- State -->
+              <div>
+                <div class="flex items-center justify-between">
+                  <p class="text-xs text-muted-foreground">State</p>
+                  <TaskStateSelector
+                    :states="states"
+                    :model-value="currentTask.state_id"
+                    :task="currentTask"
+                    :disabled="!isMember || updating"
+                    compact
+                    @update:model-value="handleStateChange"
+                  />
+                </div>
+                <TaskNextSteps
+                  v-if="projectStates.length"
+                  :task="currentTask"
+                  :states="states"
+                  :members="members"
+                  :activities="activities"
+                  :can-edit="isMember"
                 />
-                <span>{{ currentState.name }}</span>
               </div>
-              <div class="flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
-                <span
-                  class="size-2.5 rounded-full ring-1.5 ring-offset-1 ring-offset-background"
-                  :style="{ backgroundColor: currentPriority.color, '--tw-ring-color': currentPriority.color }"
+
+              <!-- Priority -->
+              <div class="flex items-center justify-between">
+                <p class="text-xs text-muted-foreground">Priority</p>
+                <TaskPrioritySelector
+                  :model-value="currentTask.priority ?? 0"
+                  :disabled="!isMember || updating"
+                  @update:model-value="handlePriorityChange"
                 />
-                <span>{{ currentPriority.label }}</span>
               </div>
-              <NuxtLink :to="`/profile/${currentTask.created_by}`" class="flex items-center gap-1 rounded-md border bg-muted/50 py-0.5 pl-0.5 pr-1.5 w-fit hover:bg-muted transition-colors">
-                <Avatar class="size-4">
-                  <AvatarImage v-if="currentTask.creator_avatar_url" :src="currentTask.creator_avatar_url" />
-                  <AvatarFallback class="text-[10px]" :seed="currentTask.created_by">
-                    {{ currentTask.creator_first_name?.[0] }}{{ currentTask.creator_last_name?.[0] }}
-                  </AvatarFallback>
-                </Avatar>
-                <span>{{ currentTask.creator_first_name }} {{ currentTask.creator_last_name }}</span>
-              </NuxtLink>
-              <span>created on {{ formatDate(currentTask.created_at) }}</span>
+
+              <!-- Estimate -->
+              <div class="flex items-center justify-between">
+                <p class="text-xs text-muted-foreground">Estimate</p>
+                <TaskEstimateSelector
+                  :model-value="currentTask.estimate"
+                  :disabled="!isMember || updating"
+                  @update:model-value="handleEstimateChange"
+                />
+              </div>
+
+              <!-- Cycle -->
+              <div>
+                <TaskCycle
+                  :project-key="projectKey"
+                  :task-id="currentTask.id"
+                  :cycle-id="currentTask.cycle_id"
+                  :cycle-title="currentTask.cycle_title"
+                  :can-edit="isMember"
+                  @refresh="refreshTask"
+                />
+              </div>
+
+              <!-- Modules -->
+              <div>
+                <TaskModules
+                  :project-key="projectKey"
+                  :task-id="currentTask.id"
+                  :modules="currentTask.modules || []"
+                  :can-edit="isMember"
+                  @refresh="refreshTask"
+                />
+              </div>
+
+              <!-- Start date -->
+              <div
+                class="flex items-center justify-between gap-2"
+                :class="currentTask.start_date && '@2xl/page:block @2xl/page:space-y-1'"
+              >
+                <p class="text-xs text-muted-foreground">Start date</p>
+                <Popover v-model:open="startDateOpen">
+                  <PopoverTrigger as-child>
+                    <Button
+                      variant="ghost"
+                      class="h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent has-[>svg]:pl-0"
+                      :class="[
+                        currentTask.start_date ? '@2xl/page:w-full @2xl/page:justify-start' : '',
+                        !currentTask.start_date ? 'text-muted-foreground' : '',
+                      ]"
+                      :disabled="!isMember || updating"
+                    >
+                      <CalendarIcon class="size-3.5 opacity-70" />
+                      <span>{{ currentTask.start_date ? formatDateTime(currentTask.start_date) : "Set date" }}</span>
+                      <ChevronDown class="ml-auto size-3.5 text-muted-foreground opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent class="w-auto p-0" align="end">
+                    <Calendar
+                      v-model="startDateDraft"
+                      layout="month-and-year"
+                      :max-value="startMaxValue"
+                    />
+                    <div class="flex items-center gap-2 border-t px-3 py-2">
+                      <CalendarIcon class="size-3.5 text-muted-foreground" />
+                      <Input
+                        v-model="startTimeDraft"
+                        type="time"
+                        class="h-8 flex-1 text-sm"
+                      />
+                      <Button
+                        size="sm"
+                        :disabled="!startDateDraft || updating"
+                        @click="saveStartDate"
+                      >
+                        Save
+                      </Button>
+                    </div>
+                    <div v-if="currentTask.start_date" class="border-t px-3 py-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        class="w-full"
+                        :disabled="updating"
+                        @click="clearStartDate"
+                      >
+                        <X class="mr-1.5 size-3.5" />
+                        Clear
+                      </Button>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </div>
+
+              <!-- Due date -->
+              <div
+                class="flex items-center justify-between gap-2"
+                :class="currentTask.due_date && '@2xl/page:block @2xl/page:space-y-1'"
+              >
+                <p class="text-xs text-muted-foreground">Due date</p>
+                <Popover v-model:open="dueDateOpen">
+                  <PopoverTrigger as-child>
+                    <Button
+                      variant="ghost"
+                      class="h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent has-[>svg]:pl-0"
+                      :class="[
+                        currentTask.due_date ? '@2xl/page:w-full @2xl/page:justify-start' : '',
+                        !currentTask.due_date ? 'text-muted-foreground' : '',
+                      ]"
+                      :disabled="!isMember || updating"
+                    >
+                      <CalendarIcon class="size-3.5 opacity-70" />
+                      <span>{{ currentTask.due_date ? formatDateTime(currentTask.due_date) : "Set date" }}</span>
+                      <ChevronDown class="ml-auto size-3.5 text-muted-foreground opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent class="w-auto p-0" align="end">
+                    <Calendar
+                      v-model="dueDateDraft"
+                      layout="month-and-year"
+                      :min-value="dueMinValue"
+                    />
+                    <div class="flex items-center gap-2 border-t px-3 py-2">
+                      <CalendarIcon class="size-3.5 text-muted-foreground" />
+                      <Input
+                        v-model="dueTimeDraft"
+                        type="time"
+                        class="h-8 flex-1 text-sm"
+                      />
+                      <Button
+                        size="sm"
+                        :disabled="!dueDateDraft || updating"
+                        @click="saveDueDate"
+                      >
+                        Save
+                      </Button>
+                    </div>
+                    <div v-if="currentTask.due_date" class="border-t px-3 py-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        class="w-full"
+                        :disabled="updating"
+                        @click="clearDueDate"
+                      >
+                        <X class="mr-1.5 size-3.5" />
+                        Clear
+                      </Button>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </div>
+            </div>
+
+            <div class="min-w-0 @2xl/page:border-t @2xl/page:border-border">
+              <div :class="FIELD_GROUP">
+                <!-- Assignees -->
+                <div>
+                  <TaskAssignees
+                    :assignees="currentTask.assignees || []"
+                    :project-key="projectKey"
+                    :task-num="taskNum"
+                    :members="members"
+                    :is-member="isMember"
+                    @refresh="refreshTask"
+                  />
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="-ml-2 h-7 gap-1 px-2 text-xs text-muted-foreground @lg:hidden"
+                :aria-expanded="showMoreFields"
+                @click="showMoreFields = !showMoreFields"
+              >
+                {{ showMoreFields ? "Show less" : "Followers, labels and links" }}
+                <ChevronDown class="size-3.5 transition-transform" :class="showMoreFields && 'rotate-180'" />
+              </Button>
+              <div
+                class="@2xl/page:border-t @2xl/page:border-border"
+                :class="[FIELD_GROUP, !showMoreFields && 'hidden @lg:block']"
+              >
+                <!-- Followers -->
+                <div>
+                  <TaskFollowers
+                    :followers="currentTask.followers || []"
+                    :project-key="projectKey"
+                    :task-num="taskNum"
+                    @refresh="refreshTask"
+                  />
+                </div>
+
+                <!-- Labels -->
+                <div>
+                  <TaskLabels
+                    :task-labels="currentTask.labels || []"
+                    :project-key="projectKey"
+                    :task-num="taskNum"
+                    :project-labels="projectLabels"
+                    :is-member="isMember"
+                    @refresh="refreshTask"
+                  />
+                </div>
+
+                <!-- Pull requests (linked by task key); renders nothing without a forge connection -->
+                <TaskPullRequests
+                  :project-key="projectKey"
+                  :task-num="taskNum"
+                  :can-edit="isMember"
+                  @changed="refreshTask"
+                />
+
+                <!-- Manual links -->
+                <div>
+                  <TaskLinks
+                    :project-key="projectKey"
+                    :task-num="taskNum"
+                    :can-edit="isMember"
+                    @changed="refreshTask"
+                  />
+                </div>
+
+                <!-- Created By -->
+                <div class="hidden @2xl/page:block">
+                  <p class="mb-2 text-xs text-muted-foreground">Created by</p>
+                  <NuxtLink :to="`/profile/${currentTask.created_by}`" class="flex items-center gap-1.5 rounded-md border bg-muted/50 py-1 pl-1 pr-2.5 w-fit hover:bg-muted transition-colors">
+                    <Avatar class="size-6">
+                      <AvatarImage v-if="currentTask.creator_avatar_url" :src="currentTask.creator_avatar_url" />
+                      <AvatarFallback class="text-xs" :seed="currentTask.created_by">
+                        {{ currentTask.creator_first_name?.[0] }}{{ currentTask.creator_last_name?.[0] }}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span class="text-sm">
+                      {{ currentTask.creator_first_name }} {{ currentTask.creator_last_name }}
+                    </span>
+                  </NuxtLink>
+                </div>
+
+                <!-- Dates -->
+                <div class="hidden space-y-1.5 text-xs @2xl/page:block text-muted-foreground">
+                  <div class="flex items-center gap-2">
+                    <CalendarIcon class="size-3.5" />
+                    <span>Created {{ formatDate(currentTask.created_at) }}</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <Clock class="size-3.5" />
+                    <span>Updated {{ formatDate(currentTask.updated_at) }}</span>
+                  </div>
+              </div>
+                </div>
             </div>
           </div>
 
+          <!-- Move (not offered when the task moves with its parent) -->
+          <div v-if="canMove" class="mt-2 hidden @2xl/page:block border-t border-border pt-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="w-full justify-start gap-2"
+              @click="showMoveDialog = true"
+            >
+              <FolderInput class="size-3.5" />
+              Move to project
+            </Button>
+          </div>
+
+          <!-- Delete -->
+          <div v-if="canDelete" class="mt-2 hidden @2xl/page:block border-t border-border pt-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="w-full justify-start gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              @click="showDeleteConfirm = true"
+            >
+              <Trash2 class="size-3.5" />
+              Delete task
+            </Button>
+          </div>
+        </div>
+
+        <!-- Main content -->
+        <div class="min-w-0 space-y-6 @2xl/page:col-start-1">
           <!-- Description -->
           <div class="group">
             <div class="mb-2 flex items-center justify-between gap-2">
@@ -1012,305 +1358,6 @@ watch(revision, () => loadData(true));
             @refresh-comments="refreshComments"
             @refresh-activity="loadActivity"
           />
-        </div>
-
-        <!-- Sidebar -->
-        <div
-          class="w-full border-border pl-8 @2xl:sticky @2xl:w-64 @2xl:shrink-0 @2xl:self-start @2xl:border-l"
-          :class="inPanel ? '@2xl:top-0' : '@2xl:top-24'"
-        >
-          <div class="divide-y divide-border">
-            <!-- State -->
-            <div class="py-3">
-              <div class="flex items-center justify-between">
-                <p class="text-xs text-muted-foreground">State</p>
-                <TaskStateSelector
-                  :states="states"
-                  :model-value="currentTask.state_id"
-                  :task="currentTask"
-                  :disabled="!isMember || updating"
-                  compact
-                  @update:model-value="handleStateChange"
-                />
-              </div>
-              <TaskNextSteps
-                v-if="projectStates.length"
-                :task="currentTask"
-                :states="states"
-                :members="members"
-                :activities="activities"
-                :can-edit="isMember"
-              />
-            </div>
-
-            <!-- Priority -->
-            <div class="flex items-center justify-between py-3">
-              <p class="text-xs text-muted-foreground">Priority</p>
-              <TaskPrioritySelector
-                :model-value="currentTask.priority ?? 0"
-                :disabled="!isMember || updating"
-                @update:model-value="handlePriorityChange"
-              />
-            </div>
-
-            <!-- Estimate -->
-            <div class="flex items-center justify-between py-3">
-              <p class="text-xs text-muted-foreground">Estimate</p>
-              <TaskEstimateSelector
-                :model-value="currentTask.estimate"
-                :disabled="!isMember || updating"
-                @update:model-value="handleEstimateChange"
-              />
-            </div>
-
-            <!-- Cycle -->
-            <div class="py-3">
-              <TaskCycle
-                :project-key="projectKey"
-                :task-id="currentTask.id"
-                :cycle-id="currentTask.cycle_id"
-                :cycle-title="currentTask.cycle_title"
-                :can-edit="isMember"
-                @refresh="refreshTask"
-              />
-            </div>
-
-            <!-- Modules -->
-            <div class="py-3">
-              <TaskModules
-                :project-key="projectKey"
-                :task-id="currentTask.id"
-                :modules="currentTask.modules || []"
-                :can-edit="isMember"
-                @refresh="refreshTask"
-              />
-            </div>
-
-            <!-- Start date -->
-            <div
-              class="py-3"
-              :class="currentTask.start_date ? 'space-y-1' : 'flex items-center justify-between gap-2'"
-            >
-              <p class="text-xs text-muted-foreground">Start date</p>
-              <Popover v-model:open="startDateOpen">
-                <PopoverTrigger as-child>
-                  <Button
-                    variant="ghost"
-                    class="h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent has-[>svg]:pl-0"
-                    :class="[
-                      currentTask.start_date ? 'w-full justify-start' : '',
-                      !currentTask.start_date ? 'text-muted-foreground' : '',
-                    ]"
-                    :disabled="!isMember || updating"
-                  >
-                    <CalendarIcon class="size-3.5 opacity-70" />
-                    <span>{{ currentTask.start_date ? formatDateTime(currentTask.start_date) : "Set date" }}</span>
-                    <ChevronDown class="ml-auto size-3.5 text-muted-foreground opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent class="w-auto p-0" align="end">
-                  <Calendar
-                    v-model="startDateDraft"
-                    layout="month-and-year"
-                    :max-value="startMaxValue"
-                  />
-                  <div class="flex items-center gap-2 border-t px-3 py-2">
-                    <CalendarIcon class="size-3.5 text-muted-foreground" />
-                    <Input
-                      v-model="startTimeDraft"
-                      type="time"
-                      class="h-8 flex-1 text-sm"
-                    />
-                    <Button
-                      size="sm"
-                      :disabled="!startDateDraft || updating"
-                      @click="saveStartDate"
-                    >
-                      Save
-                    </Button>
-                  </div>
-                  <div v-if="currentTask.start_date" class="border-t px-3 py-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="w-full"
-                      :disabled="updating"
-                      @click="clearStartDate"
-                    >
-                      <X class="mr-1.5 size-3.5" />
-                      Clear
-                    </Button>
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-
-            <!-- Due date -->
-            <div
-              class="py-3"
-              :class="currentTask.due_date ? 'space-y-1' : 'flex items-center justify-between gap-2'"
-            >
-              <p class="text-xs text-muted-foreground">Due date</p>
-              <Popover v-model:open="dueDateOpen">
-                <PopoverTrigger as-child>
-                  <Button
-                    variant="ghost"
-                    class="h-auto gap-1.5 px-0 py-0 font-medium hover:bg-transparent has-[>svg]:pl-0"
-                    :class="[
-                      currentTask.due_date ? 'w-full justify-start' : '',
-                      !currentTask.due_date ? 'text-muted-foreground' : '',
-                    ]"
-                    :disabled="!isMember || updating"
-                  >
-                    <CalendarIcon class="size-3.5 opacity-70" />
-                    <span>{{ currentTask.due_date ? formatDateTime(currentTask.due_date) : "Set date" }}</span>
-                    <ChevronDown class="ml-auto size-3.5 text-muted-foreground opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent class="w-auto p-0" align="end">
-                  <Calendar
-                    v-model="dueDateDraft"
-                    layout="month-and-year"
-                    :min-value="dueMinValue"
-                  />
-                  <div class="flex items-center gap-2 border-t px-3 py-2">
-                    <CalendarIcon class="size-3.5 text-muted-foreground" />
-                    <Input
-                      v-model="dueTimeDraft"
-                      type="time"
-                      class="h-8 flex-1 text-sm"
-                    />
-                    <Button
-                      size="sm"
-                      :disabled="!dueDateDraft || updating"
-                      @click="saveDueDate"
-                    >
-                      Save
-                    </Button>
-                  </div>
-                  <div v-if="currentTask.due_date" class="border-t px-3 py-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="w-full"
-                      :disabled="updating"
-                      @click="clearDueDate"
-                    >
-                      <X class="mr-1.5 size-3.5" />
-                      Clear
-                    </Button>
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-
-            <!-- Assignees -->
-            <div class="py-3">
-              <TaskAssignees
-                :assignees="currentTask.assignees || []"
-                :project-key="projectKey"
-                :task-num="taskNum"
-                :members="members"
-                :is-member="isMember"
-                @refresh="refreshTask"
-              />
-            </div>
-
-            <!-- Followers -->
-            <div class="py-3">
-              <TaskFollowers
-                :followers="currentTask.followers || []"
-                :project-key="projectKey"
-                :task-num="taskNum"
-                @refresh="refreshTask"
-              />
-            </div>
-
-            <!-- Labels -->
-            <div class="py-3">
-              <TaskLabels
-                :task-labels="currentTask.labels || []"
-                :project-key="projectKey"
-                :task-num="taskNum"
-                :project-labels="projectLabels"
-                :is-member="isMember"
-                @refresh="refreshTask"
-              />
-            </div>
-
-            <!-- Pull requests (linked by task key); renders nothing without a forge connection -->
-            <TaskPullRequests
-              :project-key="projectKey"
-              :task-num="taskNum"
-              :can-edit="isMember"
-              class="py-3"
-              @changed="refreshTask"
-            />
-
-            <!-- Manual links -->
-            <div class="py-3">
-              <TaskLinks
-                :project-key="projectKey"
-                :task-num="taskNum"
-                :can-edit="isMember"
-                @changed="refreshTask"
-              />
-            </div>
-
-            <!-- Created By -->
-            <div class="py-3">
-              <p class="mb-2 text-xs text-muted-foreground">Created by</p>
-              <NuxtLink :to="`/profile/${currentTask.created_by}`" class="flex items-center gap-1.5 rounded-md border bg-muted/50 py-1 pl-1 pr-2.5 w-fit hover:bg-muted transition-colors">
-                <Avatar class="size-6">
-                  <AvatarImage v-if="currentTask.creator_avatar_url" :src="currentTask.creator_avatar_url" />
-                  <AvatarFallback class="text-xs" :seed="currentTask.created_by">
-                    {{ currentTask.creator_first_name?.[0] }}{{ currentTask.creator_last_name?.[0] }}
-                  </AvatarFallback>
-                </Avatar>
-                <span class="text-sm">
-                  {{ currentTask.creator_first_name }} {{ currentTask.creator_last_name }}
-                </span>
-              </NuxtLink>
-            </div>
-
-            <!-- Dates -->
-            <div class="space-y-1.5 py-3 text-xs text-muted-foreground">
-              <div class="flex items-center gap-2">
-                <CalendarIcon class="size-3.5" />
-                <span>Created {{ formatDate(currentTask.created_at) }}</span>
-              </div>
-              <div class="flex items-center gap-2">
-                <Clock class="size-3.5" />
-                <span>Updated {{ formatDate(currentTask.updated_at) }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Move (not offered when the task moves with its parent) -->
-          <div v-if="isMember && !movesWithParent" class="mt-2 border-t border-border pt-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              class="w-full justify-start gap-2"
-              @click="showMoveDialog = true"
-            >
-              <FolderInput class="size-3.5" />
-              Move to project
-            </Button>
-          </div>
-
-          <!-- Delete -->
-          <div v-if="canDelete" class="mt-2 border-t border-border pt-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              class="w-full justify-start gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              @click="showDeleteConfirm = true"
-            >
-              <Trash2 class="size-3.5" />
-              Delete task
-            </Button>
-          </div>
         </div>
       </div>
     </template>
