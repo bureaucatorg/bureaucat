@@ -105,7 +105,10 @@ const effectiveProjectKey = computed(() =>
   selectable.value ? selectedProjectKey.value : props.projectKey ?? ""
 );
 const effStates = computed(() => (selectable.value ? fetchedStates.value : props.states));
-const effLabels = computed(() => (selectable.value ? fetchedLabels.value : props.labels));
+// In locked-project mode, fetchedLabels only holds what the picker reloaded after creating one.
+const effLabels = computed(() =>
+  selectable.value || fetchedLabels.value.length ? fetchedLabels.value : props.labels
+);
 const effMembers = computed(() => (selectable.value ? fetchedMembers.value : props.members));
 const effTemplates = computed(() =>
   selectable.value ? fetchedTemplates.value : props.templates
@@ -315,6 +318,7 @@ const templateMissing = computed(
 
 watch(open, async (isOpen) => {
   if (isOpen) {
+    fetchedLabels.value = [];
     if (selectable.value) {
       // Set synchronously, before any await, so the dialog's open-auto-focus
       // (which fires on mount) sees the intent to focus the Template field when
@@ -322,7 +326,6 @@ watch(open, async (isOpen) => {
       focusTemplateOnOpen.value = !!props.initialProjectKey;
       selectedProjectKey.value = "";
       fetchedStates.value = [];
-      fetchedLabels.value = [];
       fetchedMembers.value = [];
       fetchedTemplates.value = [];
       await fetchProjects();
@@ -525,12 +528,6 @@ const availableAssignees = computed(() => {
 const selectedLabels = computed(() =>
   effLabels.value.filter((l) => form.value.labels.includes(l.id))
 );
-
-// Labels not yet picked — the pool offered in the label popover.
-const availableLabels = computed(() => {
-  const selected = new Set(form.value.labels);
-  return effLabels.value.filter((l) => !selected.has(l.id));
-});
 
 function memberSearchText(m: ProjectMember) {
   return `${m.first_name} ${m.last_name} ${m.username}`;
@@ -901,30 +898,15 @@ function removeLabel(labelId: string) {
 
           <div class="space-y-2">
             <Label>Labels</Label>
-            <TokenSelect
+            <LabelPicker
+              :project-key="effectiveProjectKey"
               :selected="selectedLabels"
-              :available="availableLabels"
-              :get-key="(l) => l.id"
-              :get-search-text="(l) => l.name"
-              :chip-style="(l) => ({ backgroundColor: l.color + '20', color: l.color })"
-              :chip-class="() => 'pl-2 pr-1 font-medium'"
-              :disabled="loading"
-              placeholder="Add labels..."
-              empty-text="No labels found"
-              @add="(l) => addLabel(l.id)"
-              @remove="(l) => removeLabel(l.id)"
-            >
-              <template #chip="{ item: label }">
-                <span class="truncate">{{ label.name }}</span>
-              </template>
-              <template #option="{ item: label }">
-                <div
-                  class="size-3 shrink-0 rounded-full"
-                  :style="{ backgroundColor: label.color }"
-                />
-                {{ label.name }}
-              </template>
-            </TokenSelect>
+              :labels="effLabels"
+              :disabled="loading || metaLoading"
+              @update:labels="(l) => (fetchedLabels = l)"
+              @add="addLabel"
+              @remove="removeLabel"
+            />
           </div>
 
         <DialogFooter>
