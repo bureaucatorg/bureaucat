@@ -76,7 +76,7 @@ defineProps<{
         </span>
       </div>
       <p class="border-t px-3 py-2 text-[11px] text-muted-foreground">
-        Click to highlight · Double-click to open task
+        Click to highlight and open
       </p>
     </TooltipContent>
   </Tooltip>

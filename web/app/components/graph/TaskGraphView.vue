@@ -12,7 +12,7 @@ import { Button } from "~/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "~/components/ui/command";
 import { TooltipProvider } from "~/components/ui/tooltip";
-import type { GraphTask, GraphUser, HoveredGraphNode, TaskGraph, TaskGraphFilterOptions } from "~/composables/useTaskGraph";
+import type { GraphTask, GraphUser, HoveredGraphNode, TaskGraph, TaskGraphFilterOptions, TaskGraphFilters } from "~/composables/useTaskGraph";
 import { STATE_TYPE_OPTIONS, stateTypeLabel } from "~/components/filters/filterCatalog";
 import { STATE_TYPE_COLORS } from "~/types/task";
 
@@ -21,7 +21,9 @@ const props = defineProps<{ apiBase: string }>();
 const route = useRoute();
 const router = useRouter();
 const { getTaskGraph, getTaskGraphFilters } = useTaskGraph(props.apiBase);
-const { fitView, findNode, findEdge, setCenter } = useVueFlow();
+const { fitView, findNode, findEdge, setCenter, panBy } = useVueFlow();
+const { target: openTarget, openTask } = useTaskPanel();
+const { docked: taskPanelDocked } = useTaskPanelDocked();
 
 const loading = ref(false);
 const graph = shallowRef<TaskGraph | null>(null);
@@ -38,6 +40,11 @@ const hovered = ref<HoveredGraphNode | null>(null);
 const hoveredEl = ref<HTMLElement | null>(null);
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 let requestId = 0;
+let appliedFilters: TaskGraphFilters = {};
+let fitOnInit = false;
+// Set when refreshing after an edit, so nodes already on screen don't move.
+let keptPositions: Map<string, { x: number; y: number }> | null = null;
+const canvas = ref<HTMLElement | null>(null);
 const highlightedNode = ref<string | null>(null);
 let highlightedIds = { nodes: [] as string[], edges: [] as string[] };
 
@@ -55,23 +62,46 @@ async function runGraph() {
   const key = filtersKey.value;
   loading.value = true;
   hideTooltip();
-  const result = await getTaskGraph({
+  const filters = {
     workspace: selectedWorkspace.value,
     projects: selectedProjects.value,
     stateTypes: selectedStateTypes.value,
     users: selectedUsers.value,
-  });
+  };
+  const result = await getTaskGraph(filters);
   if (id !== requestId) return;
   if (result.success && result.data) {
     highlightedNode.value = null;
     highlightedIds = { nodes: [], edges: [] };
+    keptPositions = null;
+    fitOnInit = true;
     graph.value = result.data;
     appliedKey.value = key;
+    appliedFilters = filters;
   } else {
     toast.error(result.error || "Failed to load graph");
   }
   loading.value = false;
 }
+
+async function refreshGraph() {
+  if (!graph.value || loading.value) return;
+  const id = ++requestId;
+  const result = await getTaskGraph(appliedFilters);
+  if (id !== requestId || !result.success || !result.data) return;
+  hideTooltip();
+  keptPositions = new Map();
+  for (const { id: nodeId } of flow.value.nodes) {
+    const node = findNode(nodeId);
+    if (node) keptPositions.set(nodeId, { ...node.position });
+  }
+  graph.value = result.data;
+  await nextTick();
+  applyLineVisibility();
+  const highlighted = highlightedNode.value;
+  setHighlight(flow.value.nodes.some((n) => n.id === highlighted) ? highlighted : null);
+}
+onDataChanged(refreshGraph);
 
 const selectedWorkspace = computed(() =>
   typeof route.query.workspace === "string" ? route.query.workspace : "",
@@ -302,6 +332,10 @@ const flow = computed(() => {
     ...blockerEdges.map((e): [string, string] => [`t:${e.blocker_id}`, `t:${e.blocked_id}`]),
   ]);
 
+  for (const [id, position] of keptPositions ?? []) {
+    if (positions.has(id)) positions.set(id, position);
+  }
+
   const nodes: Node[] = [
     ...users.map((u) => ({ id: `u:${u.id}`, type: "user", position: positions.get(`u:${u.id}`)!, data: u })),
     ...tasks.map((t) => ({ id: `t:${t.id}`, type: "task", position: positions.get(`t:${t.id}`)!, data: t })),
@@ -386,8 +420,26 @@ watch(() => selectedLines.value.join(","), () => {
 
 function onNodesInitialized() {
   applyLineVisibility();
+  if (!fitOnInit) return;
+  fitOnInit = false;
   fitView();
+  if (openNodeId.value) setHighlight(openNodeId.value);
 }
+
+const openNodeId = computed(() => {
+  const open = openTarget.value;
+  const task =
+    open &&
+    filtered.value.tasks.find(
+      (t) => t.task_number === open.taskNumber && t.project_key.toUpperCase() === open.projectKey,
+    );
+  return task ? `t:${task.id}` : null;
+});
+
+// Follows the panel when it moves to another task, e.g. through a subtask or the back button.
+watch(openNodeId, (id) => {
+  if (id && findNode(id)) setHighlight(id);
+});
 
 const sortedUsers = computed(() =>
   [...filtered.value.users].filter((u) => visibleUserIds.value.has(u.id)).sort((a, b) =>
@@ -478,25 +530,42 @@ function hideTooltip() {
   hoveredEl.value = null;
 }
 
+function nodeElement(id: string) {
+  return document.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(id)}"]`);
+}
+
 function onNodeMouseEnter({ node }: NodeMouseEvent) {
   clearTimeout(hoverTimer);
   hoverTimer = setTimeout(() => {
-    hoveredEl.value = document.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(node.id)}"]`);
+    hoveredEl.value = nodeElement(node.id);
     hovered.value = { type: node.type, data: node.data } as HoveredGraphNode;
   }, 150);
 }
 
-function onNodeClick({ node }: NodeMouseEvent) {
+async function onNodeClick({ node }: NodeMouseEvent) {
   hideTooltip();
-  setHighlight(highlightedNode.value === node.id ? null : node.id);
+  if (node.type !== "task") {
+    setHighlight(highlightedNode.value === node.id ? null : node.id);
+    return;
+  }
+  setHighlight(node.id);
+  const task = node.data as GraphTask;
+  await openTask(task.project_key, task.task_number);
+  await nextTick();
+  keepClearOfPanel(node.id);
+}
+
+// Docking the panel narrows the canvas, which can leave the clicked node behind it.
+function keepClearOfPanel(nodeId: string) {
+  const bounds = canvas.value?.getBoundingClientRect();
+  const node = nodeElement(nodeId)?.getBoundingClientRect();
+  if (!taskPanelDocked.value || !bounds || !node) return;
+  const overflow = node.right + 24 - bounds.right;
+  if (overflow > 0) panBy({ x: -overflow, y: 0 });
 }
 
 function onNodeDoubleClick({ node }: NodeMouseEvent) {
-  const path =
-    node.type === "task"
-      ? `/projects/${(node.data as GraphTask).project_key}/tasks/${(node.data as GraphTask).task_number}`
-      : `/profile/${(node.data as GraphUser).id}`;
-  navigateTo(path, { open: { target: "_blank" } });
+  if (node.type === "user") navigateTo(`/profile/${(node.data as GraphUser).id}`, { open: { target: "_blank" } });
 }
 </script>
 
@@ -504,7 +573,7 @@ function onNodeDoubleClick({ node }: NodeMouseEvent) {
   <div class="flex h-screen flex-col">
     <Navbar />
 
-    <main id="main-content" class="relative min-h-0 flex-1">
+    <main id="main-content" ref="canvas" class="relative min-h-0 flex-1">
       <div class="absolute inset-x-3 top-3 z-10 flex flex-wrap items-start gap-2">
         <Popover v-model:open="workspaceOpen">
           <PopoverTrigger as-child>
