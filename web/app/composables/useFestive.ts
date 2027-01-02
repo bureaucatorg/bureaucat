@@ -1,13 +1,11 @@
 const festiveEnabled = ref(false);
 const festiveLoaded = ref(false);
 
-function inFestiveSeason(d = new Date()): boolean {
-  const month = d.getMonth();
-  const day = d.getDate();
-  return (month === 11 && day >= 15) || (month === 0 && day === 1);
+function isChristmas(d = new Date()): boolean {
+  return d.getMonth() === 11 && d.getDate() === 25;
 }
 
-const festiveActive = computed(() => festiveEnabled.value && inFestiveSeason());
+const festiveActive = computed(() => festiveEnabled.value && isChristmas());
 
 export function useFestive() {
   const { getAuthHeader } = useAuth();
