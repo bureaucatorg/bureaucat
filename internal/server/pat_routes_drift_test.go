@@ -34,7 +34,8 @@ var patDeniedRoutes = map[string]bool{
 	"PATCH /api/v1/me/tokens/{}":  true,
 	"DELETE /api/v1/me/tokens/{}": true,
 
-	// Canvas live sync is for browsers.
+	// Canvas live sync and display settings are for browsers.
+	"GET /api/v1/settings/canvas":                  true,
 	"GET /api/v1/projects/{}/pages/{}/canvas/sync": true,
 
 	// Admin-only project moves between workspaces, outside the project group.

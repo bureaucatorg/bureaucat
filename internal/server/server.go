@@ -82,6 +82,7 @@ type Server struct {
 	http                 *http.Server
 	drained              chan struct{}
 	distFS               fs.FS
+	linkIconsURL         string
 }
 
 // New creates a new Server instance
@@ -100,6 +101,12 @@ func New(devMode bool, dbURL string, authConfig AuthConfig, distFS fs.FS) (*Serv
 		http:    &http.Server{Handler: e, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute},
 		drained: make(chan struct{}),
 	}
+
+	linkIconsURL, err := envLinkIcons()
+	if err != nil {
+		return nil, err
+	}
+	srv.linkIconsURL = linkIconsURL
 
 	// Open database connection if URL provided
 	if dbURL != "" {

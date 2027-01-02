@@ -38,6 +38,7 @@ var nonCatalogRoutes = map[string]bool{
 	"GET /api/v1/settings/festive_theme": true,
 	"GET /api/v1/settings/demo":          true,
 	"GET /api/v1/settings/sso":           true,
+	"GET /api/v1/settings/canvas":        true,
 	"GET /api/v1/uploads/{}":             true,
 	"POST /api/v1/uploads":               true,
 

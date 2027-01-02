@@ -96,6 +96,7 @@ func (s *Server) registerRoutes() {
 			protected.GET("/me/tasks", s.taskHandler.MyTasks)
 		}
 
+		protected.GET("/settings/canvas", s.canvasSettings)
 		if s.settingsHandler != nil {
 			protected.GET("/settings/dashboard_message", s.settingsHandler.GetDashboardMessage)
 		}

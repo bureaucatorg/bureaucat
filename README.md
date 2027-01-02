@@ -189,6 +189,7 @@ Serves everything on port `1341`.
 | `NOTIFICATION_WINDOW` | No | `15m` | Activity on a task within this window is batched into one notification and email |
 | `NOTIFICATION_EMAIL_INTERVAL` | No | `1m` | How often the email digest checks for closed windows |
 | `SMTP_CA_FILE` | No | - | PEM bundle trusted for SMTP TLS on top of system CAs (private or self-signed mail servers) |
+| `CANVAS_LINK_ICONS` | No | `false` | Site icons on canvas link cards: `true` uses [iconaut.xyz](https://www.iconaut.xyz), or set the base URL of your own iconaut server. Browsers send it the domain of each public link they hover over |
 
 ### Integrations
 

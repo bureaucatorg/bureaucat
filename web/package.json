@@ -10,8 +10,8 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
-    "@inkspace/core": "0.2.0",
-    "@inkspace/vue": "0.2.0",
+    "@inkspace/core": "0.2.1",
+    "@inkspace/vue": "0.2.1",
     "@lucide/vue": "^1.89.0",
     "@nuxtjs/color-mode": "^4.0.0",
     "@scalar/api-reference": "^1.65.1",

@@ -9,8 +9,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.63.12
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.114.9
 	github.com/coder/websocket v1.8.15
-	github.com/codingcoffee/inkspace/go v0.2.0
-	github.com/codingcoffee/inkspace/go/engine v0.2.0
+	github.com/codingcoffee/inkspace/go v0.2.1
+	github.com/codingcoffee/inkspace/go/engine v0.2.1
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/golang-migrate/migrate/v4 v4.20.1

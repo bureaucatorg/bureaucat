@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { iconautIcons, type LinkIconSource } from "@inkspace/core";
 import { Inkspace, type InkspaceInstance, type InkspaceOptions } from "@inkspace/vue";
 
 const props = defineProps<{
@@ -9,7 +10,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ saved: [saved: boolean] }>();
 
-const { user } = useAuth();
+const { user, getAuthHeader } = useAuth();
 const { uploadFiles } = useFileAttach();
 const colorMode = useColorMode();
 const comments = useCanvasComments(props.projectKey, props.pageNum);
@@ -18,6 +19,18 @@ const themeName = computed(() => (colorMode.value === "dark" ? "dark" : "light")
 
 let instance: InkspaceInstance | null = null;
 let cleanup: (() => void)[] = [];
+let linkIcons: LinkIconSource | null = null;
+
+async function loadLinkIcons() {
+  try {
+    const response = await fetch("/api/v1/settings/canvas", { headers: getAuthHeader() });
+    if (!response.ok) return;
+    const { link_icons_url: url }: { link_icons_url: string } = await response.json();
+    if (url) linkIcons = iconautIcons(url);
+  } catch {
+    // Link cards work without icons.
+  }
+}
 
 async function uploadFile(file: File): Promise<string> {
   const [uploaded] = await uploadFiles([file]);
@@ -36,6 +49,8 @@ const options = computed<InkspaceOptions>(() => ({
   comments: comments.adapter,
   pages: false,
   uploadFile,
+  // Off unless CANVAS_LINK_ICONS is set: icons send the domains of hovered links to that service.
+  linkIcons: (domain, opts) => linkIcons?.(domain, opts) ?? null,
   ui: { themeMenu: false },
 }));
 
@@ -67,7 +82,10 @@ async function flush(): Promise<boolean> {
   return provider.saved.peek();
 }
 
-onMounted(() => window.addEventListener("beforeunload", warnUnsaved));
+onMounted(() => {
+  window.addEventListener("beforeunload", warnUnsaved);
+  loadLinkIcons();
+});
 onBeforeUnmount(() => {
   window.removeEventListener("beforeunload", warnUnsaved);
   disconnect();
