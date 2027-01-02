@@ -56,6 +56,7 @@ export interface TaskGraphFilters {
   projects?: string[];
   stateTypes?: string[];
   users?: string[];
+  focus?: string;
 }
 
 export function useTaskGraph(apiBase: string) {
@@ -68,6 +69,7 @@ export function useTaskGraph(apiBase: string) {
       if (filters.projects?.length) params.set("projects", filters.projects.join(","));
       if (filters.stateTypes?.length) params.set("state_types", filters.stateTypes.join(","));
       if (filters.users?.length) params.set("users", filters.users.join(","));
+      if (filters.focus) params.set("focus", filters.focus);
       const response = await fetch(`${apiBase}?${params}`, { headers: getAuthHeader() });
       if (!response.ok) {
         const error = await response.json();

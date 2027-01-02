@@ -435,6 +435,64 @@ func (q *Queries) ListBlockerLinksForGraph(ctx context.Context, taskIds []uuid.U
 	return items, nil
 }
 
+const listGraphFocusTaskIDs = `-- name: ListGraphFocusTaskIDs :many
+WITH focus AS (
+    SELECT t.id, t.parent_task_id
+    FROM tasks t
+    JOIN projects p ON t.project_id = p.id
+    WHERE p.project_key = $1
+      AND t.task_number = $2
+      AND t.deleted_at IS NULL
+      AND p.deleted_at IS NULL
+      AND ($3::uuid[] IS NULL OR p.id = ANY($3::uuid[]))
+      AND ($4::uuid IS NULL OR EXISTS (
+          SELECT 1 FROM project_access vm WHERE vm.project_id = p.id AND vm.user_id = $4::uuid))
+)
+SELECT f.id FROM focus f
+UNION
+SELECT pt.id FROM tasks pt JOIN focus f ON pt.id = f.parent_task_id
+UNION
+SELECT st.id FROM tasks st JOIN focus f ON st.parent_task_id = f.id
+UNION
+SELECT b.blocker_task_id FROM task_blockers b JOIN focus f ON b.task_id = f.id
+UNION
+SELECT b.task_id FROM task_blockers b JOIN focus f ON b.blocker_task_id = f.id
+`
+
+type ListGraphFocusTaskIDsParams struct {
+	ProjectKey        string      `json:"project_key"`
+	TaskNumber        int32       `json:"task_number"`
+	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	ViewerID          pgtype.UUID `json:"viewer_id"`
+}
+
+// A task plus its parent, subtasks and blockers in both directions.
+// Empty when the viewer can't open the task, so its links don't leak through the other tasks.
+func (q *Queries) ListGraphFocusTaskIDs(ctx context.Context, arg ListGraphFocusTaskIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listGraphFocusTaskIDs,
+		arg.ProjectKey,
+		arg.TaskNumber,
+		arg.AllowedProjectIds,
+		arg.ViewerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGraphProjectOptions = `-- name: ListGraphProjectOptions :many
 SELECT p.project_key, p.name, w.workspace_key
 FROM projects p
@@ -591,21 +649,23 @@ WHERE t.deleted_at IS NULL
   AND p.deleted_at IS NULL
   AND w.deleted_at IS NULL
   AND ($1::uuid[] IS NULL OR p.id = ANY($1::uuid[]))
-  AND ($2::text IS NULL OR w.workspace_key = $2::text)
-  AND (COALESCE(cardinality($3::text[]), 0) = 0 OR p.project_key = ANY($3::text[]))
-  AND (COALESCE(cardinality($4::text[]), 0) = 0 OR ps.state_type::text = ANY($4::text[]))
-  AND (COALESCE(cardinality($5::text[]), 0) = 0
-       OR c.username = ANY($5::text[])
+  AND ($2::uuid[] IS NULL OR t.id = ANY($2::uuid[]))
+  AND ($3::text IS NULL OR w.workspace_key = $3::text)
+  AND (COALESCE(cardinality($4::text[]), 0) = 0 OR p.project_key = ANY($4::text[]))
+  AND (COALESCE(cardinality($5::text[]), 0) = 0 OR ps.state_type::text = ANY($5::text[]))
+  AND (COALESCE(cardinality($6::text[]), 0) = 0
+       OR c.username = ANY($6::text[])
        OR EXISTS (
            SELECT 1 FROM task_assignees fa JOIN users fu ON fa.user_id = fu.id
-           WHERE fa.task_id = t.id AND fu.username = ANY($5::text[])))
-  AND ($6::uuid IS NULL OR EXISTS (
-      SELECT 1 FROM project_access vm WHERE vm.project_id = p.id AND vm.user_id = $6::uuid))
+           WHERE fa.task_id = t.id AND fu.username = ANY($6::text[])))
+  AND ($7::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM project_access vm WHERE vm.project_id = p.id AND vm.user_id = $7::uuid))
 ORDER BY p.project_key ASC, t.task_number ASC
 `
 
 type ListTaskAssignmentsForGraphParams struct {
 	AllowedProjectIds []uuid.UUID `json:"allowed_project_ids"`
+	TaskIds           []uuid.UUID `json:"task_ids"`
 	WorkspaceKey      pgtype.Text `json:"workspace_key"`
 	ProjectKeys       []string    `json:"project_keys"`
 	StateTypes        []string    `json:"state_types"`
@@ -646,6 +706,7 @@ type ListTaskAssignmentsForGraphRow struct {
 func (q *Queries) ListTaskAssignmentsForGraph(ctx context.Context, arg ListTaskAssignmentsForGraphParams) ([]ListTaskAssignmentsForGraphRow, error) {
 	rows, err := q.db.Query(ctx, listTaskAssignmentsForGraph,
 		arg.AllowedProjectIds,
+		arg.TaskIds,
 		arg.WorkspaceKey,
 		arg.ProjectKeys,
 		arg.StateTypes,

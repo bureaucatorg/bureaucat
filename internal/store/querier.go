@@ -341,6 +341,9 @@ type Querier interface {
 	ListGitConnectionProjectIDs(ctx context.Context, connectionID uuid.UUID) ([]uuid.UUID, error)
 	// ==================== GIT CONNECTIONS ====================
 	ListGitConnections(ctx context.Context, workspaceID uuid.UUID) ([]GitConnection, error)
+	// A task plus its parent, subtasks and blockers in both directions.
+	// Empty when the viewer can't open the task, so its links don't leak through the other tasks.
+	ListGraphFocusTaskIDs(ctx context.Context, arg ListGraphFocusTaskIDsParams) ([]uuid.UUID, error)
 	ListGraphProjectOptions(ctx context.Context, arg ListGraphProjectOptionsParams) ([]ListGraphProjectOptionsRow, error)
 	ListGraphUserOptions(ctx context.Context, arg ListGraphUserOptionsParams) ([]ListGraphUserOptionsRow, error)
 	ListGraphWorkspaceOptions(ctx context.Context, arg ListGraphWorkspaceOptionsParams) ([]ListGraphWorkspaceOptionsRow, error)

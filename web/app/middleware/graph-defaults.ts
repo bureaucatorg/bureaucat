@@ -1,4 +1,7 @@
 export default defineNuxtRouteMiddleware((to) => {
+  // A graph focused on one task shows everything linked to it.
+  if (to.query.focus) return;
+
   const defaults: Record<string, string> = {};
   if (to.query.state_types === undefined) defaults.state_types = "unstarted,started,backlog";
 

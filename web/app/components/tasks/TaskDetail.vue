@@ -8,6 +8,7 @@ import {
   FolderInput,
   Lock,
   MoreHorizontal,
+  Network,
   Check,
   X,
   Calendar as CalendarIcon,
@@ -119,6 +120,14 @@ const showDeleteConfirm = ref(false);
 
 const { user } = useAuth();
 const isAdmin = computed(() => props.project?.role === "admin");
+// The personal graph only has workspaces you belong to; global admins can open tasks outside them.
+const graphLink = computed(() => {
+  const taskId = `${projectKey.value}-${taskNum.value}`;
+  return {
+    path: user.value?.user_type === "admin" ? "/admin/graph" : "/graph",
+    query: { focus: taskId, task: taskId },
+  };
+});
 // A disabled project is read-only, so write affordances are suppressed even for
 // members. The backend enforces this too.
 const isDisabled = computed(() => props.project?.disabled ?? false);
@@ -742,6 +751,14 @@ watch(revision, () => loadData(true));
           <Check v-if="copiedLink" class="size-3.5 text-emerald-500" />
           <Link v-else class="size-3.5" />
         </button>
+        <NuxtLink
+          :to="graphLink"
+          aria-label="Show linked tasks on the graph"
+          title="Show linked tasks on the graph"
+          class="-ml-1 rounded-md p-1 text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
+        >
+          <Network class="size-3.5" />
+        </NuxtLink>
         <DropdownMenu v-if="canMove || canDelete">
           <DropdownMenuTrigger as-child>
             <Button

@@ -207,6 +207,54 @@ func TestBlockersAcrossProjects(t *testing.T) {
 	bob.expect(t, http.MethodDelete, links+"/"+openTask.ID.String(), nil, http.StatusOK)
 }
 
+func TestGraphFocusedOnTask(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	secret := newProjectIn(t, p.WorkspaceKey, p.WorkspaceID)
+	env.admin.must(t, http.MethodPatch, secret.path(""), map[string]bool{"is_private": true}, http.StatusOK, nil)
+	alice, bob := newUser(t), newUser(t)
+	p.addMember(t, alice, "member")
+	p.addMember(t, bob, "member")
+	secret.addMember(t, alice, "member")
+
+	parent := alice.createTask(t, p, map[string]any{"title": "Parent"})
+	child := alice.createTask(t, p, map[string]any{"title": "Child", "parent_task_number": parent.TaskNumber})
+	blocker := alice.createTask(t, p, map[string]any{"title": "Blocker"})
+	blocked := alice.createTask(t, p, map[string]any{"title": "Blocked"})
+	secretTask := alice.createTask(t, secret, map[string]any{"title": "Secret"})
+	alice.createTask(t, p, map[string]any{"title": "Unrelated"})
+	alice.expect(t, http.MethodPost, p.path("/tasks/%d/blockers", parent.TaskNumber), blockedBy(blocker.ID, secretTask.ID), http.StatusOK)
+	alice.expect(t, http.MethodPost, p.path("/tasks/%d/blockers", blocked.TaskNumber), blockedBy(parent.ID), http.StatusOK)
+
+	check := func(name string, c *client, focus string, want ...uuid.UUID) {
+		t.Helper()
+		var got struct {
+			Tasks []struct {
+				ID uuid.UUID `json:"id"`
+			} `json:"tasks"`
+		}
+		c.must(t, http.MethodGet, "/graph?focus="+focus, nil, http.StatusOK, &got)
+		ids := map[uuid.UUID]bool{}
+		for _, tk := range got.Tasks {
+			ids[tk.ID] = true
+		}
+		for _, id := range want {
+			if !ids[id] {
+				t.Errorf("%s: %s missing from %+v", name, id, got.Tasks)
+			}
+		}
+		if len(ids) != len(want) {
+			t.Errorf("%s: got %d tasks, want %d", name, len(ids), len(want))
+		}
+	}
+	check("alice", alice, strings.ToLower(parent.TaskID), parent.ID, child.ID, blocker.ID, blocked.ID, secretTask.ID)
+	check("bob", bob, parent.TaskID, parent.ID, child.ID, blocker.ID, blocked.ID)
+	check("child", bob, child.TaskID, child.ID, parent.ID)
+
+	bob.expect(t, http.MethodGet, "/graph?focus="+secretTask.TaskID, nil, http.StatusNotFound)
+	bob.expect(t, http.MethodGet, "/graph?focus=nope", nil, http.StatusBadRequest)
+}
+
 func TestBlockersSurviveMovesWithinWorkspace(t *testing.T) {
 	t.Parallel()
 	p := newProject(t)

@@ -1344,7 +1344,9 @@ func (h *AdminHandler) taskGraphFilters(c *echo.Context, viewer pgtype.UUID) err
 //	@Param			projects	query		string	false	"Comma-separated project keys"
 //	@Param			state_types	query		string	false	"Comma-separated state types"
 //	@Param			users		query		string	false	"Comma-separated usernames"
+//	@Param			focus		query		string	false	"Task ID (KEY-NUM): only this task, its parent, subtasks and blockers"
 //	@Success		200			{object}	TaskGraphResponse
+//	@Failure		404			{object}	ErrorResponse
 //	@Failure		500			{object}	ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/admin/graph [get]
@@ -1362,7 +1364,9 @@ func (h *AdminHandler) GetTaskGraph(c *echo.Context) error {
 //	@Param			projects	query		string	false	"Comma-separated project keys"
 //	@Param			state_types	query		string	false	"Comma-separated state types"
 //	@Param			users		query		string	false	"Comma-separated usernames"
+//	@Param			focus		query		string	false	"Task ID (KEY-NUM): only this task, its parent, subtasks and blockers"
 //	@Success		200			{object}	TaskGraphResponse
+//	@Failure		404			{object}	ErrorResponse
 //	@Failure		401			{object}	ErrorResponse
 //	@Failure		500			{object}	ErrorResponse
 //	@Security		BearerAuth
@@ -1388,6 +1392,26 @@ func (h *AdminHandler) taskGraph(c *echo.Context, viewer pgtype.UUID) error {
 	}
 	if ws := strings.TrimSpace(c.QueryParam("workspace")); ws != "" {
 		params.WorkspaceKey = pgtype.Text{String: ws, Valid: true}
+	}
+
+	if focus := strings.TrimSpace(c.QueryParam("focus")); focus != "" {
+		key, num, _ := strings.Cut(focus, "-")
+		number, err := strconv.ParseInt(num, 10, 32)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid task ID")
+		}
+		params.TaskIds, err = h.store.ListGraphFocusTaskIDs(ctx, store.ListGraphFocusTaskIDsParams{
+			ProjectKey:        strings.ToUpper(key),
+			TaskNumber:        int32(number),
+			ViewerID:          viewer,
+			AllowedProjectIds: params.AllowedProjectIds,
+		})
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to load task graph")
+		}
+		if len(params.TaskIds) == 0 {
+			return echo.NewHTTPError(http.StatusNotFound, "task not found")
+		}
 	}
 
 	rows, err := h.store.ListTaskAssignmentsForGraph(ctx, params)

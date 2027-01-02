@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronsUpDown, Loader2, Play, Search } from "lucide-vue-next";
+import { Check, ChevronsUpDown, Loader2, Play, Search, X } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { LocationQueryRaw } from "vue-router";
 import { VueFlow, useVueFlow, type Edge, type Node, type NodeMouseEvent } from "@vue-flow/core";
@@ -67,17 +67,20 @@ async function runGraph() {
     projects: selectedProjects.value,
     stateTypes: selectedStateTypes.value,
     users: selectedUsers.value,
+    focus: focusedTask.value,
   };
   const result = await getTaskGraph(filters);
   if (id !== requestId) return;
   if (result.success && result.data) {
-    highlightedNode.value = null;
-    highlightedIds = { nodes: [], edges: [] };
+    setHighlight(null);
     keptPositions = null;
     fitOnInit = true;
     graph.value = result.data;
     appliedKey.value = key;
     appliedFilters = filters;
+    await nextTick();
+    // Vue Flow only reports new nodes, so a graph made of nodes already on screen is fitted here.
+    if (flow.value.nodes.every((n) => findNode(n.id)?.dimensions.width)) onNodesInitialized();
   } else {
     toast.error(result.error || "Failed to load graph");
   }
@@ -114,6 +117,7 @@ function listParam(name: string): string[] {
 const selectedProjects = computed(() => listParam("projects"));
 const selectedStateTypes = computed(() => listParam("state_types"));
 const selectedUsers = computed(() => listParam("users"));
+const focusedTask = computed(() => (typeof route.query.focus === "string" ? route.query.focus.toUpperCase() : ""));
 
 const LINE_OPTIONS = [
   { id: "creator", label: "Creator — task", color: "var(--graph-creator)" },
@@ -140,9 +144,14 @@ const filtersKey = computed(() =>
     [...selectedProjects.value].sort(),
     [...selectedStateTypes.value].sort(),
     [...selectedUsers.value].sort(),
+    focusedTask.value,
   ]),
 );
 const canRun = computed(() => !loading.value && (!graph.value || filtersKey.value !== appliedKey.value));
+
+// Opened from a task, so there is nothing to pick first.
+watch(focusedTask, (focus) => focus && runGraph());
+onMounted(() => focusedTask.value && runGraph());
 
 function updateQuery(patch: {
   workspace?: string;
@@ -150,6 +159,7 @@ function updateQuery(patch: {
   stateTypes?: string[];
   users?: string[];
   lines?: string[];
+  focus?: string;
 }) {
   const query: LocationQueryRaw = { ...route.query };
   if (patch.workspace !== undefined) query.workspace = patch.workspace || undefined;
@@ -157,6 +167,7 @@ function updateQuery(patch: {
   // An empty value means "all"; a missing one triggers the default redirect.
   if (patch.stateTypes) query.state_types = patch.stateTypes.join(",");
   if (patch.users) query.users = patch.users.join(",");
+  if (patch.focus !== undefined) query.focus = patch.focus || undefined;
   if (patch.lines) query.lines = patch.lines.length === ALL_LINES.length ? undefined : patch.lines.join(",");
   router.replace({ query });
 }
@@ -423,18 +434,18 @@ function onNodesInitialized() {
   if (!fitOnInit) return;
   fitOnInit = false;
   fitView();
-  if (openNodeId.value) setHighlight(openNodeId.value);
+  const nodeId = openNodeId.value ?? taskNodeId(focusedTask.value);
+  if (nodeId) setHighlight(nodeId);
 }
 
-const openNodeId = computed(() => {
-  const open = openTarget.value;
-  const task =
-    open &&
-    filtered.value.tasks.find(
-      (t) => t.task_number === open.taskNumber && t.project_key.toUpperCase() === open.projectKey,
-    );
+function taskNodeId(taskId: string) {
+  const task = filtered.value.tasks.find((t) => `${t.project_key}-${t.task_number}`.toUpperCase() === taskId);
   return task ? `t:${task.id}` : null;
-});
+}
+
+const openNodeId = computed(() =>
+  openTarget.value ? taskNodeId(`${openTarget.value.projectKey}-${openTarget.value.taskNumber}`) : null,
+);
 
 // Follows the panel when it moves to another task, e.g. through a subtask or the back button.
 watch(openNodeId, (id) => {
@@ -575,6 +586,19 @@ function onNodeDoubleClick({ node }: NodeMouseEvent) {
 
     <main id="main-content" ref="canvas" class="relative min-h-0 flex-1">
       <div class="absolute inset-x-3 top-3 z-10 flex flex-wrap items-start gap-2">
+        <Button
+          v-if="focusedTask"
+          variant="outline"
+          size="sm"
+          class="gap-1.5 bg-background/90 shadow-sm backdrop-blur"
+          title="Stop limiting the graph to this task"
+          :aria-label="`Stop limiting the graph to ${focusedTask}`"
+          @click="updateQuery({ focus: '' })"
+        >
+          Linked to {{ focusedTask }}
+          <X class="size-3.5 opacity-60" />
+        </Button>
+
         <Popover v-model:open="workspaceOpen">
           <PopoverTrigger as-child>
             <Button variant="outline" size="sm" class="max-w-48 justify-between gap-2 bg-background/90 shadow-sm backdrop-blur">

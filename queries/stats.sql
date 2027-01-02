@@ -290,6 +290,7 @@ WHERE t.deleted_at IS NULL
   AND p.deleted_at IS NULL
   AND w.deleted_at IS NULL
   AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
+  AND (sqlc.narg('task_ids')::uuid[] IS NULL OR t.id = ANY(sqlc.narg('task_ids')::uuid[]))
   AND (sqlc.narg('workspace_key')::text IS NULL OR w.workspace_key = sqlc.narg('workspace_key')::text)
   AND (COALESCE(cardinality(sqlc.arg('project_keys')::text[]), 0) = 0 OR p.project_key = ANY(sqlc.arg('project_keys')::text[]))
   AND (COALESCE(cardinality(sqlc.arg('state_types')::text[]), 0) = 0 OR ps.state_type::text = ANY(sqlc.arg('state_types')::text[]))
@@ -301,6 +302,31 @@ WHERE t.deleted_at IS NULL
   AND (sqlc.narg('viewer_id')::uuid IS NULL OR EXISTS (
       SELECT 1 FROM project_access vm WHERE vm.project_id = p.id AND vm.user_id = sqlc.narg('viewer_id')::uuid))
 ORDER BY p.project_key ASC, t.task_number ASC;
+
+-- name: ListGraphFocusTaskIDs :many
+-- A task plus its parent, subtasks and blockers in both directions.
+-- Empty when the viewer can't open the task, so its links don't leak through the other tasks.
+WITH focus AS (
+    SELECT t.id, t.parent_task_id
+    FROM tasks t
+    JOIN projects p ON t.project_id = p.id
+    WHERE p.project_key = sqlc.arg('project_key')
+      AND t.task_number = sqlc.arg('task_number')
+      AND t.deleted_at IS NULL
+      AND p.deleted_at IS NULL
+      AND (sqlc.narg('allowed_project_ids')::uuid[] IS NULL OR p.id = ANY(sqlc.narg('allowed_project_ids')::uuid[]))
+      AND (sqlc.narg('viewer_id')::uuid IS NULL OR EXISTS (
+          SELECT 1 FROM project_access vm WHERE vm.project_id = p.id AND vm.user_id = sqlc.narg('viewer_id')::uuid))
+)
+SELECT f.id FROM focus f
+UNION
+SELECT pt.id FROM tasks pt JOIN focus f ON pt.id = f.parent_task_id
+UNION
+SELECT st.id FROM tasks st JOIN focus f ON st.parent_task_id = f.id
+UNION
+SELECT b.blocker_task_id FROM task_blockers b JOIN focus f ON b.task_id = f.id
+UNION
+SELECT b.task_id FROM task_blockers b JOIN focus f ON b.blocker_task_id = f.id;
 
 -- name: ListBlockerLinksForGraph :many
 -- Blocker links where both tasks are already on the graph.
