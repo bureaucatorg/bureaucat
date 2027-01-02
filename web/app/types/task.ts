@@ -1,3 +1,4 @@
+import type { TemplateField, TemplateFieldValue } from "./project";
 import type { TaskSearchMatch } from "./search";
 
 export interface Task {
@@ -35,8 +36,21 @@ export interface Task {
   modules?: TaskModule[];
   followers?: TaskFollower[];
   search_match?: TaskSearchMatch;
+  // Only on single tasks created from a template, not in lists.
+  template?: TaskTemplateAnswers;
   created_at: string;
   updated_at: string;
+}
+
+export interface TaskTemplateAnswers {
+  // Null once the template is deleted.
+  id: string | null;
+  name: string;
+  guidance?: string;
+  fields: TemplateField[];
+  values: Record<string, TemplateFieldValue>;
+  // The answers as shown above the description.
+  html: string;
 }
 
 export interface Subtask {
@@ -167,6 +181,8 @@ export interface UpdateTaskRequest {
   estimate?: number | null;
   start_date?: string | null;
   due_date?: string | null;
+  // Template answers to change; `null` clears one, omitted keys stay.
+  fields?: Record<string, string | number | string[] | null>;
 }
 
 /** @deprecated — retained so legacy URL migration can parse old bookmarks. */

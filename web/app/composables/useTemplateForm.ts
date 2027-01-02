@@ -18,7 +18,7 @@ interface TemplateTargetForm {
   assignees: string[];
 }
 
-function fieldError(field: TemplateField, value: TemplateFieldValue): string | null {
+export function fieldError(field: TemplateField, value: TemplateFieldValue): string | null {
   const empty =
     value === undefined ||
     value === null ||
@@ -34,7 +34,7 @@ function fieldError(field: TemplateField, value: TemplateFieldValue): string | n
   return null;
 }
 
-function cleanValue(field: TemplateField, value: TemplateFieldValue) {
+export function cleanValue(field: TemplateField, value: TemplateFieldValue) {
   if (value === undefined || value === null) return undefined;
   if (Array.isArray(value)) return value.length ? value : undefined;
   if (field.type === "number") {

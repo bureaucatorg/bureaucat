@@ -92,8 +92,17 @@ type task struct {
 	ParentKey   *string    `json:"parent_key"`
 	Assignees   []person   `json:"assignees"`
 	Labels      []label    `json:"labels"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// Template is null for tasks created without one; Fields holds its answers by field key.
+	Template  *templateRef   `json:"template"`
+	Fields    map[string]any `json:"fields"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+}
+
+type templateRef struct {
+	// ID is null once the template is deleted.
+	ID   *uuid.UUID `json:"id"`
+	Name string     `json:"name"`
 }
 
 type state struct {
@@ -499,6 +508,49 @@ func actor(r outboxRow) *person {
 	return &person{ID: r.ActorID.Bytes, Username: r.ActorUsername, Name: fullName(r.ActorFirstName, r.ActorLastName, r.ActorUsername)}
 }
 
+// TemplateValues returns template answers by field key as payloads show them, with user IDs expanded.
+func TemplateValues(ctx context.Context, q store.Querier, fields []byte, values map[string]any) map[string]any {
+	var defs []struct {
+		Key  string `json:"key"`
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(fields, &defs)
+
+	expand := func(v any) any {
+		s, _ := v.(string)
+		id, err := uuid.Parse(s)
+		if err != nil {
+			return v
+		}
+		u, err := q.GetUserByID(ctx, id)
+		if err != nil {
+			return person{ID: id}
+		}
+		return person{ID: id, Username: u.Username, Name: fullName(u.FirstName, u.LastName, u.Username)}
+	}
+	out := make(map[string]any, len(values))
+	for k, v := range values {
+		out[k] = v
+	}
+	for _, d := range defs {
+		v, ok := out[d.Key]
+		if !ok || d.Type != "user" {
+			continue
+		}
+		picks, isList := v.([]any)
+		if !isList {
+			out[d.Key] = expand(v)
+			continue
+		}
+		people := make([]any, len(picks))
+		for i, p := range picks {
+			people[i] = expand(p)
+		}
+		out[d.Key] = people
+	}
+	return out
+}
+
 // taskSnapshot returns the task as it is now, or just its ID if it has since moved to another workspace.
 func taskSnapshot(ctx context.Context, q store.Querier, taskID uuid.UUID, eventProject store.GetWebhookProjectRow) (any, error) {
 	t, err := q.GetWebhookTask(ctx, taskID)
@@ -534,6 +586,7 @@ func taskSnapshot(ctx context.Context, q store.Querier, taskID uuid.UUID, eventP
 		DueDate:   timePtr(t.DueDate),
 		Assignees: make([]person, 0, len(assignees)),
 		Labels:    make([]label, 0, len(labels)),
+		Fields:    map[string]any{},
 		CreatedAt: t.CreatedAt.Time.UTC(),
 		UpdatedAt: t.UpdatedAt.Time.UTC(),
 	}
@@ -546,6 +599,25 @@ func taskSnapshot(ctx context.Context, q store.Querier, taskID uuid.UUID, eventP
 	if t.ParentTaskNumber.Valid {
 		key := fmt.Sprintf("%s-%d", t.ParentProjectKey.String, t.ParentTaskNumber.Int32)
 		out.ParentKey = &key
+	}
+	tmpl, err := q.GetTaskTemplateData(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if tmpl.TemplateName.Valid {
+		out.Template = &templateRef{Name: tmpl.TemplateName.String}
+		if tmpl.CurrentName.Valid {
+			out.Template.Name = tmpl.CurrentName.String
+		}
+		if tmpl.TemplateID.Valid {
+			id := uuid.UUID(tmpl.TemplateID.Bytes)
+			out.Template.ID = &id
+		}
+		var values map[string]any
+		if err := json.Unmarshal(tmpl.TemplateValues, &values); err != nil {
+			return nil, err
+		}
+		out.Fields = TemplateValues(ctx, q, tmpl.TemplateFields, values)
 	}
 	for _, a := range assignees {
 		out.Assignees = append(out.Assignees, person{ID: a.UserID, Username: a.Username, Name: fullName(a.FirstName, a.LastName, a.Username)})

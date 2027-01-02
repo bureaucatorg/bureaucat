@@ -164,10 +164,10 @@ var predicateHandlers = map[predicateKey]predicateHandler{
 	{"title", "is_set"}:       textEmpty("t.title", false),
 
 	// ---- description ----
-	{"description", "contains"}:     textLike("t.description", false),
-	{"description", "not_contains"}: textLike("t.description", true),
-	{"description", "is_empty"}:     textEmpty("t.description", true),
-	{"description", "is_set"}:       textEmpty("t.description", false),
+	{"description", "contains"}:     textLike(taskBodySQL, false),
+	{"description", "not_contains"}: textLike(taskBodySQL, true),
+	{"description", "is_empty"}:     textEmpty(taskBodySQL, true),
+	{"description", "is_set"}:       textEmpty(taskBodySQL, false),
 
 	// ---- state (by state_id) ----
 	{"state", "in"}:     uuidIn("t.state_id", false),
@@ -319,6 +319,9 @@ func escapeLike(s string) string {
 
 // taskIDSearch matches a task ID typed as "KEY-123", "#123" or "123".
 var taskIDSearch = regexp.MustCompile(`^(?:([A-Za-z][A-Za-z0-9]*)-|#)?(\d{1,9})$`)
+
+// taskBodySQL is what the task page shows as the description: template answers, then the text.
+const taskBodySQL = "concat(t.template_html, t.description)"
 
 func textLike(col string, negate bool) predicateHandler {
 	return func(a *argBuffer, _ uuid.UUID, _ time.Time, v json.RawMessage) (string, error) {

@@ -917,6 +917,23 @@ RETURNING *;
 -- name: DeleteTaskTemplate :exec
 DELETE FROM task_templates WHERE id = $1;
 
+-- name: SetTaskTemplate :exec
+UPDATE tasks
+SET template_id = sqlc.narg('template_id'),
+    template_name = sqlc.narg('template_name'),
+    template_fields = sqlc.narg('template_fields'),
+    template_values = sqlc.narg('template_values'),
+    template_html = sqlc.narg('template_html')
+WHERE id = $1;
+
+-- name: GetTaskTemplateData :one
+-- The current_ columns are NULL once the template is deleted or the task has moved to another project.
+SELECT t.project_id, t.template_id, t.template_name, t.template_fields, t.template_values, t.template_html,
+       tt.name AS current_name, tt.description AS current_description, tt.fields AS current_fields
+FROM tasks t
+LEFT JOIN task_templates tt ON tt.id = t.template_id AND tt.project_id = t.project_id
+WHERE t.id = $1;
+
 -- ==================== USER ACTIVITY ====================
 
 -- name: ListUserActivity :many

@@ -37,7 +37,7 @@ import type {
   UpdateTaskRequest,
 } from "~/types";
 import { PRIORITY_LABELS } from "~/types";
-import { renderRichText } from "~/utils/markdown";
+import { mdToHtml, renderRichText } from "~/utils/markdown";
 import { textBeforeClick } from "~/utils/clickToEdit";
 import { isHtmlEmpty } from "~/utils/trimHtml";
 
@@ -113,6 +113,14 @@ const editingDescription = ref(false);
 const editTitle = ref("");
 const editDescription = ref("");
 const initialDescription = ref("");
+const {
+  fields: answerFields,
+  values: answerValues,
+  errors: answerErrors,
+  start: startAnswers,
+  changes: answerChanges,
+  validate: validateAnswers,
+} = useTaskAnswersForm(currentTask);
 const [DefineTitle, ReuseTitle] = createReusableTemplate<{ task: Task }>();
 const titleInput = ref<ComponentPublicInstance | null>(null);
 const savingTitle = ref(false);
@@ -268,6 +276,7 @@ function startEditDescription() {
   // Convert markdown to HTML for the editor (handles legacy markdown descriptions)
   editDescription.value = desc.startsWith("<") ? desc : (marked(desc) as string);
   initialDescription.value = editDescription.value;
+  startAnswers();
   editingDescription.value = true;
 }
 
@@ -282,7 +291,7 @@ function cancelEditDescription() {
 }
 
 function handleDescriptionEscape(event: KeyboardEvent) {
-  if (!event.defaultPrevented && editDescription.value === initialDescription.value) {
+  if (!event.defaultPrevented && editDescription.value === initialDescription.value && !answerChanges()) {
     cancelEditDescription();
   }
 }
@@ -290,17 +299,23 @@ function handleDescriptionEscape(event: KeyboardEvent) {
 async function saveDescription() {
   if (updating.value) return;
   const isEmpty = isHtmlEmpty(editDescription.value);
-  if (
+  const unchanged =
     editDescription.value === initialDescription.value ||
-    (isEmpty && !currentTask.value?.description)
-  ) {
+    (isEmpty && !currentTask.value?.description);
+  const fields = answerChanges();
+  if (unchanged && !fields) {
     cancelEditDescription();
+    return;
+  }
+  if (fields && !validateAnswers()) {
+    toast.error("Fix the highlighted fields");
     return;
   }
 
   updating.value = true;
   const result = await updateTask({
-    description: isEmpty ? "" : editDescription.value,
+    description: unchanged ? undefined : isEmpty ? "" : editDescription.value,
+    fields,
   });
   updating.value = false;
 
@@ -603,8 +618,11 @@ async function refreshComments() {
 }
 
 const renderedDescription = computed(() => {
+  const answers = currentTask.value?.template?.html;
   const desc = currentTask.value?.description;
-  return renderRichText(desc);
+  if (!answers) return renderRichText(desc);
+  const extra = mdToHtml(desc);
+  return renderRichText(isHtmlEmpty(extra) ? answers : `${answers}<h3>Additional details</h3>${extra}`);
 });
 const hasDescription = computed(() => !isHtmlEmpty(renderedDescription.value));
 
@@ -1210,9 +1228,20 @@ watch(revision, () => loadData(true));
               @keydown.ctrl.enter.capture.prevent.stop="saveDescription"
               @keydown.meta.enter.capture.prevent.stop="saveDescription"
             >
+              <template v-if="answerFields.length">
+                <TemplateFieldsForm
+                  v-model="answerValues"
+                  :fields="answerFields"
+                  :errors="answerErrors"
+                  :members="members"
+                  :guidance="currentTask?.template?.guidance"
+                  :disabled="updating"
+                />
+                <Label class="pt-2">Additional details (optional)</Label>
+              </template>
               <TiptapEditor
                 v-model="editDescription"
-                autofocus
+                :autofocus="!answerFields.length"
                 @ready="handleEditorReady"
                 :disabled="updating"
                 :uploading="descriptionUploading"

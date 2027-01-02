@@ -104,7 +104,7 @@ const link = computed(() => {
           <template v-if="activity.mentioned">{{ ' ' }}mentioned you</template>
           <template v-else>{{ ' ' }}{{ ACTIVITY_TYPE_LABELS[activity.activity_type] || activity.activity_type }}</template>
           <template v-if="!activity.mentioned && activity.field_name">
-            <span class="font-medium text-foreground">{{ activity.field_name }}</span>
+            <span class="font-medium text-foreground">{{ activity.field_name === "fields" ? "template fields" : activity.field_name }}</span>
           </template>
         </span>
         <span

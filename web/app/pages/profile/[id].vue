@@ -469,7 +469,7 @@ onMounted(async () => {
                     <span class="text-muted-foreground">
                       {{ activityLabel(activity) }}
                       <template v-if="activity.field_name && !activity.activity_type.startsWith('blocker_')">
-                        <span class="font-medium text-foreground">{{ activity.field_name }}</span>
+                        <span class="font-medium text-foreground">{{ activity.field_name === "fields" ? "template fields" : activity.field_name }}</span>
                       </template>
                     </span>
                   </p>

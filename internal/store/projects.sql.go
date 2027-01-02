@@ -1453,6 +1453,44 @@ func (q *Queries) GetTaskTemplateByID(ctx context.Context, id uuid.UUID) (TaskTe
 	return i, err
 }
 
+const getTaskTemplateData = `-- name: GetTaskTemplateData :one
+SELECT t.project_id, t.template_id, t.template_name, t.template_fields, t.template_values, t.template_html,
+       tt.name AS current_name, tt.description AS current_description, tt.fields AS current_fields
+FROM tasks t
+LEFT JOIN task_templates tt ON tt.id = t.template_id AND tt.project_id = t.project_id
+WHERE t.id = $1
+`
+
+type GetTaskTemplateDataRow struct {
+	ProjectID          uuid.UUID   `json:"project_id"`
+	TemplateID         pgtype.UUID `json:"template_id"`
+	TemplateName       pgtype.Text `json:"template_name"`
+	TemplateFields     []byte      `json:"template_fields"`
+	TemplateValues     []byte      `json:"template_values"`
+	TemplateHtml       pgtype.Text `json:"template_html"`
+	CurrentName        pgtype.Text `json:"current_name"`
+	CurrentDescription pgtype.Text `json:"current_description"`
+	CurrentFields      []byte      `json:"current_fields"`
+}
+
+// The current_ columns are NULL once the template is deleted or the task has moved to another project.
+func (q *Queries) GetTaskTemplateData(ctx context.Context, id uuid.UUID) (GetTaskTemplateDataRow, error) {
+	row := q.db.QueryRow(ctx, getTaskTemplateData, id)
+	var i GetTaskTemplateDataRow
+	err := row.Scan(
+		&i.ProjectID,
+		&i.TemplateID,
+		&i.TemplateName,
+		&i.TemplateFields,
+		&i.TemplateValues,
+		&i.TemplateHtml,
+		&i.CurrentName,
+		&i.CurrentDescription,
+		&i.CurrentFields,
+	)
+	return i, err
+}
+
 const hasSubtasks = `-- name: HasSubtasks :one
 SELECT EXISTS (
     SELECT 1 FROM tasks WHERE parent_task_id = $1::uuid AND deleted_at IS NULL
@@ -3900,6 +3938,37 @@ type SetTaskParentParams struct {
 // as a subtask.
 func (q *Queries) SetTaskParent(ctx context.Context, arg SetTaskParentParams) error {
 	_, err := q.db.Exec(ctx, setTaskParent, arg.ID, arg.ParentTaskID)
+	return err
+}
+
+const setTaskTemplate = `-- name: SetTaskTemplate :exec
+UPDATE tasks
+SET template_id = $2,
+    template_name = $3,
+    template_fields = $4,
+    template_values = $5,
+    template_html = $6
+WHERE id = $1
+`
+
+type SetTaskTemplateParams struct {
+	ID             uuid.UUID   `json:"id"`
+	TemplateID     pgtype.UUID `json:"template_id"`
+	TemplateName   pgtype.Text `json:"template_name"`
+	TemplateFields []byte      `json:"template_fields"`
+	TemplateValues []byte      `json:"template_values"`
+	TemplateHtml   pgtype.Text `json:"template_html"`
+}
+
+func (q *Queries) SetTaskTemplate(ctx context.Context, arg SetTaskTemplateParams) error {
+	_, err := q.db.Exec(ctx, setTaskTemplate,
+		arg.ID,
+		arg.TemplateID,
+		arg.TemplateName,
+		arg.TemplateFields,
+		arg.TemplateValues,
+		arg.TemplateHtml,
+	)
 	return err
 }
 

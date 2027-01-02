@@ -275,6 +275,8 @@ type Querier interface {
 	GetTaskLink(ctx context.Context, arg GetTaskLinkParams) (TaskLink, error)
 	GetTaskPullRequest(ctx context.Context, arg GetTaskPullRequestParams) (GitPullRequest, error)
 	GetTaskTemplateByID(ctx context.Context, id uuid.UUID) (TaskTemplate, error)
+	// The current_ columns are NULL once the template is deleted or the task has moved to another project.
+	GetTaskTemplateData(ctx context.Context, id uuid.UUID) (GetTaskTemplateDataRow, error)
 	GetUploadByID(ctx context.Context, id uuid.UUID) (Upload, error)
 	GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error)
 	GetUserByEmailOrUsername(ctx context.Context, email string) (GetUserByEmailOrUsernameRow, error)
@@ -573,6 +575,7 @@ type Querier interface {
 	// Sets (or clears) a task's parent. Used to attach/re-parent an existing task
 	// as a subtask.
 	SetTaskParent(ctx context.Context, arg SetTaskParentParams) error
+	SetTaskTemplate(ctx context.Context, arg SetTaskTemplateParams) error
 	SetTaskTemplateFields(ctx context.Context, arg SetTaskTemplateFieldsParams) error
 	// Mark the remaining closed-window rows processed so they are never emailed later.
 	SkipEmailNotifications(ctx context.Context, cutoff pgtype.Timestamptz) error

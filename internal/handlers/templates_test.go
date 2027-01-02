@@ -71,26 +71,47 @@ func TestCheckTemplateValues(t *testing.T) {
 	}
 }
 
-func TestRenderTemplateDescription(t *testing.T) {
+func TestRenderTemplateFields(t *testing.T) {
 	fields := []renderedField{
 		{label: "Why <b>", values: []string{"line1\n<script>"}},
 		{label: "Ports", values: []string{"22", "443"}, multi: true},
 		{label: "Note"},
 	}
 
-	h := renderTemplateDescription(fields, nil, "<p>extra</p>")
-	for _, want := range []string{"<h3>Why &lt;b&gt;</h3>", "<p>line1<br>&lt;script&gt;</p>", "<li><p>443</p></li>", "<em>No response</em>", "<h3>Additional details</h3><p>extra</p>"} {
+	h := renderTemplateFields(fields, nil)
+	for _, want := range []string{"<h3>Why &lt;b&gt;</h3>", "<p>line1<br>&lt;script&gt;</p>", "<li><p>443</p></li>", "<em>No response</em>"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("html %q missing %q", h, want)
 		}
 	}
-	if strings.Contains(renderTemplateDescription(fields, nil, "<p></p>"), "Additional details") {
-		t.Error("empty editor content should not add an extra section")
-	}
+}
 
-	md := renderTemplateDescription(fields, nil, "plain **markdown**")
-	if !strings.HasPrefix(md, "### Why <b>\n\nline1") || !strings.Contains(md, "- 443\n") || !strings.HasSuffix(md, "### Additional details\n\nplain **markdown**") {
-		t.Errorf("unexpected markdown: %q", md)
+func TestFitAnswers(t *testing.T) {
+	saved := []TemplateField{
+		{Key: "env", Type: FieldSelect, Options: []string{"dev", "old"}},
+		{Key: "ports", Type: FieldSelect, Options: []string{"22"}},
+		{Key: "size", Type: FieldText},
+		{Key: "gone", Type: FieldText},
+	}
+	fields := []TemplateField{
+		{Key: "env", Label: "Env", Type: FieldSelect, Options: []string{"dev"}},
+		{Key: "ports", Label: "Ports", Type: FieldSelect, Multiple: true, Options: []string{"22"}},
+		{Key: "size", Label: "Size", Type: FieldNumber},
+	}
+	got := fitAnswers(fields, saved, map[string]any{"env": "old", "ports": "22", "size": "large", "gone": "x"})
+	checked, err := checkTemplateValues(fields, got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := templateAnswers(checked)
+	if values["env"] != "old" {
+		t.Errorf("a removed option should stay on the task: %v", values)
+	}
+	if ports, _ := values["ports"].([]string); len(ports) != 1 {
+		t.Errorf("a single pick should become a list: %v", values)
+	}
+	if len(values) != 2 {
+		t.Errorf("answers that no longer fit should be dropped: %v", values)
 	}
 }
 
@@ -219,13 +240,11 @@ func TestUserFields(t *testing.T) {
 	}
 
 	names := map[string]string{ada: mentionName("Ada", "[x] L", "ada"), bob: "Bob <b>"}
-	for _, extra := range []string{"", "plain markdown"} {
-		desc := renderTemplateDescription(got, names, extra)
-		if ids := notifier.ParseMentions(desc); len(ids) != 2 {
-			t.Errorf("want 2 mentions, got %v in %q", ids, desc)
-		}
+	h := renderTemplateFields(got, names)
+	if ids := notifier.ParseMentions(h); len(ids) != 2 {
+		t.Errorf("want 2 mentions, got %v in %q", ids, h)
 	}
-	if h := renderTemplateDescription(got, names, ""); !strings.Contains(h, `<a href="/profile/`+bob+`">@Bob &lt;b&gt;</a>`) {
+	if !strings.Contains(h, `<a href="/profile/`+bob+`">@Bob &lt;b&gt;</a>`) {
 		t.Errorf("name not escaped: %q", h)
 	}
 

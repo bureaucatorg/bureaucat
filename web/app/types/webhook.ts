@@ -3,7 +3,7 @@ export type WebhookDeliveryStatus = "pending" | "succeeded" | "failed";
 
 export const WEBHOOK_EVENTS: { value: string; label: string; hint: string }[] = [
   { value: "task.created", label: "Task created", hint: "Includes its first assignees and labels" },
-  { value: "task.updated", label: "Task updated", hint: "Title, description, priority, estimate, dates, assignees, labels" },
+  { value: "task.updated", label: "Task updated", hint: "Title, description, template fields, priority, estimate, dates, assignees, labels" },
   { value: "task.state_changed", label: "Task state changed", hint: "By hand, by a workflow or by git auto-close" },
   { value: "task.deleted", label: "Task deleted", hint: "Sent for each subtask too" },
   { value: "task.moved", label: "Task moved", hint: "To another project; the key changes" },

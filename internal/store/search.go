@@ -292,7 +292,7 @@ JOIN projects p ON p.id = t.project_id
 CROSS JOIN (SELECT websearch_to_tsquery(` + searchTSConfig + `, $2) AS tq) q
 LEFT JOIN LATERAL (
     SELECT ts_headline(` + searchTSConfig + `, b.body, q.tq, $4) AS headline, b.body
-    FROM (SELECT bureaucat_search_text(t.description) AS body) b
+    FROM (SELECT bureaucat_search_text(concat(t.template_html, t.description)) AS body) b
     WHERE to_tsvector(` + searchTSConfig + `, b.body) @@ q.tq
 ) bd ON TRUE
 LEFT JOIN LATERAL (

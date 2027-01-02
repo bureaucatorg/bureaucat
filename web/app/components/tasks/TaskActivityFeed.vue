@@ -334,6 +334,7 @@ function getFieldLabel(fieldName?: string): string | null {
   const labels: Record<string, string> = {
     title: "title",
     description: "description",
+    fields: "template fields",
     state: "state",
     priority: "priority",
     assignees: "assignees",

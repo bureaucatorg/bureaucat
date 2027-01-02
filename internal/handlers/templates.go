@@ -315,10 +315,11 @@ func mentionName(first, last, username string) string {
 }
 
 type renderedField struct {
+	key    string
+	typ    string
 	label  string
 	values []string
 	multi  bool
-	user   bool
 }
 
 // checkTemplateValues validates submitted values against the template's
@@ -356,7 +357,7 @@ func checkTemplateValues(fields []TemplateField, values map[string]any) ([]rende
 			problems = append(problems, fmt.Sprintf("%q is required", f.Label))
 			continue
 		}
-		out = append(out, renderedField{label: f.Label, values: vals, multi: f.Multiple, user: f.Type == FieldUser})
+		out = append(out, renderedField{key: f.Key, typ: f.Type, label: f.Label, values: vals, multi: f.Multiple})
 	}
 	if len(problems) > 0 {
 		return nil, errors.New("template fields invalid: " + strings.Join(problems, "; "))
@@ -466,40 +467,9 @@ func fieldValue(f TemplateField, raw any) ([]string, string) {
 	return nil, "has an unsupported type"
 }
 
-// renderTemplateDescription matches the format of the free-form extra text:
-// the UI treats descriptions starting with "<" as HTML and the rest as markdown.
+// renderTemplateFields renders answers as HTML, shown above the task's description.
 // names holds the display names of users picked in user fields.
-func renderTemplateDescription(fields []renderedField, names map[string]string, extra string) string {
-	if len(fields) == 0 {
-		return extra
-	}
-	extraEmpty := strings.TrimSpace(extra) == "" || strings.TrimSpace(extra) == "<p></p>"
-	if !extraEmpty && !strings.HasPrefix(extra, "<") {
-		var b strings.Builder
-		text := func(f renderedField, v string) string {
-			if f.user {
-				return "[@" + names[v] + "](/profile/" + v + ")"
-			}
-			return v
-		}
-		for _, f := range fields {
-			b.WriteString("### " + f.label + "\n\n")
-			switch {
-			case len(f.values) == 0:
-				b.WriteString("_" + templateNoResponse + "_\n\n")
-			case f.multi:
-				for _, v := range f.values {
-					b.WriteString("- " + text(f, v) + "\n")
-				}
-				b.WriteString("\n")
-			default:
-				b.WriteString(text(f, f.values[0]) + "\n\n")
-			}
-		}
-		b.WriteString("### Additional details\n\n" + extra)
-		return b.String()
-	}
-
+func renderTemplateFields(fields []renderedField, names map[string]string) string {
 	mention := func(id string) string {
 		return `<a href="/profile/` + id + `">@` + html.EscapeString(names[id]) + "</a>"
 	}
@@ -512,7 +482,7 @@ func renderTemplateDescription(fields []renderedField, names map[string]string, 
 		case f.multi:
 			b.WriteString("<ul>")
 			for _, v := range f.values {
-				if f.user {
+				if f.typ == FieldUser {
 					v = mention(v)
 				} else {
 					v = html.EscapeString(v)
@@ -520,7 +490,7 @@ func renderTemplateDescription(fields []renderedField, names map[string]string, 
 				b.WriteString("<li><p>" + v + "</p></li>")
 			}
 			b.WriteString("</ul>")
-		case f.user:
+		case f.typ == FieldUser:
 			b.WriteString("<p>" + mention(f.values[0]) + "</p>")
 		default:
 			lines := strings.Split(f.values[0], "\n")
@@ -530,9 +500,6 @@ func renderTemplateDescription(fields []renderedField, names map[string]string, 
 			b.WriteString("<p>" + strings.Join(lines, "<br>") + "</p>")
 		}
 	}
-	if !extraEmpty {
-		b.WriteString("<h3>Additional details</h3>" + extra)
-	}
 	return b.String()
 }
 
@@ -540,52 +507,61 @@ func renderTemplateDescription(fields []renderedField, names map[string]string, 
 var errTemplateRequired = errors.New("this project requires a task template; create the task from a template")
 
 // applyTemplate validates a create request against its template (or the
-// project's require-template setting) and fills in the description and defaults.
-func applyTemplate(ctx context.Context, q store.Querier, projectID uuid.UUID, req *CreateTaskRequest) error {
+// project's require-template setting) and fills in the defaults. It returns what to
+// save on the task with SetTaskTemplate, or nil without a template.
+func applyTemplate(ctx context.Context, q store.Querier, projectID uuid.UUID, req *CreateTaskRequest) (*store.SetTaskTemplateParams, error) {
 	if req.TemplateID == nil || *req.TemplateID == "" {
 		if req.ParentTaskNumber != nil {
-			return nil
+			return nil, nil
 		}
 		project, err := q.GetProjectByID(ctx, projectID)
 		if err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "failed to load project")
+			return nil, echo.NewHTTPError(http.StatusInternalServerError, "failed to load project")
 		}
 		if project.RequireTemplate {
-			return echo.NewHTTPError(http.StatusBadRequest, errTemplateRequired.Error())
+			return nil, echo.NewHTTPError(http.StatusBadRequest, errTemplateRequired.Error())
 		}
 		if len(req.Fields) > 0 {
-			return echo.NewHTTPError(http.StatusBadRequest, "fields require template_id")
+			return nil, echo.NewHTTPError(http.StatusBadRequest, "fields require template_id")
 		}
-		return nil
+		return nil, nil
 	}
 
 	templateID, err := uuid.Parse(*req.TemplateID)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid template_id")
+		return nil, echo.NewHTTPError(http.StatusBadRequest, "invalid template_id")
 	}
 	tmpl, err := q.GetTaskTemplateByID(ctx, templateID)
 	if err != nil || tmpl.ProjectID != projectID {
-		return echo.NewHTTPError(http.StatusBadRequest, "template not found in this project")
+		return nil, echo.NewHTTPError(http.StatusBadRequest, "template not found in this project")
 	}
 	t := toTemplateResponse(tmpl)
 
+	saved := &store.SetTaskTemplateParams{
+		TemplateID:     pgtype.UUID{Bytes: tmpl.ID, Valid: true},
+		TemplateName:   pgtype.Text{String: t.Name, Valid: true},
+		TemplateFields: tmpl.Fields,
+		TemplateValues: []byte("{}"),
+		TemplateHtml:   pgtype.Text{Valid: true},
+	}
 	if len(t.Fields) > 0 {
 		names, err := limitUserFields(ctx, q, projectID, t.Fields)
 		if err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "failed to load project members")
+			return nil, echo.NewHTTPError(http.StatusInternalServerError, "failed to load project members")
 		}
-		rendered, err := checkTemplateValues(t.Fields, req.Fields)
+		checked, err := checkTemplateValues(t.Fields, req.Fields)
 		if err != nil {
-			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+			return nil, echo.NewHTTPError(http.StatusBadRequest, err.Error())
 		}
-		extra := ""
-		if req.Description != nil {
-			extra = *req.Description
+		if saved.TemplateValues, err = json.Marshal(templateAnswers(checked)); err != nil {
+			return nil, echo.NewHTTPError(http.StatusInternalServerError, "failed to save template fields")
 		}
-		desc := renderTemplateDescription(rendered, names, extra)
-		req.Description = &desc
+		saved.TemplateHtml.String = renderTemplateFields(checked, names)
+		if req.Description != nil && strings.TrimSpace(*req.Description) == "<p></p>" {
+			req.Description = nil
+		}
 	} else if len(req.Fields) > 0 {
-		return echo.NewHTTPError(http.StatusBadRequest, "this template has no fields")
+		return nil, echo.NewHTTPError(http.StatusBadRequest, "this template has no fields")
 	}
 
 	if strings.TrimSpace(req.Title) == "" {
@@ -611,7 +587,7 @@ func applyTemplate(ctx context.Context, q store.Querier, projectID uuid.UUID, re
 			}
 		}
 	}
-	return nil
+	return saved, nil
 }
 
 func templateProjectID(c *echo.Context) (uuid.UUID, error) {

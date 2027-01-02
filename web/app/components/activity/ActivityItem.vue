@@ -84,6 +84,7 @@ const fieldLabel = computed(() => {
   const labels: Record<string, string> = {
     title: "title",
     description: "description",
+    fields: "template fields",
     state: "state",
     priority: "priority",
     assignees: "assignees",

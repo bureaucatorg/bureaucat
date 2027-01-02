@@ -171,7 +171,9 @@ function availableOptions(f: TemplateField) {
               <span v-if="pickedMember(f)" class="flex min-w-0 items-center gap-2">
                 <MemberLabel :member="pickedMember(f)!" />
               </span>
-              <span v-else class="text-muted-foreground">Select a user</span>
+              <span v-else class="text-muted-foreground">
+                {{ stringValue(f.key) ? "Former project member" : "Select a user" }}
+              </span>
               <ChevronDown class="size-4 opacity-50" />
             </Button>
           </template>
@@ -180,7 +182,7 @@ function availableOptions(f: TemplateField) {
           </template>
         </SearchableSelect>
         <Button
-          v-if="!f.required && pickedMember(f)"
+          v-if="!f.required && stringValue(f.key)"
           type="button"
           variant="ghost"
           size="icon-sm"

@@ -158,6 +158,8 @@ type TaskResponse struct {
 	Modules          []TaskModuleInfo  `json:"modules,omitempty"`
 	Followers        []FollowerResponse `json:"followers,omitempty"`
 	SearchMatch      *store.TaskMatch   `json:"search_match,omitempty"`
+	// Template is set on single tasks created from a template, not in lists.
+	Template *TaskTemplateInfo `json:"template,omitempty"`
 	CreatedAt       time.Time          `json:"created_at"`
 	UpdatedAt       time.Time          `json:"updated_at"`
 }
@@ -210,8 +212,8 @@ type CreateTaskRequest struct {
 	// (project-local) parent task. One level only: the parent must not itself
 	// be a subtask.
 	ParentTaskNumber *int `json:"parent_task_number"`
-	// TemplateID applies a template: Fields are validated against it and
-	// rendered into the description, and its defaults fill omitted values.
+	// TemplateID applies a template: Fields are validated against it and saved
+	// on the task, and its defaults fill omitted values.
 	TemplateID *string        `json:"template_id"`
 	Fields     map[string]any `json:"fields"`
 }
@@ -225,6 +227,8 @@ type UpdateTaskRequest struct {
 	Estimate    NullableInt  `json:"estimate"`
 	StartDate   NullableTime `json:"start_date"`
 	DueDate     NullableTime `json:"due_date"`
+	// Fields changes template answers by key; others stay, null clears.
+	Fields map[string]any `json:"fields"`
 }
 
 // PaginatedTasksResponse represents a paginated list of tasks.
@@ -600,7 +604,8 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 
-	if err := applyTemplate(ctx, h.store, projectID, &req); err != nil {
+	template, err := applyTemplate(ctx, h.store, projectID, &req)
+	if err != nil {
 		return err
 	}
 
@@ -712,7 +717,15 @@ func (h *TaskHandler) CreateTask(c *echo.Context) error {
 			return err
 		}
 
-		mentioned = followMentions(ctx, q, projectID, task.ID, userID, notifier.ParseMentions(task.Description.String))
+		text := task.Description.String
+		if template != nil {
+			template.ID = task.ID
+			if err := q.SetTaskTemplate(ctx, *template); err != nil {
+				return err
+			}
+			text = template.TemplateHtml.String + text
+		}
+		mentioned = followMentions(ctx, q, projectID, task.ID, userID, notifier.ParseMentions(text))
 
 		createdValue := map[string]interface{}{
 			"title":       task.Title,
@@ -1058,6 +1071,13 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 		return err
 	}
 
+	var answers *answerChange
+	if len(req.Fields) > 0 {
+		if answers, err = updateTemplateAnswers(ctx, q, oldTask.ID, req.Fields); err != nil {
+			return err
+		}
+	}
+
 	task, err := q.UpdateTask(ctx, store.UpdateTaskParams{
 		ID:              oldTask.ID,
 		ProjectID:       projectID,
@@ -1099,6 +1119,20 @@ func (h *TaskHandler) UpdateTask(c *echo.Context) error {
 			OldValue:     oldDesc,
 			NewValue:     *req.Description,
 			Mentioned:    mentioned,
+		})
+	}
+	if answers != nil {
+		before := answers.oldHTML + oldTask.Description.String + task.Description.String
+		added := followMentions(ctx, q, projectID, task.ID, userID, notifier.DiffMentions(before, answers.newHTML))
+		mentioned = append(mentioned, added...)
+		feed.Log(ctx, activity.LogActivityParams{
+			TaskID:       task.ID,
+			ActivityType: activity.TaskUpdated,
+			ActorID:      userID,
+			FieldName:    activity.StringPtr("fields"),
+			OldValue:     answers.from,
+			NewValue:     answers.to,
+			Mentioned:    added,
 		})
 	}
 	if req.Priority != nil && int32(*req.Priority) != oldTask.Priority {
@@ -1428,13 +1462,17 @@ func (t *TaskResponse) setParent(parents map[uuid.UUID]store.ListTaskParentsRow)
 	t.ParentTaskNumber, t.ParentTaskTitle = &number, &p.Title
 }
 
-// respondTaskWithParent writes a single task after adding its parent.
+// respondTaskWithParent writes a single task after adding its parent and template answers.
 func (h *TaskHandler) respondTaskWithParent(c *echo.Context, status int, resp TaskResponse) error {
 	parents, err := h.parentsForTasks(c, []uuid.UUID{resp.ID})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load parent task")
 	}
 	resp.setParent(parents)
+	if resp.Template, err = taskTemplateInfo(c.Request().Context(), h.store, resp.ID); err != nil {
+		log.Printf("tasks: failed to load template fields of task %s: %v", resp.ID, err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load template fields")
+	}
 	return c.JSON(status, resp)
 }
 
