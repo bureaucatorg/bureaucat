@@ -92,7 +92,7 @@ function select(state: ProjectState) {
           <component
             :is="getStateIcon(currentState?.state_type || 'backlog')"
             :class="dense ? 'size-3.5 stroke-[2.5]' : compact ? 'size-5 stroke-[2.5]' : 'size-4'"
-            :style="{ color: currentState?.color }"
+            :style="{ color: schemeColor(currentState?.color) }"
           />
           {{ currentState?.name || "Select state" }}
         </span>
@@ -116,7 +116,7 @@ function select(state: ProjectState) {
                 <component
                   :is="getStateIcon(state.state_type)"
                   class="size-4"
-                  :style="{ color: state.color }"
+                  :style="{ color: schemeColor(state.color) }"
                 />
                 <span class="truncate">{{ state.name }}</span>
                 <Check v-if="state.id === modelValue" class="ml-auto size-3.5" />

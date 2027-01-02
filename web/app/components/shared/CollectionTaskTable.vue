@@ -49,8 +49,8 @@ const gridStyle = computed(() =>
         <span
           class="inline-flex w-fit max-w-full items-center truncate rounded px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider"
           :style="{
-            backgroundColor: (task.state_color || '#6B7280') + '22',
-            color: task.state_color || '#6B7280',
+            backgroundColor: schemeTint(task.state_color || '#6B7280'),
+            color: schemeColor(task.state_color || '#6B7280'),
           }"
         >
           {{ task.state_name }}

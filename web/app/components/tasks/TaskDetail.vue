@@ -825,14 +825,14 @@ watch(revision, () => loadData(true));
               <component
                 :is="stateIconMap[currentState.state_type] || Circle"
                 class="size-3.5 stroke-[2.5]"
-                :style="{ color: currentState.color }"
+                :style="{ color: schemeColor(currentState.color) }"
               />
               <span>{{ currentState.name }}</span>
             </div>
             <div class="hidden @2xl/page:flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
               <span
                 class="size-2.5 rounded-full ring-1.5 ring-offset-1 ring-offset-background"
-                :style="{ backgroundColor: currentPriority.color, '--tw-ring-color': currentPriority.color }"
+                :style="{ backgroundColor: schemeColor(currentPriority.color), '--tw-ring-color': schemeColor(currentPriority.color) }"
               />
               <span>{{ currentPriority.label }}</span>
             </div>

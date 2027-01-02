@@ -103,7 +103,7 @@ const steps = computed(() => {
     <ul v-else class="space-y-2">
       <li v-for="step in steps" :key="step.key" class="relative text-xs" :class="{ 'pr-8': step.mine }">
         <p class="flex items-start gap-2">
-          <span class="mt-1 size-2 shrink-0 rounded-full" :style="{ backgroundColor: step.color }" />
+          <span class="mt-1 size-2 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(step.color) }" />
           <span class="break-words" :class="{ 'font-medium': step.mine }">{{ step.name }}</span>
           <Zap v-if="step.auto" class="mt-0.5 size-3 shrink-0 text-muted-foreground" />
         </p>

@@ -285,7 +285,7 @@ const isMac = computed(() => {
               >
                 <span
                   class="inline-block size-1.5 rounded-full"
-                  :style="{ backgroundColor: task.state_color }"
+                  :style="{ backgroundColor: schemeColor(task.state_color) }"
                 />
                 <span>{{ task.state_name }}</span>
               </div>

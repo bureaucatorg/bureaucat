@@ -512,8 +512,8 @@ onMounted(() => {
                   :key="label.id"
                   class="flex items-center gap-1.5 rounded-md px-2 py-1"
                   :style="{
-                    backgroundColor: label.color + '20',
-                    color: label.color,
+                    backgroundColor: schemeTint(label.color),
+                    color: schemeColor(label.color),
                   }"
                 >
                   <span class="text-sm font-medium">{{ label.name }}</span>
@@ -562,7 +562,7 @@ onMounted(() => {
                         >
                           <div
                             class="size-3 shrink-0 rounded-full"
-                            :style="{ backgroundColor: label.color }"
+                            :style="{ backgroundColor: schemeColor(label.color) }"
                           />
                           {{ label.name }}
                         </button>

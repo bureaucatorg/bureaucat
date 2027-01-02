@@ -171,7 +171,7 @@ function updateIntArray(next: string[]) {
       <template #option="{ item }">
         <span
           class="size-2 rounded-full"
-          :style="{ backgroundColor: (item as ProjectState).color || '#6B7280' }"
+          :style="{ backgroundColor: schemeColor((item as ProjectState).color || '#6B7280') }"
         />
         <span class="truncate">{{ (item as ProjectState).name }}</span>
       </template>
@@ -201,7 +201,7 @@ function updateIntArray(next: string[]) {
       <template #option="{ item }">
         <span
           class="size-2 rounded-full"
-          :style="{ backgroundColor: (item as { color: string }).color }"
+          :style="{ backgroundColor: schemeColor((item as { color: string }).color) }"
         />
         <span>{{ (item as { label: string }).label }}</span>
       </template>
@@ -241,7 +241,7 @@ function updateIntArray(next: string[]) {
       <template #option="{ item }">
         <span
           class="size-3 rounded"
-          :style="{ backgroundColor: (item as ProjectLabel).color || '#3B82F6' }"
+          :style="{ backgroundColor: schemeColor((item as ProjectLabel).color || '#3B82F6') }"
         />
         <span class="truncate">{{ (item as ProjectLabel).name }}</span>
       </template>

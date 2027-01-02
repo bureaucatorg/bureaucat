@@ -65,7 +65,7 @@ defineProps<{
       <div class="flex items-center justify-between gap-3 border-t px-3 py-2.5 text-xs">
         <span
           class="inline-flex shrink-0 items-center gap-1.5 rounded bg-muted px-1.5 py-0.5 font-medium text-muted-foreground"
-          :style="node.data.state_color ? { backgroundColor: node.data.state_color + '20', color: node.data.state_color } : undefined"
+          :style="node.data.state_color ? { backgroundColor: schemeTint(node.data.state_color), color: schemeColor(node.data.state_color) } : undefined"
         >
           <span class="size-2 rounded-full bg-current" />
           {{ node.data.state_name }}

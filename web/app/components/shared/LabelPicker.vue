@@ -33,7 +33,7 @@ const available = computed<PickerLabel[]>(() => {
 });
 
 function chipStyle(l: PickerLabel) {
-  return { backgroundColor: l.color + "20", color: l.color };
+  return { backgroundColor: schemeTint(l.color), color: schemeColor(l.color) };
 }
 
 function toggleColor(color: string) {
@@ -88,11 +88,11 @@ async function handleCreate(name: string) {
       <span class="truncate">{{ label.name }}</span>
     </template>
     <template #option="{ item: label }">
-      <div class="size-3 shrink-0 rounded-full" :style="{ backgroundColor: label.color }" />
+      <div class="size-3 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(label.color) }" />
       {{ label.name }}
     </template>
     <template #create-icon>
-      <div class="size-3 shrink-0 rounded-full" :style="{ backgroundColor: newLabelColor }" />
+      <div class="size-3 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(newLabelColor) }" />
     </template>
     <template #create-options>
       <div class="flex flex-wrap gap-1.5 px-2 py-1.5">
@@ -104,7 +104,7 @@ async function handleCreate(name: string) {
           :aria-pressed="pickedColor === color"
           class="size-5 rounded-full outline-none ring-offset-1 ring-offset-popover focus-visible:ring-2 focus-visible:ring-ring"
           :class="{ 'ring-2 ring-foreground': pickedColor === color }"
-          :style="{ backgroundColor: color }"
+          :style="{ backgroundColor: schemeColor(color) }"
           @click="toggleColor(color)"
         />
       </div>

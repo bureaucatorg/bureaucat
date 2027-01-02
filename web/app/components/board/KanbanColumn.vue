@@ -78,7 +78,7 @@ function handleDragLeave() {
     @dragleave="handleDragLeave"
   >
     <div class="flex items-center gap-2 border-b px-3 py-2.5">
-      <div class="size-2.5 rounded-full" :style="{ backgroundColor: color }" />
+      <div class="size-2.5 rounded-full" :style="{ backgroundColor: schemeColor(color) }" />
       <h3 class="truncate text-sm font-medium">{{ label }}</h3>
       <span v-if="auto" title="Entered automatically by the workflow" class="shrink-0 text-muted-foreground">
         <Zap class="size-3.5" aria-label="Entered automatically by the workflow" />

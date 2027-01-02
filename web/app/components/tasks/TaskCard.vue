@@ -182,7 +182,7 @@ const involvedPeople = computed(() => {
           <component
             :is="stateIcon"
             class="size-3.5 shrink-0 stroke-[2.5]"
-            :style="{ color: task.state_color }"
+            :style="{ color: schemeColor(task.state_color) }"
           />
           <span class="text-xs text-muted-foreground whitespace-nowrap">{{ task.state_name }}</span>
         </div>
@@ -192,7 +192,7 @@ const involvedPeople = computed(() => {
       <div class="col-priority flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit justify-self-end">
         <span
           class="size-2.5 shrink-0 rounded-full ring-1.5 ring-offset-1 ring-offset-background"
-          :style="{ backgroundColor: priorityInfo.color, '--tw-ring-color': priorityInfo.color }"
+          :style="{ backgroundColor: schemeColor(priorityInfo.color), '--tw-ring-color': schemeColor(priorityInfo.color) }"
         />
         <span class="text-xs text-muted-foreground whitespace-nowrap">{{ priorityInfo.label }}</span>
       </div>

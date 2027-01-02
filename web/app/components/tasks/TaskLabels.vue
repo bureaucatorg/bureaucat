@@ -65,7 +65,7 @@ async function handleRemove(labelId: string) {
         v-for="label in taskLabels"
         :key="label.id"
         class="rounded-md px-2.5 py-1 text-sm font-medium"
-        :style="{ backgroundColor: label.color + '20', color: label.color }"
+        :style="{ backgroundColor: schemeTint(label.color), color: schemeColor(label.color) }"
       >
         {{ label.name }}
       </span>

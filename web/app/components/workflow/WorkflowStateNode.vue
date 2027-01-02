@@ -17,7 +17,7 @@ const centerHandle = { top: "50%", left: "50%", transform: "translate(-50%, -50%
     :class="data.selected && 'border-foreground ring-1 ring-foreground'"
   >
     <div class="flex items-center gap-2">
-      <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: data.state?.color }" />
+      <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(data.state?.color) }" />
       <span class="truncate text-sm font-medium">{{ data.state?.name }}</span>
       <span v-if="data.warning" class="ml-auto" :title="data.warning">
         <AlertTriangle class="size-3.5 shrink-0 text-amber-500" />

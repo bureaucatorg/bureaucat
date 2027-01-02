@@ -18,7 +18,7 @@ const config = computed(() => props.config);
   <div class="space-y-5">
     <div class="space-y-1">
       <div class="flex items-center gap-2">
-        <span class="size-2.5 rounded-full" :style="{ backgroundColor: state?.color }" />
+        <span class="size-2.5 rounded-full" :style="{ backgroundColor: schemeColor(state?.color) }" />
         <h3 class="font-medium">{{ state?.name }}</h3>
       </div>
       <p class="text-xs capitalize text-muted-foreground">{{ state?.state_type }} state</p>

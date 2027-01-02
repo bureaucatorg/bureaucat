@@ -41,10 +41,10 @@ function toggleRequired(id: string, on: boolean | "indeterminate") {
   <div class="space-y-5">
     <div class="space-y-1">
       <h3 class="flex flex-wrap items-center gap-1.5 font-medium">
-        <span class="size-2.5 rounded-full" :style="{ backgroundColor: from?.color }" />
+        <span class="size-2.5 rounded-full" :style="{ backgroundColor: schemeColor(from?.color) }" />
         {{ from?.name }}
         <ArrowRight class="size-3.5 text-muted-foreground" />
-        <span class="size-2.5 rounded-full" :style="{ backgroundColor: to?.color }" />
+        <span class="size-2.5 rounded-full" :style="{ backgroundColor: schemeColor(to?.color) }" />
         {{ to?.name }}
       </h3>
       <p v-if="!transition.is_auto" class="text-xs text-muted-foreground">
@@ -72,7 +72,7 @@ function toggleRequired(id: string, on: boolean | "indeterminate") {
             :disabled="!editable"
             @update:model-value="(v) => toggleRequired(s.id, v)"
           />
-          <span class="size-2 rounded-full" :style="{ backgroundColor: s.color }" />
+          <span class="size-2 rounded-full" :style="{ backgroundColor: schemeColor(s.color) }" />
           {{ s.name }}
         </label>
       </div>

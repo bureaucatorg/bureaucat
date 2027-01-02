@@ -692,7 +692,7 @@ function onNodeDoubleClick({ node }: NodeMouseEvent) {
                     @select="updateQuery({ stateTypes: toggle(selectedStateTypes, st.id) })"
                   >
                     <Check :class="['size-4', selectedStateTypes.includes(st.id) ? 'opacity-100' : 'opacity-0']" />
-                    <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: STATE_TYPE_COLORS[st.id] }" />
+                    <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(STATE_TYPE_COLORS[st.id]) }" />
                     <span class="truncate">{{ st.label }}</span>
                   </CommandItem>
                 </CommandGroup>
@@ -926,8 +926,8 @@ function onNodeDoubleClick({ node }: NodeMouseEvent) {
 
 <style>
 :root {
-  --graph-subtask: #eab308;
-  --graph-creator: #3b82f6;
+  --graph-subtask: var(--scheme-eab308, #eab308);
+  --graph-creator: var(--scheme-3b82f6, #3b82f6);
 }
 
 .vue-flow__controls-button {

@@ -78,7 +78,7 @@ const trendCharts: { key: string; title: string; series: TrendSeries[] }[] = [
 ];
 
 const stateBars = computed<StatsBar[]>(() =>
-  (stats.value?.tasks_by_state ?? []).map((s) => ({ label: s.name, count: s.count, fill: s.color || "#D1D5DB" })),
+  (stats.value?.tasks_by_state ?? []).map((s) => ({ label: s.name, count: s.count, fill: schemeColor(s.color || "#D1D5DB") })),
 );
 
 const priorityBars = computed<StatsBar[]>(() =>

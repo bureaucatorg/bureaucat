@@ -56,7 +56,7 @@ const current = computed(() => STATUS_META[model.value] ?? STATUS_META.backlog);
           <component
             :is="current.icon"
             :class="compact ? 'size-5 stroke-[2.5]' : 'size-4'"
-            :style="{ color: current.color }"
+            :style="{ color: schemeColor(current.color) }"
           />
           {{ current.label }}
         </span>
@@ -72,7 +72,7 @@ const current = computed(() => STATUS_META[model.value] ?? STATUS_META.backlog);
         <component
           :is="STATUS_META[s].icon"
           class="mr-2 size-4"
-          :style="{ color: STATUS_META[s].color }"
+          :style="{ color: schemeColor(STATUS_META[s].color) }"
         />
         {{ STATUS_META[s].label }}
       </DropdownMenuItem>

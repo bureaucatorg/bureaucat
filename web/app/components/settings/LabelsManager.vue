@@ -139,7 +139,7 @@ async function handleDelete(label: ProjectLabel) {
                     'border-foreground scale-110': newLabel.color === color,
                     'border-transparent': newLabel.color !== color,
                   }"
-                  :style="{ backgroundColor: color }"
+                  :style="{ backgroundColor: schemeColor(color) }"
                   @click="newLabel.color = color"
                 />
               </div>
@@ -190,7 +190,7 @@ async function handleDelete(label: ProjectLabel) {
               :class="{
                 'ring-2 ring-foreground ring-offset-1': editForm.color === color,
               }"
-              :style="{ backgroundColor: color }"
+              :style="{ backgroundColor: schemeColor(color) }"
               @click="editForm.color = color"
             />
           </div>
@@ -220,8 +220,8 @@ async function handleDelete(label: ProjectLabel) {
           <span
             class="rounded px-2 py-0.5 text-sm font-medium"
             :style="{
-              backgroundColor: label.color + '20',
-              color: label.color,
+              backgroundColor: schemeTint(label.color),
+              color: schemeColor(label.color),
             }"
           >
             {{ label.name }}

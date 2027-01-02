@@ -190,7 +190,7 @@ async function handleDelete(state: ProjectState) {
                     'border-foreground scale-110': newState.color === color,
                     'border-transparent': newState.color !== color,
                   }"
-                  :style="{ backgroundColor: color }"
+                  :style="{ backgroundColor: schemeColor(color) }"
                   @click="newState.color = color"
                 />
               </div>
@@ -229,7 +229,7 @@ async function handleDelete(state: ProjectState) {
         >
           <div
             class="size-3 rounded-full"
-            :style="{ backgroundColor: state.color }"
+            :style="{ backgroundColor: schemeColor(state.color) }"
           />
           <span class="flex-1 text-sm font-medium">{{ state.name }}</span>
           <Badge v-if="state.is_default" variant="outline" class="gap-1 text-xs">

@@ -201,7 +201,7 @@ function handleSubmit() {
             :available="availableLabels"
             :get-key="(l) => l.id"
             :get-search-text="(l) => l.name"
-            :chip-style="(l) => ({ backgroundColor: l.color + '20', color: l.color })"
+            :chip-style="(l) => ({ backgroundColor: schemeTint(l.color), color: schemeColor(l.color) })"
             :chip-class="() => 'pl-2 pr-1 font-medium'"
             :disabled="loading"
             placeholder="Add labels..."
@@ -213,7 +213,7 @@ function handleSubmit() {
               <span class="truncate">{{ label.name }}</span>
             </template>
             <template #option="{ item: label }">
-              <div class="size-3 shrink-0 rounded-full" :style="{ backgroundColor: label.color }" />
+              <div class="size-3 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(label.color) }" />
               {{ label.name }}
             </template>
           </TokenSelect>

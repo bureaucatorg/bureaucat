@@ -26,7 +26,7 @@ defineProps<{
         <span class="flex items-center gap-2 truncate">
           <span
             class="size-2 rounded-full"
-            :style="{ backgroundColor: b.state_color || '#6B7280' }"
+            :style="{ backgroundColor: schemeColor(b.state_color || '#6B7280') }"
           />
           <span class="truncate">{{ b.state_name }}</span>
         </span>

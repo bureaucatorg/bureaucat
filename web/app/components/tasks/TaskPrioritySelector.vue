@@ -44,7 +44,7 @@ function select(value: number) {
         <span
           class="rounded-full ring-offset-1 ring-offset-background"
           :class="dense ? 'size-2.5 ring-1.5' : 'size-3 ring-2'"
-          :style="{ backgroundColor: current.color, '--tw-ring-color': current.color }"
+          :style="{ backgroundColor: schemeColor(current.color), '--tw-ring-color': schemeColor(current.color) }"
         />
         {{ current.label }}
         <ChevronDown class="opacity-50" :class="dense ? 'size-3' : 'size-3.5'" />
@@ -62,7 +62,7 @@ function select(value: number) {
               :value="p.label"
               @select="select(p.value)"
             >
-              <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: p.color }" />
+              <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(p.color) }" />
               <span class="truncate">{{ p.label }}</span>
               <Check v-if="p.value === modelValue" class="ml-auto size-3.5" />
             </CommandItem>

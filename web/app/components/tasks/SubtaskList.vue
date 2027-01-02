@@ -175,7 +175,7 @@ function involvedPeople(subtask: Subtask) {
           >
             <span
               class="size-2.5 shrink-0 rounded-full"
-              :style="{ backgroundColor: subtask.state_color }"
+              :style="{ backgroundColor: schemeColor(subtask.state_color) }"
             />
             <span class="text-xs text-muted-foreground whitespace-nowrap">{{ subtask.state_name }}</span>
           </div>

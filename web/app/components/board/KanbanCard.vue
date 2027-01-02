@@ -96,7 +96,7 @@ async function openDetail() {
           <div
             v-if="task.priority > 0"
             class="size-2 rounded-full"
-            :style="{ backgroundColor: priorityInfo.color }"
+            :style="{ backgroundColor: schemeColor(priorityInfo.color) }"
             :title="priorityInfo.label"
           />
         </div>
@@ -124,8 +124,8 @@ async function openDetail() {
           :key="label.id"
           class="rounded px-1.5 py-0.5 text-xs"
           :style="{
-            backgroundColor: label.color + '20',
-            color: label.color,
+            backgroundColor: schemeTint(label.color),
+            color: schemeColor(label.color),
           }"
         >
           {{ label.name }}

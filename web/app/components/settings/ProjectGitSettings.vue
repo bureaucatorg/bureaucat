@@ -110,7 +110,7 @@ watch(() => props.projectKey, load, { immediate: true });
                   <span
                     v-if="closeState"
                     class="size-2.5 shrink-0 rounded-full"
-                    :style="{ backgroundColor: closeState.color }"
+                    :style="{ backgroundColor: schemeColor(closeState.color) }"
                   />
                   {{ closeState?.name ?? "Pick a state" }}
                 </span>
@@ -130,7 +130,7 @@ watch(() => props.projectKey, load, { immediate: true });
                       @select="pickState(state)"
                     >
                       <Check class="size-3.5" :class="state.id === closeStateId ? 'opacity-100' : 'opacity-0'" />
-                      <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: state.color }" />
+                      <span class="size-2.5 shrink-0 rounded-full" :style="{ backgroundColor: schemeColor(state.color) }" />
                       <span class="truncate">{{ state.name }}</span>
                     </CommandItem>
                   </CommandGroup>

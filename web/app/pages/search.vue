@@ -226,7 +226,7 @@ function formatDate(iso: string) {
                 <div class="flex items-start gap-3">
                   <span
                     class="mt-1.5 inline-block size-2 shrink-0 rounded-full"
-                    :style="{ backgroundColor: hit.state_color }"
+                    :style="{ backgroundColor: schemeColor(hit.state_color) }"
                     :title="hit.state_name"
                   />
                   <div class="min-w-0 flex-1">

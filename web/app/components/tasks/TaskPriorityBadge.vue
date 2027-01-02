@@ -13,7 +13,7 @@ const info = computed(() => PRIORITY_LABELS[props.priority] || PRIORITY_LABELS[0
   <div class="flex items-center gap-1.5">
     <div
       class="size-2.5 rounded-full"
-      :style="{ backgroundColor: info.color }"
+      :style="{ backgroundColor: schemeColor(info.color) }"
     />
     <span v-if="showLabel" class="text-sm">{{ info.label }}</span>
   </div>
