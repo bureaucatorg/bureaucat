@@ -52,6 +52,8 @@ type UserResponse struct {
 	// AuthProvider is only set on the current user's own responses.
 	AuthProvider *string   `json:"auth_provider,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
+	// Deactivated is only set in the admin user list.
+	Deactivated bool `json:"deactivated,omitempty"`
 }
 
 // AuthHandler handles authentication endpoints.

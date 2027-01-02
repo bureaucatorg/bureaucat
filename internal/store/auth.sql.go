@@ -621,7 +621,8 @@ func (q *Queries) ListUsersByEmailInsensitive(ctx context.Context, lower string)
 }
 
 const listUsersPaginated = `-- name: ListUsersPaginated :many
-SELECT id, username, email, first_name, last_name, user_type, created_at, updated_at
+SELECT id, username, email, first_name, last_name, user_type, created_at, updated_at,
+       (deactivated_at IS NOT NULL)::boolean AS deactivated
 FROM users
 ORDER BY created_at ASC
 LIMIT $1 OFFSET $2
@@ -633,14 +634,15 @@ type ListUsersPaginatedParams struct {
 }
 
 type ListUsersPaginatedRow struct {
-	ID        uuid.UUID          `json:"id"`
-	Username  string             `json:"username"`
-	Email     string             `json:"email"`
-	FirstName string             `json:"first_name"`
-	LastName  string             `json:"last_name"`
-	UserType  string             `json:"user_type"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID          uuid.UUID          `json:"id"`
+	Username    string             `json:"username"`
+	Email       string             `json:"email"`
+	FirstName   string             `json:"first_name"`
+	LastName    string             `json:"last_name"`
+	UserType    string             `json:"user_type"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Deactivated bool               `json:"deactivated"`
 }
 
 func (q *Queries) ListUsersPaginated(ctx context.Context, arg ListUsersPaginatedParams) ([]ListUsersPaginatedRow, error) {
@@ -661,6 +663,7 @@ func (q *Queries) ListUsersPaginated(ctx context.Context, arg ListUsersPaginated
 			&i.UserType,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Deactivated,
 		); err != nil {
 			return nil, err
 		}
@@ -695,7 +698,8 @@ func (q *Queries) RevokeRefreshToken(ctx context.Context, id uuid.UUID) error {
 }
 
 const searchUsersPaginated = `-- name: SearchUsersPaginated :many
-SELECT id, username, email, first_name, last_name, user_type, created_at, updated_at
+SELECT id, username, email, first_name, last_name, user_type, created_at, updated_at,
+       (deactivated_at IS NOT NULL)::boolean AS deactivated
 FROM users
 WHERE username ILIKE '%' || $1 || '%'
    OR email ILIKE '%' || $1 || '%'
@@ -713,14 +717,15 @@ type SearchUsersPaginatedParams struct {
 }
 
 type SearchUsersPaginatedRow struct {
-	ID        uuid.UUID          `json:"id"`
-	Username  string             `json:"username"`
-	Email     string             `json:"email"`
-	FirstName string             `json:"first_name"`
-	LastName  string             `json:"last_name"`
-	UserType  string             `json:"user_type"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID          uuid.UUID          `json:"id"`
+	Username    string             `json:"username"`
+	Email       string             `json:"email"`
+	FirstName   string             `json:"first_name"`
+	LastName    string             `json:"last_name"`
+	UserType    string             `json:"user_type"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Deactivated bool               `json:"deactivated"`
 }
 
 func (q *Queries) SearchUsersPaginated(ctx context.Context, arg SearchUsersPaginatedParams) ([]SearchUsersPaginatedRow, error) {
@@ -741,6 +746,7 @@ func (q *Queries) SearchUsersPaginated(ctx context.Context, arg SearchUsersPagin
 			&i.UserType,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Deactivated,
 		); err != nil {
 			return nil, err
 		}

@@ -17,6 +17,7 @@ interface User {
   first_name: string;
   last_name: string;
   user_type: string;
+  deactivated?: boolean;
   created_at: string;
 }
 
@@ -35,6 +36,7 @@ function onUserUpdated(updated: AdminUserDetail) {
     row.first_name = updated.first_name;
     row.last_name = updated.last_name;
     row.user_type = updated.user_type;
+    row.deactivated = updated.deactivated;
   }
 }
 
@@ -347,7 +349,12 @@ onMounted(() => {
             @click="openDetail(user)"
             @keydown.enter.self="openDetail(user)"
           >
-            <TableCell class="px-4 py-2 font-medium">{{ user.username }}</TableCell>
+            <TableCell class="px-4 py-2 font-medium">
+              <div class="flex items-center gap-2">
+                {{ user.username }}
+                <Badge v-if="user.deactivated" variant="outline" class="text-muted-foreground">Deactivated</Badge>
+              </div>
+            </TableCell>
             <TableCell class="px-4 py-2">{{ user.email }}</TableCell>
             <TableCell class="px-4 py-2">{{ user.first_name }} {{ user.last_name }}</TableCell>
             <TableCell class="px-4 py-2">

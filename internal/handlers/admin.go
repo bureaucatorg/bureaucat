@@ -146,6 +146,8 @@ func (h *AdminHandler) ListUsers(c *echo.Context) error {
 				UserType:  u.UserType,
 				CreatedAt: u.CreatedAt,
 				UpdatedAt: u.UpdatedAt,
+
+				Deactivated: u.Deactivated,
 			}
 		}
 	} else {
@@ -174,6 +176,8 @@ func (h *AdminHandler) ListUsers(c *echo.Context) error {
 			LastName:  u.LastName,
 			UserType:  u.UserType,
 			CreatedAt: u.CreatedAt.Time,
+
+			Deactivated: u.Deactivated,
 		}
 	}
 

@@ -47,13 +47,15 @@ WHERE user_id = $1 AND revoked_at IS NULL;
 SELECT COUNT(*) FROM users;
 
 -- name: ListUsersPaginated :many
-SELECT id, username, email, first_name, last_name, user_type, created_at, updated_at
+SELECT id, username, email, first_name, last_name, user_type, created_at, updated_at,
+       (deactivated_at IS NOT NULL)::boolean AS deactivated
 FROM users
 ORDER BY created_at ASC
 LIMIT $1 OFFSET $2;
 
 -- name: SearchUsersPaginated :many
-SELECT id, username, email, first_name, last_name, user_type, created_at, updated_at
+SELECT id, username, email, first_name, last_name, user_type, created_at, updated_at,
+       (deactivated_at IS NOT NULL)::boolean AS deactivated
 FROM users
 WHERE username ILIKE '%' || $1 || '%'
    OR email ILIKE '%' || $1 || '%'
