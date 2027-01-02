@@ -182,7 +182,7 @@ Links may cross projects within one workspace; the caller must be able to open t
 GET|POST         /api/v1/projects/:key/templates              # List (any role) / create (project admin)
 PATCH|DELETE     /api/v1/projects/:key/templates/:templateId  # Update / delete (project admin)
 ```
-Templates carry typed `fields` (text, textarea, number, select) plus default priority/labels/assignees. `CreateTask` takes `template_id` + `fields`; `applyTemplate` in `internal/handlers/templates.go` validates them on every path (UI, assistant, MCP, CLI) and renders answers into the description (HTML, or markdown when the extra description is markdown). With `projects.require_template` on (set via `PATCH /projects/:key`), top-level tasks need a template; subtasks are exempt.
+Templates carry typed `fields` (text, textarea, number, select) plus default priority/labels/assignees. `CreateTask` takes `template_id` + `fields`; `applyTemplate` in `internal/handlers/templates.go` validates them on every path (UI, assistant, MCP, CLI) and renders answers into the description (HTML, or markdown when the extra description is markdown). A field's `show_if` `{field, op, values}` shows it only when an earlier field's answer matches (`template_conditions.go`, mirrored by `web/app/utils/templateConditions.ts`; keep both in step). Fields that depend on a hidden field are hidden too, an unanswered field only matches `empty`, and hidden fields are not required, their values are ignored and they stay out of the description. With `projects.require_template` on (set via `PATCH /projects/:key`), top-level tasks need a template; subtasks are exempt.
 
 ### Git Integration Routes
 ```

@@ -90,7 +90,7 @@ var (
 	pColor     = body("color", "string", "Hex colour, e.g. #3B82F6")
 	pUpload    = body("upload_id", "string", "upload_id of a file attached or fetched in this conversation").req()
 
-	pTemplateFields    = body("fields", "object[]", `Structured fields users must fill when creating a task. Each {"key": "lowercase_snake", "label": string, "type": "text"|"textarea"|"number"|"select", "description": help text, "required": bool, "options": [string] (select), "multiple": bool (select), "min": number, "max": number (number)}`)
+	pTemplateFields    = body("fields", "object[]", `Structured fields users must fill when creating a task. Each {"key": "lowercase_snake", "label": string, "type": "text"|"textarea"|"number"|"select", "description": help text, "required": bool, "options": [string] (select), "multiple": bool (select), "min": number, "max": number (number), "show_if": {"field": key of a field earlier in the list, "op": string, "values": [string]} to show it only when that field's answer matches}. Ops: is, is_not (select: any/none of values; text, number: one value), contains, not_contains (text), gt, gte, lt, lte (number), filled, empty (no values). Values are always strings`)
 	pTemplatePriority  = body("default_priority", "integer", "Default priority applied when a task omits it: 0 none, 1 low, 2 medium, 3 high, 4 urgent")
 	pTemplateEstimate  = body("default_estimate", "integer", "Default estimate (0-999) applied when a task omits it")
 	pTemplateLabels    = body("default_labels", "string[]", "Label UUIDs applied when a task omits labels")
@@ -206,7 +206,7 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 		Params: []Param{pProject, pathStr("label_id", "Label UUID")}},
 
 	// Templates
-	{Name: "list_templates", Title: "List templates", Description: "Task templates of a project, with their structured fields (key, label, type, required, options, min/max) and default labels/assignees/priority/estimate.", Method: http.MethodGet, Path: pp + "/templates", Params: []Param{pProject}},
+	{Name: "list_templates", Title: "List templates", Description: "Task templates of a project, with their structured fields (key, label, type, required, options, min/max, show_if) and default labels/assignees/priority/estimate.", Method: http.MethodGet, Path: pp + "/templates", Params: []Param{pProject}},
 	{Name: "create_template", Title: "Create template", Description: "Create a task template (project admin).", Method: http.MethodPost, Path: pp + "/templates",
 		Params: []Param{pProject, body("name", "string", "Template name").req(), body("title", "string", "Default task title"), body("description", "string", "Guidance shown above the fields, or the pre-filled description when there are no fields"),
 			pTemplateFields, pTemplatePriority, pTemplateEstimate, pTemplateLabels, pTemplateAssignees}},
@@ -341,7 +341,7 @@ Automatic: a transition with is_auto true is never made by hand; right after a t
 			body("assignees", "string[]", "Assignee user UUIDs"), body("labels", "string[]", "Label UUIDs"),
 			body("parent_task_number", "integer", "Parent task number (must be top-level) to create a subtask"),
 			body("template_id", "string", "Template UUID from list_templates; required for top-level tasks when the project requires templates"),
-			body("fields", "object", `Template field values keyed by field key: string for text/textarea, number for number, option string (or array when multiple) for select. All required fields must be set; ask the user for missing ones. Rendered into the description, so description is then only extra details`)}},
+			body("fields", "object", `Template field values keyed by field key: string for text/textarea, number for number, option string (or array when multiple) for select. All required fields must be set; ask the user for missing ones. A field with show_if only applies when that condition matches the other field's answer (an unanswered field only matches empty); otherwise leave it out, its value is ignored. Rendered into the description, so description is then only extra details`)}},
 	{Name: "update_task", Title: "Update task", Description: "Update task fields. Assignees, labels, parent, cycle and modules have their own tools.", Method: http.MethodPatch, Path: ppt,
 		Params: []Param{pProject, pTask, body("title", "string", "Title"), body("description", "string", "Markdown (replaces existing)"),
 			body("state_id", "string", "State UUID; the project workflow may reject the transition"), pPriority,

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -46,6 +47,8 @@ type TemplateField struct {
 	Multiple    bool     `json:"multiple,omitempty"`
 	Min         *float64 `json:"min,omitempty"`
 	Max         *float64 `json:"max,omitempty"`
+	// ShowIf hides the field unless an earlier field's answer matches.
+	ShowIf *FieldCondition `json:"show_if,omitempty"`
 }
 
 // TemplateResponse represents a task template in API responses.
@@ -193,6 +196,13 @@ func normalizeTemplateFields(fields []TemplateField) ([]TemplateField, error) {
 		default:
 			return nil, fmt.Errorf("field %q: type must be one of text, textarea, number, select", f.Label)
 		}
+		if f.ShowIf != nil {
+			cond, err := normalizeCondition(*f.ShowIf, out)
+			if err != nil {
+				return nil, fmt.Errorf("field %q: %w", f.Label, err)
+			}
+			f.ShowIf = cond
+		}
 		out = append(out, f)
 	}
 	return out, nil
@@ -226,26 +236,32 @@ type renderedField struct {
 }
 
 // checkTemplateValues validates submitted values against the template's
-// fields, returning them in field order ready for rendering.
+// fields, returning them in field order ready for rendering. Fields hidden by
+// their condition are left out and any value sent for them is ignored.
 func checkTemplateValues(fields []TemplateField, values map[string]any) ([]renderedField, error) {
-	known := map[string]bool{}
+	types := map[string]string{}
 	for _, f := range fields {
-		known[f.Key] = true
+		types[f.Key] = f.Type
 	}
 	var problems []string
 	for k := range values {
-		if !known[k] {
+		if _, ok := types[k]; !ok {
 			problems = append(problems, fmt.Sprintf("unknown field %q", k))
 		}
 	}
 
 	out := make([]renderedField, 0, len(fields))
+	answers := map[string][]string{}
 	for _, f := range fields {
+		if f.ShowIf != nil && !f.ShowIf.matches(answers, types) {
+			continue
+		}
 		vals, err := fieldValue(f, values[f.Key])
 		if err != "" {
 			problems = append(problems, fmt.Sprintf("%q %s", f.Label, err))
 			continue
 		}
+		answers[f.Key] = vals
 		if f.Required && len(vals) == 0 {
 			problems = append(problems, fmt.Sprintf("%q is required", f.Label))
 			continue
@@ -256,6 +272,15 @@ func checkTemplateValues(fields []TemplateField, values map[string]any) ([]rende
 		return nil, errors.New("template fields invalid: " + strings.Join(problems, "; "))
 	}
 	return out, nil
+}
+
+// parseFieldNumber rejects NaN and infinities, which ParseFloat accepts.
+func parseFieldNumber(s string) (float64, error) {
+	n, err := strconv.ParseFloat(s, 64)
+	if err == nil && (math.IsNaN(n) || math.IsInf(n, 0)) {
+		return 0, errors.New("not a finite number")
+	}
+	return n, err
 }
 
 func fieldValue(f TemplateField, raw any) ([]string, string) {
@@ -289,7 +314,7 @@ func fieldValue(f TemplateField, raw any) ([]string, string) {
 			if v == "" {
 				return nil, ""
 			}
-			p, err := strconv.ParseFloat(v, 64)
+			p, err := parseFieldNumber(v)
 			if err != nil {
 				return nil, "must be a number"
 			}
@@ -351,6 +376,9 @@ func fieldValue(f TemplateField, raw any) ([]string, string) {
 // renderTemplateDescription matches the format of the free-form extra text:
 // the UI treats descriptions starting with "<" as HTML and the rest as markdown.
 func renderTemplateDescription(fields []renderedField, extra string) string {
+	if len(fields) == 0 {
+		return extra
+	}
 	extraEmpty := strings.TrimSpace(extra) == "" || strings.TrimSpace(extra) == "<p></p>"
 	if !extraEmpty && !strings.HasPrefix(extra, "<") {
 		var b strings.Builder

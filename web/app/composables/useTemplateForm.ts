@@ -7,6 +7,7 @@ import type {
   TemplateFieldValue,
 } from "~/types";
 import { mdToHtml } from "~/utils/markdown";
+import { visibleTemplateFields } from "~/utils/templateConditions";
 
 interface TemplateTargetForm {
   title: string;
@@ -91,8 +92,11 @@ export function useTemplateForm(opts: {
   const selectedTemplate = computed(
     () => opts.templates.value.find((t) => t.id === opts.selectedTemplateId.value) ?? null
   );
-  const templateFields = computed(() => selectedTemplate.value?.fields ?? []);
-  const hasFields = computed(() => templateFields.value.length > 0);
+  // Answers of hidden fields are kept so toggling back restores them, but never sent.
+  const templateFields = computed(() =>
+    visibleTemplateFields(selectedTemplate.value?.fields ?? [], fieldValues.value)
+  );
+  const hasFields = computed(() => !!selectedTemplate.value?.fields.length);
 
   const baseline: AppliedValues = {
     title: "",
@@ -143,7 +147,7 @@ export function useTemplateForm(opts: {
     (vals) => {
       for (const key of Object.keys(fieldErrors.value)) {
         const field = templateFields.value.find((f) => f.key === key);
-        if (field && !fieldError(field, vals[key])) delete fieldErrors.value[key];
+        if (!field || !fieldError(field, vals[key])) delete fieldErrors.value[key];
       }
     },
     { deep: true }
@@ -164,7 +168,7 @@ export function useTemplateForm(opts: {
     const tmpl = selectedTemplate.value;
     if (!tmpl) return {};
     const fields: Record<string, string | number | string[]> = {};
-    for (const f of tmpl.fields) {
+    for (const f of templateFields.value) {
       const v = cleanValue(f, fieldValues.value[f.key]);
       if (v !== undefined) fields[f.key] = v;
     }

@@ -119,6 +119,24 @@ export interface UpdateLabelRequest {
 
 export type TemplateFieldType = "text" | "textarea" | "number" | "select";
 
+export type ConditionOp =
+  | "is"
+  | "is_not"
+  | "contains"
+  | "not_contains"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte"
+  | "filled"
+  | "empty";
+
+export interface FieldCondition {
+  field: string;
+  op: ConditionOp;
+  values?: string[];
+}
+
 export interface TemplateField {
   key: string;
   label: string;
@@ -129,6 +147,7 @@ export interface TemplateField {
   multiple?: boolean;
   min?: number;
   max?: number;
+  show_if?: FieldCondition;
 }
 
 export type TemplateFieldValue = string | number | string[] | undefined;
@@ -172,5 +191,7 @@ export interface EditableTemplateField {
   multiple: boolean;
   min: string;
   max: string;
+  // field is the uid of the controlling field; values is for selects, value for the rest.
+  showIf: { field: string; op: ConditionOp; values: string[]; value: string } | null;
 }
 

@@ -89,3 +89,94 @@ func TestRenderTemplateDescription(t *testing.T) {
 		t.Errorf("unexpected markdown: %q", md)
 	}
 }
+
+func TestNormalizeFieldConditions(t *testing.T) {
+	env := TemplateField{Key: "env", Label: "Env", Type: FieldSelect, Options: []string{"dev", "prod"}}
+	ram := TemplateField{Key: "ram", Label: "RAM", Type: FieldNumber}
+	note := func(c FieldCondition) TemplateField {
+		return TemplateField{Key: "note", Label: "Note", Type: FieldText, ShowIf: &c}
+	}
+
+	got, err := normalizeTemplateFields([]TemplateField{env, ram, note(FieldCondition{Field: "ram", Op: CondGt, Values: []string{" 64.0 "}})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got[2].ShowIf.Values; len(v) != 1 || v[0] != "64" {
+		t.Errorf("number value not normalized: %v", v)
+	}
+
+	bad := [][]TemplateField{
+		{note(FieldCondition{Field: "env", Op: CondFilled}), env},
+		{note(FieldCondition{Field: "note", Op: CondFilled})},
+		{env, note(FieldCondition{Field: "env", Op: CondGt, Values: []string{"dev"}})},
+		{env, note(FieldCondition{Field: "env", Op: CondIs, Values: []string{"uat"}})},
+		{env, note(FieldCondition{Field: "env", Op: CondIs})},
+		{ram, note(FieldCondition{Field: "ram", Op: CondGt, Values: []string{"lots"}})},
+		{ram, note(FieldCondition{Field: "ram", Op: CondGt, Values: []string{"NaN"}})},
+		{ram, note(FieldCondition{Field: "ram", Op: CondGt, Values: []string{"1", "2"}})},
+	}
+	for i, fields := range bad {
+		if _, err := normalizeTemplateFields(fields); err == nil {
+			t.Errorf("case %d: expected error", i)
+		}
+	}
+}
+
+func TestFieldConditionMatches(t *testing.T) {
+	types := map[string]string{"text": FieldText, "num": FieldNumber, "sel": FieldSelect}
+	cases := []struct {
+		field  string
+		op     string
+		values []string
+		answer []string
+		want   bool
+	}{
+		{"sel", CondIs, []string{"a", "b"}, []string{"b", "c"}, true},
+		{"sel", CondIs, []string{"a"}, []string{"c"}, false},
+		{"sel", CondIsNot, []string{"a"}, []string{"c"}, true},
+		{"sel", CondIsNot, []string{"a"}, []string{"a", "c"}, false},
+		{"sel", CondIsNot, []string{"a"}, nil, false},
+		{"num", CondGt, []string{"9"}, []string{"10"}, true},
+		{"num", CondGt, []string{"10"}, []string{"10"}, false},
+		{"num", CondGte, []string{"10"}, []string{"10"}, true},
+		{"num", CondLt, []string{"10"}, []string{"9"}, true},
+		{"num", CondLte, []string{"10"}, []string{"11"}, false},
+		{"text", CondIs, []string{"Prod"}, []string{"prod"}, true},
+		{"text", CondContains, []string{"prod"}, []string{"the PROD box"}, true},
+		{"text", CondNotContains, []string{"prod"}, []string{"dev"}, true},
+		{"text", CondFilled, nil, []string{"x"}, true},
+		{"text", CondFilled, nil, nil, false},
+		{"text", CondEmpty, nil, nil, true},
+		{"text", CondEmpty, nil, []string{"x"}, false},
+	}
+	for i, c := range cases {
+		cond := FieldCondition{Field: c.field, Op: c.op, Values: c.values}
+		if got := cond.matches(map[string][]string{c.field: c.answer}, types); got != c.want {
+			t.Errorf("case %d (%s %s): got %v, want %v", i, c.field, c.op, got, c.want)
+		}
+	}
+	if (FieldCondition{Field: "text", Op: CondEmpty}).matches(map[string][]string{}, types) {
+		t.Error("a hidden field should not match empty")
+	}
+}
+
+func TestCheckTemplateValuesHiddenFields(t *testing.T) {
+	fields := []TemplateField{
+		{Key: "env", Label: "Env", Type: FieldSelect, Required: true, Options: []string{"dev", "prod"}},
+		{Key: "approver", Label: "Approver", Type: FieldText, Required: true, ShowIf: &FieldCondition{Field: "env", Op: CondIs, Values: []string{"prod"}}},
+		{Key: "ticket", Label: "Ticket", Type: FieldText, Required: true, ShowIf: &FieldCondition{Field: "approver", Op: CondFilled}},
+	}
+
+	got, err := checkTemplateValues(fields, map[string]any{"env": "dev", "approver": "x", "ticket": "y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].label != "Env" {
+		t.Errorf("hidden fields should be left out, chain included: %+v", got)
+	}
+
+	_, err = checkTemplateValues(fields, map[string]any{"env": "prod"})
+	if err == nil || !strings.Contains(err.Error(), `"Approver" is required`) || strings.Contains(err.Error(), "Ticket") {
+		t.Errorf("only the visible required field should be reported, got %v", err)
+	}
+}

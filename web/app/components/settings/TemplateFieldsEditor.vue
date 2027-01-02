@@ -29,6 +29,7 @@ function addField() {
       multiple: false,
       min: "",
       max: "",
+      showIf: null,
     },
   ];
 }
@@ -149,6 +150,8 @@ function move(i: number, dir: -1 | 1) {
           :disabled="disabled"
         />
       </div>
+
+      <TemplateFieldCondition v-model="f.showIf" :fields="fields" :index="i" :disabled="disabled" />
     </div>
 
     <Button type="button" variant="outline" size="sm" :disabled="disabled" @click="addField">

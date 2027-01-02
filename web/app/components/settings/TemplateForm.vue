@@ -3,12 +3,14 @@ import { Loader2 } from "lucide-vue-next";
 import type {
   CreateTemplateRequest,
   EditableTemplateField,
+  FieldCondition,
   ProjectLabel,
   ProjectMember,
   TaskTemplate,
   TemplateField,
 } from "~/types";
 import { mdToHtml } from "~/utils/markdown";
+import { conditionProblem, opNeedsValue, parseOptions } from "~/utils/templateConditions";
 import { ESTIMATE_MAX, parseEstimateInput } from "~/types";
 
 const props = defineProps<{
@@ -33,7 +35,8 @@ const priorities = [
   { value: "4", label: "Urgent" },
 ];
 
-function toEditable(f: TemplateField, i: number): EditableTemplateField {
+function toEditable(f: TemplateField, i: number, all: TemplateField[]): EditableTemplateField {
+  const cond = f.show_if;
   return {
     uid: `${f.key}-${i}`,
     key: f.key,
@@ -45,6 +48,14 @@ function toEditable(f: TemplateField, i: number): EditableTemplateField {
     multiple: !!f.multiple,
     min: f.min != null ? String(f.min) : "",
     max: f.max != null ? String(f.max) : "",
+    showIf: cond
+      ? {
+          field: `${cond.field}-${all.findIndex((o) => o.key === cond.field)}`,
+          op: cond.op,
+          values: cond.values ?? [],
+          value: cond.values?.[0] ?? "",
+        }
+      : null,
   };
 }
 
@@ -65,26 +76,45 @@ function toNumber(v: string | number) {
 
 function fromEditable(list: EditableTemplateField[]): TemplateField[] {
   const used = new Set<string>();
-  return list.map((f) => {
+  const keys = new Map<string, string>();
+  for (const f of list) {
     const base = f.key || slugify(f.label);
     let key = base;
     for (let n = 2; used.has(key); n++) key = `${base}_${n}`;
     used.add(key);
+    keys.set(f.uid, key);
+  }
+  return list.map((f) => {
     return {
-      key,
+      key: keys.get(f.uid)!,
       label: f.label.trim(),
       type: f.type,
       description: f.description.trim() || undefined,
       required: f.required,
       options:
-        f.type === "select"
-          ? f.optionsText.split("\n").map((o) => o.trim()).filter(Boolean)
-          : undefined,
+        f.type === "select" ? parseOptions(f.optionsText) : undefined,
       multiple: f.type === "select" ? f.multiple : undefined,
       min: f.type === "number" ? toNumber(f.min) : undefined,
       max: f.type === "number" ? toNumber(f.max) : undefined,
+      show_if: toCondition(f, list, keys),
     };
   });
+}
+
+function toCondition(
+  f: EditableTemplateField,
+  list: EditableTemplateField[],
+  keys: Map<string, string>
+): FieldCondition | undefined {
+  const source = list.find((o) => o.uid === f.showIf?.field);
+  if (!f.showIf || !source) return undefined;
+  const { op, values, value } = f.showIf;
+  const condition: FieldCondition = { field: keys.get(source.uid)!, op };
+  if (opNeedsValue(op)) {
+    const options = parseOptions(source.optionsText);
+    condition.values = source.type === "select" ? values.filter((v) => options.includes(v)) : [String(value).trim()];
+  }
+  return condition;
 }
 
 const t = props.template;
@@ -104,7 +134,10 @@ const defaultEstimate = computed(() => parseEstimateInput(form.value.estimate));
 
 const fieldsInvalid = computed(() =>
   form.value.fields.some(
-    (f) => !f.label.trim() || (f.type === "select" && !f.optionsText.trim())
+    (f, i) =>
+      !f.label.trim() ||
+      (f.type === "select" && !f.optionsText.trim()) ||
+      conditionProblem(form.value.fields, i) !== null
   )
 );
 
