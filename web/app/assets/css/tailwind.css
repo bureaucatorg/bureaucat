@@ -336,6 +336,17 @@
   margin-bottom: 0.75em;
   font-size: 0.875em;
 }
+/* Wide tables scroll sideways; min-width overrides the inline one Tiptap saves. */
+.prose:not(.ProseMirror) table {
+  display: block;
+  width: fit-content;
+  min-width: 0 !important;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.prose .tableWrapper {
+  overflow-x: auto;
+}
 .prose th,
 .prose td {
   border: 1px solid var(--border);
