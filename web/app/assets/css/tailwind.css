@@ -290,8 +290,16 @@
   margin-bottom: 0.75em;
 }
 .prose a {
-  color: var(--primary);
+  color: var(--color-amber-700);
   text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.dark .prose a {
+  color: var(--color-amber-500);
+}
+.prose a.task-link,
+.dark .prose a.task-link {
+  color: var(--foreground);
 }
 .prose a.task-link {
   display: inline-flex;
@@ -301,7 +309,6 @@
   border: 1px solid var(--border);
   border-radius: 0.375rem;
   background-color: var(--muted);
-  color: var(--foreground);
   font-size: 0.9em;
   font-weight: 500;
   line-height: 1.5;
