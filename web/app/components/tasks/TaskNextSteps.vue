@@ -79,8 +79,8 @@ function whoParts(t: WorkflowTransitionConfig): WhoPart[] {
 const steps = computed(() => {
   const wf = workflow.value;
   if (!wf) return [];
-  return wf.transitions
-    .filter((t) => t.from_state_id === props.task.state_id && stateById.value.has(t.to_state_id))
+  return transitionsFrom(wf, props.task.state_id)
+    .filter((t) => stateById.value.has(t.to_state_id))
     .map((t) => {
       const to = stateById.value.get(t.to_state_id)!;
       return {

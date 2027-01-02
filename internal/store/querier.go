@@ -286,6 +286,7 @@ type Querier interface {
 	// Includes soft-deleted tasks, which task.deleted still has to describe.
 	GetWebhookTask(ctx context.Context, id uuid.UUID) (GetWebhookTaskRow, error)
 	GetWorkflowState(ctx context.Context, stateID uuid.UUID) (WorkflowState, error)
+	// A transition from the exact state wins over one from any state.
 	GetWorkflowTransition(ctx context.Context, arg GetWorkflowTransitionParams) (WorkflowTransition, error)
 	GetWorkspaceByID(ctx context.Context, id uuid.UUID) (Workspace, error)
 	GetWorkspaceByKey(ctx context.Context, workspaceKey string) (Workspace, error)

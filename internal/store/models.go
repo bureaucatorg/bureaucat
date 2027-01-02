@@ -882,13 +882,13 @@ type WorkflowStateAction struct {
 }
 
 type WorkflowTransition struct {
-	ID             uuid.UUID `json:"id"`
-	ProjectID      uuid.UUID `json:"project_id"`
-	FromStateID    uuid.UUID `json:"from_state_id"`
-	ToStateID      uuid.UUID `json:"to_state_id"`
-	AllowAssignees bool      `json:"allow_assignees"`
-	AllowCreator   bool      `json:"allow_creator"`
-	IsAuto         bool      `json:"is_auto"`
+	ID             uuid.UUID   `json:"id"`
+	ProjectID      uuid.UUID   `json:"project_id"`
+	FromStateID    pgtype.UUID `json:"from_state_id"`
+	ToStateID      uuid.UUID   `json:"to_state_id"`
+	AllowAssignees bool        `json:"allow_assignees"`
+	AllowCreator   bool        `json:"allow_creator"`
+	IsAuto         bool        `json:"is_auto"`
 }
 
 type WorkflowTransitionMover struct {

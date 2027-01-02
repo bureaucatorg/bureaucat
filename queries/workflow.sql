@@ -37,22 +37,26 @@ SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creato
 FROM workflow_transitions
 WHERE project_id = $1;
 
+-- A transition from the exact state wins over one from any state.
 -- name: GetWorkflowTransition :one
 SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator, is_auto
 FROM workflow_transitions
-WHERE from_state_id = sqlc.arg('from_state_id') AND to_state_id = sqlc.arg('to_state_id');
+WHERE to_state_id = sqlc.arg('to_state_id')
+  AND (from_state_id = sqlc.arg('from_state_id')::uuid OR from_state_id IS NULL)
+ORDER BY from_state_id NULLS LAST
+LIMIT 1;
 
 -- name: GetAutoWorkflowTransition :one
 SELECT id, to_state_id
 FROM workflow_transitions
-WHERE from_state_id = $1 AND is_auto;
+WHERE from_state_id = sqlc.arg('from_state_id')::uuid AND is_auto;
 
 -- name: DeleteWorkflowTransitions :exec
 DELETE FROM workflow_transitions WHERE project_id = $1;
 
 -- name: CreateWorkflowTransition :one
 INSERT INTO workflow_transitions (project_id, from_state_id, to_state_id, allow_assignees, allow_creator, is_auto)
-VALUES (sqlc.arg('project_id'), sqlc.arg('from_state_id'), sqlc.arg('to_state_id'), sqlc.arg('allow_assignees'), sqlc.arg('allow_creator'), sqlc.arg('is_auto'))
+VALUES (sqlc.arg('project_id'), sqlc.narg('from_state_id'), sqlc.arg('to_state_id'), sqlc.arg('allow_assignees'), sqlc.arg('allow_creator'), sqlc.arg('is_auto'))
 RETURNING id;
 
 -- name: ListWorkflowTransitionMovers :many

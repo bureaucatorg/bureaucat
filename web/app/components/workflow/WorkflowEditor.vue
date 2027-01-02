@@ -63,9 +63,10 @@ function blankState(id: string, pos: { x: number; y: number }, isEntry: boolean)
   return { state_id: id, is_entry: isEntry, pos_x: pos.x, pos_y: pos.y, add_assignees: [], remove_assignees: [] };
 }
 
-function openTransition(from: string, to: string): WorkflowTransitionConfig {
+function openTransition(from: string | null, to: string): WorkflowTransitionConfig {
   return {
     from_state_id: from,
+    from_any: from === null,
     to_state_id: to,
     allow_assignees: false,
     allow_creator: false,
@@ -88,7 +89,9 @@ function buildDraft(wf: Workflow) {
   }
   let transitions: WorkflowTransitionConfig[];
   if (wf.configured) {
-    transitions = wf.transitions.filter((t) => states[t.from_state_id] && states[t.to_state_id]).map((t) => structuredClone(toRaw(t)));
+    transitions = wf.transitions
+      .filter((t) => (t.from_any || states[t.from_state_id!]) && states[t.to_state_id])
+      .map((t) => structuredClone(toRaw(t)));
   } else {
     transitions = [];
     const chain = orderedStates.value;
@@ -135,19 +138,49 @@ watch(
 
 const stateById = computed(() => new Map(props.states.map((s) => [s.id, s])));
 
+function isRestricted(t: WorkflowTransitionConfig) {
+  return !t.is_auto && (t.mover_ids.length > 0 || t.allow_assignees || t.allow_creator);
+}
+
+const fromAnyByTarget = computed(
+  () => new Map(draftTransitions.value.filter((t) => t.from_any).map((t) => [t.to_state_id, t]))
+);
+
+// Open arrows into the state say the same thing as the new rule, so it replaces them.
+function toggleFromAny(stateId: string, on: boolean) {
+  if (!editable.value) return;
+  const before = draftTransitions.value;
+  if (!on) {
+    draftTransitions.value = before.filter((t) => !(t.from_any && t.to_state_id === stateId));
+    return;
+  }
+  if (fromAnyByTarget.value.has(stateId)) return;
+  const kept = before.filter((t) => t.to_state_id !== stateId || t.is_auto || isRestricted(t));
+  const replaced = before.length - kept.length;
+  draftTransitions.value = [...kept, openTransition(null, stateId)];
+  if (replaced) toast.info(`Replaced ${replaced} arrow${replaced === 1 ? "" : "s"} into ${stateById.value.get(stateId)?.name}`);
+}
+
 const warnings = computed(() => {
   const out: Record<string, string | undefined> = {};
   const exits = new Set(draftTransitions.value.map((t) => t.from_state_id));
+  const anyTargets = [...fromAnyByTarget.value.keys()];
   const entries = new Set(draftTransitions.value.map((t) => t.to_state_id));
   for (const s of props.states) {
     const cfg = draftStates.value[s.id];
     if (!cfg) continue;
     const terminal = s.state_type === "completed" || s.state_type === "cancelled";
     if (!cfg.is_entry && !entries.has(s.id)) out[s.id] = "Unreachable: no transition leads here";
-    else if (!exits.has(s.id) && !terminal) out[s.id] = "No exits: tasks here can't be moved on";
+    else if (!exits.has(s.id) && !anyTargets.some((id) => id !== s.id) && !terminal) out[s.id] = "No exits: tasks here can't be moved on";
   }
   return out;
 });
+
+function fromAnyLabel(stateId: string) {
+  const t = fromAnyByTarget.value.get(stateId);
+  if (!t) return undefined;
+  return isRestricted(t) ? "restricted" : "open";
+}
 
 const nodes = computed<Node[]>(() =>
   Object.values(draftStates.value)
@@ -162,13 +195,15 @@ const nodes = computed<Node[]>(() =>
         state: stateById.value.get(cfg.state_id),
         config: cfg,
         warning: warnings.value[cfg.state_id],
+        fromAny: fromAnyLabel(cfg.state_id),
         selected: selected.value?.kind === "state" && selected.value.id === cfg.state_id,
       },
     }))
 );
 
 const edges = computed<Edge[]>(() =>
-  draftTransitions.value.map((t) => {
+  draftTransitions.value.flatMap((t) => {
+    if (!t.from_state_id) return [];
     const isSelected =
       selected.value?.kind === "edge" && selected.value.from === t.from_state_id && selected.value.to === t.to_state_id;
     return {
@@ -177,7 +212,7 @@ const edges = computed<Edge[]>(() =>
       target: t.to_state_id,
       type: "transition",
       data: {
-        restricted: !t.is_auto && (t.mover_ids.length > 0 || t.allow_assignees || t.allow_creator),
+        restricted: isRestricted(t),
         auto: t.is_auto,
         selected: isSelected,
       },
@@ -376,19 +411,23 @@ onBeforeRouteUpdate((to) => to.query.tab === "workflow" || confirmLeave());
             :members="members"
             :warning="warnings[selectedState.state_id]"
             :editable="editable"
+            :from-any="fromAnyByTarget.get(selectedState.state_id)"
+            @toggle-from-any="(on) => toggleFromAny(selectedState!.state_id, on)"
           />
           <WorkflowTransitionPanel
             v-else-if="selectedTransition"
             :transition="selectedTransition"
-            :from="stateById.get(selectedTransition.from_state_id)"
+            :from="stateById.get(selectedTransition.from_state_id ?? '')"
             :to="stateById.get(selectedTransition.to_state_id)"
             :states="orderedStates"
             :members="members"
             :editable="editable"
+            :overrides-any="fromAnyByTarget.has(selectedTransition.to_state_id)"
             @remove="removeSelectedTransition"
           />
           <p v-else class="text-sm text-muted-foreground">
-            Select a state to choose who gets assigned or unassigned when a task enters it, or select an arrow to choose
+            Select a state to make it reachable from any state or choose who gets assigned or unassigned when a task enters
+            it, or select an arrow to choose
             who can make that move or make it automatic.
           </p>
         </aside>

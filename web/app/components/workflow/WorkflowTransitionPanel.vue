@@ -10,6 +10,7 @@ const props = defineProps<{
   states: ProjectState[];
   members: ProjectMember[];
   editable: boolean;
+  overridesAny?: boolean;
 }>();
 
 const emit = defineEmits<{ remove: [] }>();
@@ -50,6 +51,9 @@ function toggleRequired(id: string, on: boolean | "indeterminate") {
       <p v-if="!transition.is_auto" class="text-xs text-muted-foreground">
         {{ open ? "Any project member can make this move." : "Only the people below can make this move." }}
       </p>
+      <p v-if="overridesAny" class="text-xs text-muted-foreground">
+        Tasks can enter {{ to?.name }} from any state. This arrow replaces that rule for tasks in {{ from?.name }}.
+      </p>
     </div>
 
     <label class="flex items-start gap-2 text-sm">
@@ -81,28 +85,7 @@ function toggleRequired(id: string, on: boolean | "indeterminate") {
       </p>
     </div>
 
-    <template v-else>
-      <MemberSelector
-        v-model="transition.mover_ids"
-        :members="members"
-        multi
-        label="People"
-        add-label="Add person"
-        empty-label="No one specific"
-        :disabled="!editable"
-      />
-
-      <div class="space-y-3">
-        <label class="flex items-center gap-2 text-sm">
-          <Checkbox v-model="transition.allow_assignees" :disabled="!editable" />
-          The task's assignees
-        </label>
-        <label class="flex items-center gap-2 text-sm">
-          <Checkbox v-model="transition.allow_creator" :disabled="!editable" />
-          The task's creator
-        </label>
-      </div>
-    </template>
+    <WorkflowMovers v-else :transition="transition" :members="members" :editable="editable" />
 
     <Button v-if="editable" variant="outline" size="sm" class="gap-1.5 text-destructive" @click="emit('remove')">
       <Trash2 class="size-3.5" />

@@ -8,7 +8,9 @@ export interface WorkflowStateConfig {
 }
 
 export interface WorkflowTransitionConfig {
-  from_state_id: string;
+  // null when from_any is set: the move is open from every state.
+  from_state_id: string | null;
+  from_any: boolean;
   to_state_id: string;
   allow_assignees: boolean;
   allow_creator: boolean;

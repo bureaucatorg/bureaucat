@@ -82,3 +82,46 @@ func TestMoveInFiresSatisfiedAutoTransition(t *testing.T) {
 		t.Fatalf("moved-in task in %s, want auto-advanced to %s", got.StateID, next)
 	}
 }
+
+func TestTransitionFromAnyState(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	alice := newUser(t)
+	p.addMember(t, alice, "member")
+
+	var states []struct {
+		ID uuid.UUID `json:"id"`
+	}
+	env.admin.must(t, http.MethodGet, p.path("/states"), nil, http.StatusOK, &states)
+	if len(states) < 4 {
+		t.Fatalf("need 4 states, project has %d", len(states))
+	}
+	open, review, stop, locked := states[0].ID, states[1].ID, states[2].ID, states[3].ID
+	save := func(want int, transitions ...map[string]any) {
+		t.Helper()
+		env.admin.must(t, http.MethodPut, p.path("/workflow"), map[string]any{
+			"states": []map[string]any{
+				{"state_id": open, "is_entry": true}, {"state_id": review, "is_entry": true},
+				{"state_id": stop}, {"state_id": locked, "is_entry": true},
+			},
+			"transitions": transitions,
+		}, want, nil)
+	}
+
+	anyToStop := map[string]any{"from_any": true, "to_state_id": stop}
+	save(http.StatusBadRequest, map[string]any{"to_state_id": stop})
+	save(http.StatusBadRequest, map[string]any{"from_any": true, "from_state_id": open, "to_state_id": stop})
+	save(http.StatusBadRequest, anyToStop, anyToStop)
+	save(http.StatusOK, anyToStop, map[string]any{"from_state_id": locked, "to_state_id": stop, "allow_assignees": true})
+	env.admin.must(t, http.MethodPut, p.path("/workflow/enabled"), map[string]bool{"enabled": true}, http.StatusOK, nil)
+
+	move := func(from, to uuid.UUID, want int) {
+		t.Helper()
+		tk := alice.createTask(t, p, map[string]any{"state_id": from.String()})
+		alice.must(t, http.MethodPatch, p.path("/tasks/%d", tk.TaskNumber), map[string]any{"state_id": to.String()}, want, nil)
+	}
+	move(open, stop, http.StatusOK)
+	move(review, stop, http.StatusOK)
+	move(open, review, http.StatusUnprocessableEntity)
+	move(locked, stop, http.StatusForbidden)
+}

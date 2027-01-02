@@ -18,6 +18,13 @@ export function canUseTransition(t: WorkflowTransitionConfig, task: WorkflowTask
   return false;
 }
 
+// Transitions out of a state; one between two named states overrides one from any state.
+export function transitionsFrom(wf: Workflow, stateId: string): WorkflowTransitionConfig[] {
+  const own = wf.transitions.filter((t) => t.from_state_id === stateId);
+  const targets = new Set(own.map((t) => t.to_state_id));
+  return [...own, ...wf.transitions.filter((t) => t.from_any && t.to_state_id !== stateId && !targets.has(t.to_state_id))];
+}
+
 // Target states the user may move the task to, or null when unrestricted.
 export function allowedTargetStateIds(
   wf: Workflow | undefined,
@@ -26,10 +33,8 @@ export function allowedTargetStateIds(
 ): Set<string> | null {
   if (!isActive(wf)) return null;
   const allowed = new Set<string>([task.state_id]);
-  for (const t of wf.transitions) {
-    if (t.from_state_id === task.state_id && canUseTransition(t, task, userId)) {
-      allowed.add(t.to_state_id);
-    }
+  for (const t of transitionsFrom(wf, task.state_id)) {
+    if (canUseTransition(t, task, userId)) allowed.add(t.to_state_id);
   }
   return allowed;
 }
@@ -46,14 +51,22 @@ export interface WorkflowBoardOrder {
 }
 
 // Board column order: longest path from an entry state, back edges ignored, closed states last.
+// States only entered from any state come after the drawn flow, since they have no place in it.
 // `states` must already be in fallback order, which breaks ties.
 export function workflowBoardOrder(wf: Workflow | undefined, states: ProjectState[]): WorkflowBoardOrder | null {
   if (!isActive(wf)) return null;
   const idx = new Map(states.map((s, i) => [s.id, i]));
   const out = new Map<string, string[]>();
   const incoming = new Map<string, WorkflowTransitionConfig[]>();
+  const fromAny: string[] = [];
   for (const t of wf.transitions) {
-    if (!idx.has(t.from_state_id) || !idx.has(t.to_state_id)) continue;
+    if (!idx.has(t.to_state_id)) continue;
+    if (t.from_state_id === null) {
+      fromAny.push(t.to_state_id);
+      incoming.set(t.to_state_id, [...(incoming.get(t.to_state_id) ?? []), t]);
+      continue;
+    }
+    if (!idx.has(t.from_state_id)) continue;
     out.set(t.from_state_id, [...(out.get(t.from_state_id) ?? []), t.to_state_id]);
     incoming.set(t.to_state_id, [...(incoming.get(t.to_state_id) ?? []), t]);
   }
@@ -66,13 +79,14 @@ export function workflowBoardOrder(wf: Workflow | undefined, states: ProjectStat
 
   const visited = new Set<string>();
   const onStack = new Set<string>();
+  let mainFlow = new Set<string>();
   const forward = new Map<string, string[]>();
   const postOrder: string[] = [];
   const visit = (v: string) => {
     visited.add(v);
     onStack.add(v);
     for (const w of out.get(v) ?? []) {
-      if (onStack.has(w)) continue;
+      if (onStack.has(w) || mainFlow.has(w)) continue;
       forward.set(v, [...(forward.get(v) ?? []), w]);
       if (!visited.has(w)) visit(w);
     }
@@ -80,11 +94,16 @@ export function workflowBoardOrder(wf: Workflow | undefined, states: ProjectStat
     postOrder.push(v);
   };
   for (const e of entries) if (!visited.has(e)) visit(e);
+  mainFlow = new Set(visited);
+  for (const id of fromAny) if (!visited.has(id)) visit(id);
 
   const rank = new Map<string, number>(postOrder.map((v) => [v, 0]));
   for (const u of [...postOrder].reverse()) {
     for (const w of forward.get(u) ?? []) rank.set(w, Math.max(rank.get(w)!, rank.get(u)! + 1));
   }
+
+  const afterMain = Math.max(-1, ...[...mainFlow].map((id) => rank.get(id)!)) + 1;
+  for (const id of postOrder) if (!mainFlow.has(id)) rank.set(id, rank.get(id)! + afterMain);
 
   const closed = (id: string) => {
     const t = states[idx.get(id)!]!.state_type;

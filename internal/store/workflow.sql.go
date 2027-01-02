@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addWorkflowStateAction = `-- name: AddWorkflowStateAction :exec
@@ -111,12 +112,12 @@ RETURNING id
 `
 
 type CreateWorkflowTransitionParams struct {
-	ProjectID      uuid.UUID `json:"project_id"`
-	FromStateID    uuid.UUID `json:"from_state_id"`
-	ToStateID      uuid.UUID `json:"to_state_id"`
-	AllowAssignees bool      `json:"allow_assignees"`
-	AllowCreator   bool      `json:"allow_creator"`
-	IsAuto         bool      `json:"is_auto"`
+	ProjectID      uuid.UUID   `json:"project_id"`
+	FromStateID    pgtype.UUID `json:"from_state_id"`
+	ToStateID      uuid.UUID   `json:"to_state_id"`
+	AllowAssignees bool        `json:"allow_assignees"`
+	AllowCreator   bool        `json:"allow_creator"`
+	IsAuto         bool        `json:"is_auto"`
 }
 
 func (q *Queries) CreateWorkflowTransition(ctx context.Context, arg CreateWorkflowTransitionParams) (uuid.UUID, error) {
@@ -154,7 +155,7 @@ func (q *Queries) DeleteWorkflowTransitions(ctx context.Context, projectID uuid.
 const getAutoWorkflowTransition = `-- name: GetAutoWorkflowTransition :one
 SELECT id, to_state_id
 FROM workflow_transitions
-WHERE from_state_id = $1 AND is_auto
+WHERE from_state_id = $1::uuid AND is_auto
 `
 
 type GetAutoWorkflowTransitionRow struct {
@@ -206,16 +207,20 @@ func (q *Queries) GetWorkflowState(ctx context.Context, stateID uuid.UUID) (Work
 const getWorkflowTransition = `-- name: GetWorkflowTransition :one
 SELECT id, project_id, from_state_id, to_state_id, allow_assignees, allow_creator, is_auto
 FROM workflow_transitions
-WHERE from_state_id = $1 AND to_state_id = $2
+WHERE to_state_id = $1
+  AND (from_state_id = $2::uuid OR from_state_id IS NULL)
+ORDER BY from_state_id NULLS LAST
+LIMIT 1
 `
 
 type GetWorkflowTransitionParams struct {
-	FromStateID uuid.UUID `json:"from_state_id"`
 	ToStateID   uuid.UUID `json:"to_state_id"`
+	FromStateID uuid.UUID `json:"from_state_id"`
 }
 
+// A transition from the exact state wins over one from any state.
 func (q *Queries) GetWorkflowTransition(ctx context.Context, arg GetWorkflowTransitionParams) (WorkflowTransition, error) {
-	row := q.db.QueryRow(ctx, getWorkflowTransition, arg.FromStateID, arg.ToStateID)
+	row := q.db.QueryRow(ctx, getWorkflowTransition, arg.ToStateID, arg.FromStateID)
 	var i WorkflowTransition
 	err := row.Scan(
 		&i.ID,

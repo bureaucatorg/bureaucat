@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
 
 	"bureaucat/internal/activity"
@@ -28,8 +29,10 @@ type WorkflowStateConfig struct {
 
 // WorkflowTransitionConfig is an allowed transition and who may make it. An
 // automatic one is never made by hand: it fires once RequiredStateIDs are all visited.
+// FromAny (FromStateID null) applies from every state without its own transition to ToStateID.
 type WorkflowTransitionConfig struct {
-	FromStateID      uuid.UUID   `json:"from_state_id"`
+	FromStateID      *uuid.UUID  `json:"from_state_id"`
+	FromAny          bool        `json:"from_any"`
 	ToStateID        uuid.UUID   `json:"to_state_id"`
 	AllowAssignees   bool        `json:"allow_assignees"`
 	AllowCreator     bool        `json:"allow_creator"`
@@ -140,7 +143,7 @@ func (h *TaskHandler) loadWorkflow(c *echo.Context, projectID uuid.UUID) (Workfl
 	for _, t := range transitions {
 		trIdx[t.ID] = len(resp.Transitions)
 		resp.Transitions = append(resp.Transitions, WorkflowTransitionConfig{
-			FromStateID: t.FromStateID, ToStateID: t.ToStateID,
+			FromStateID: pgUUIDToUUIDPtr(t.FromStateID), FromAny: !t.FromStateID.Valid, ToStateID: t.ToStateID,
 			AllowAssignees: t.AllowAssignees, AllowCreator: t.AllowCreator,
 			MoverIDs: []uuid.UUID{}, IsAuto: t.IsAuto, RequiredStateIDs: []uuid.UUID{},
 		})
@@ -224,8 +227,14 @@ func (h *TaskHandler) SaveWorkflow(c *echo.Context) error {
 	}
 	seenEdges := map[[2]uuid.UUID]bool{}
 	for _, t := range req.Transitions {
-		key := [2]uuid.UUID{t.FromStateID, t.ToStateID}
-		if t.FromStateID == t.ToStateID || !seenStates[t.FromStateID] || !seenStates[t.ToStateID] || seenEdges[key] {
+		if t.FromAny == (t.FromStateID != nil) {
+			return echo.NewHTTPError(http.StatusBadRequest, "a transition needs either from_state_id or from_any")
+		}
+		key := [2]uuid.UUID{uuid.Nil, t.ToStateID}
+		if !t.FromAny {
+			key[0] = *t.FromStateID
+		}
+		if key[0] == t.ToStateID || (!t.FromAny && !seenStates[key[0]]) || !seenStates[t.ToStateID] || seenEdges[key] {
 			return echo.NewHTTPError(http.StatusBadRequest, "invalid or duplicate transition in workflow")
 		}
 		seenEdges[key] = true
@@ -267,10 +276,13 @@ func validateAutoTransitions(transitions []WorkflowTransitionConfig, inWorkflow 
 			}
 			continue
 		}
-		if autoFrom[t.FromStateID] {
+		if t.FromStateID == nil {
+			return "a transition from any state cannot be automatic"
+		}
+		if autoFrom[*t.FromStateID] {
 			return "a state can have only one automatic transition"
 		}
-		autoFrom[t.FromStateID] = true
+		autoFrom[*t.FromStateID] = true
 		if len(t.MoverIDs) > 0 || t.AllowAssignees || t.AllowCreator {
 			return "automatic transitions cannot be limited to movers"
 		}
@@ -315,8 +327,12 @@ func saveWorkflowTx(c *echo.Context, q *store.Queries, projectID uuid.UUID, req 
 		}
 	}
 	for _, t := range req.Transitions {
+		var from pgtype.UUID
+		if t.FromStateID != nil {
+			from = pgtype.UUID{Bytes: *t.FromStateID, Valid: true}
+		}
 		id, err := q.CreateWorkflowTransition(ctx, store.CreateWorkflowTransitionParams{
-			ProjectID: projectID, FromStateID: t.FromStateID, ToStateID: t.ToStateID,
+			ProjectID: projectID, FromStateID: from, ToStateID: t.ToStateID,
 			AllowAssignees: t.AllowAssignees, AllowCreator: t.AllowCreator, IsAuto: t.IsAuto,
 		})
 		if err != nil {
