@@ -172,6 +172,11 @@
     font-feature-settings: "cv11", "ss01";
   }
 
+  /* Inkspace expects the browser's list markers, which Tailwind's reset removes */
+  :is(.inkspace-prose, .inkspace-label, .inkspace-md) :is(ul, ol) {
+    list-style: revert;
+  }
+
   /* Cursor: pointer for all interactive elements */
   button,
   [role="button"],
