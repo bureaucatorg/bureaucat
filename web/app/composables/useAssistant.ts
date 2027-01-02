@@ -146,7 +146,8 @@ const error = ref("");
 let controller: AbortController | null = null;
 
 export function useAssistant() {
-  const { getAuthHeader } = useAuth();
+  const { getAuthHeader, user } = useAuth();
+  const visible = computed(() => open.value && (enabled.value || demo.value || user.value?.user_type === "admin"));
 
   function api(path: string, init: RequestInit = {}) {
     return fetch(`/api/v1/assistant${path}`, {
@@ -364,6 +365,7 @@ export function useAssistant() {
     demo,
     statusLoaded,
     open,
+    visible,
     conversations,
     current,
     messages,

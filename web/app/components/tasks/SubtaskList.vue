@@ -44,13 +44,15 @@ function isResolved(subtask: Subtask) {
 const { updateTask } = useTasks();
 const updatingId = ref<string | null>(null);
 
-const openSubtask = ref<Subtask | null>(null);
-const sheetOpen = ref(false);
+const { openTask, refreshTask, isTaskOpen } = useTaskPanel();
 
 function openDetail(subtask: Subtask) {
   if (props.selectable) return;
-  openSubtask.value = subtask;
-  sheetOpen.value = true;
+  openTask({
+    projectKey: subtask.project_key,
+    taskNumber: subtask.task_number,
+    title: `${subtask.task_id}: ${subtask.title}`,
+  });
 }
 
 function isolateClick(event: Event) {
@@ -67,15 +69,15 @@ function isForeign(subtask: Subtask) {
   return subtask.project_key !== props.projectKey;
 }
 
-const openIsForeign = computed(() => !!openSubtask.value && isForeign(openSubtask.value));
-
 async function changeState(subtask: Subtask, stateId: string) {
   if (stateId === subtask.state_id || updatingId.value) return;
   updatingId.value = subtask.id;
   const res = await updateTask(props.projectKey, subtask.task_number, { state_id: stateId });
   updatingId.value = null;
-  if (res.success) emit("updated");
-  else toast.error(res.error || "Failed to update state");
+  if (res.success) {
+    emit("updated");
+    if (isTaskOpen(subtask.project_key, subtask.task_number)) refreshTask();
+  } else toast.error(res.error || "Failed to update state");
 }
 
 // Collect all people involved: creator + assignees (deduplicated), matching the
@@ -124,8 +126,8 @@ function involvedPeople(subtask: Subtask) {
       @click="openDetail(subtask)"
     >
       <div
-        class="subtask-row group grid items-center bg-background/50 px-3 py-2.5 transition-colors hover:bg-muted/50"
-        :class="{ 'subtask-row--removable': removable, 'subtask-row--selectable': selectable }"
+        class="subtask-row group grid items-center px-3 py-2.5 transition-colors"
+        :class="{ 'bg-amber-500/10': !selectable && isTaskOpen(subtask.project_key, subtask.task_number), 'bg-background/50 hover:bg-muted/50': selectable || !isTaskOpen(subtask.project_key, subtask.task_number), 'subtask-row--removable': removable, 'subtask-row--selectable': selectable }"
       >
         <Checkbox
           v-if="selectable"
@@ -234,19 +236,6 @@ function involvedPeople(subtask: Subtask) {
         </div>
       </div>
     </component>
-
-    <TaskDetailSheet
-      v-if="!selectable"
-      v-model:open="sheetOpen"
-      :project-key="openSubtask?.project_key ?? projectKey"
-      :task-number="openSubtask?.task_number ?? null"
-      :title="openSubtask ? `${openSubtask.task_id}: ${openSubtask.title}` : undefined"
-      :states="openIsForeign ? [] : states"
-      :members="openIsForeign ? [] : members"
-      :labels="openIsForeign ? [] : labels"
-      :is-member="isMember && !openIsForeign"
-      @updated="emit('updated')"
-    />
   </div>
 </template>
 

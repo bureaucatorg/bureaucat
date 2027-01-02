@@ -32,6 +32,7 @@ const emit = defineEmits<{
 }>();
 
 const { updateTask, addAssignee, removeAssignee, addLabel, removeLabel } = useTasks();
+const { isTaskOpen, refreshTask } = useTaskPanel();
 const updating = ref(false);
 
 const draggingTask = ref<Task | null>(null);
@@ -366,6 +367,7 @@ async function handleDrop(task: Task, fromColumnId: string, toColumnId: string) 
         return;
     }
     emit("refresh");
+    if (isTaskOpen(props.projectKey, task.task_number)) refreshTask();
   } finally {
     updating.value = false;
   }
@@ -420,7 +422,6 @@ const boardHeight = computed(() =>
         :members="members"
         :labels="labels"
         @drop="handleDrop"
-        @refresh="emit('refresh')"
       />
     </div>
   </div>

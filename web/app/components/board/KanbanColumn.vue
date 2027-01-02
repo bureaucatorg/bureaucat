@@ -29,7 +29,6 @@ const emit = defineEmits<{
    * source column (may equal columnId — parent should noop in that case).
    */
   drop: [task: Task, fromColumnId: string, toColumnId: string];
-  refresh: [];
 }>();
 
 const isDragOver = ref(false);
@@ -104,7 +103,6 @@ function handleDragLeave() {
         :states="states"
         :members="members"
         :labels="labels"
-        @refresh="emit('refresh')"
       />
     </div>
   </div>

@@ -21,12 +21,13 @@ const props = withDefaults(
 
 const draggable = computed(() => props.canDrag ?? props.isMember);
 
-const emit = defineEmits<{ refresh: [] }>();
-
 const priorityInfo = computed(() => PRIORITY_LABELS[props.task.priority] || PRIORITY_LABELS[0]);
 const isDragging = ref(false);
 const draggingTask = inject<Ref<Task | null> | null>("kanban-dragging-task", null);
-const detailOpen = ref(false);
+const cardEl = ref<HTMLElement | null>(null);
+
+const { openTask, isTaskOpen } = useTaskPanel();
+const isOpen = computed(() => isTaskOpen(props.projectKey, props.task.task_number));
 
 function handleDragStart(event: DragEvent) {
   if (!draggable.value) {
@@ -47,27 +48,35 @@ function handleDragEnd() {
   if (draggingTask) draggingTask.value = null;
 }
 
-function toggleDetail(open: boolean) {
+async function openDetail() {
   // A drag ends with a click on some browsers; never treat that as a card tap.
   if (isDragging.value) return;
-  detailOpen.value = open;
+  openTask({
+    projectKey: props.projectKey,
+    taskNumber: props.task.task_number,
+    title: `${props.task.task_id}: ${props.task.title}`,
+  });
+  // Docking the panel narrows the board, which can push this card out of view.
+  await nextTick();
+  cardEl.value?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 </script>
 
 <template>
   <div>
     <div
+      ref="cardEl"
       :draggable="draggable"
       role="button"
       tabindex="0"
       :aria-label="`Task ${task.task_id}: ${task.title}`"
       class="group cursor-pointer rounded-lg border bg-background p-3 text-left shadow-sm transition-all hover:border-amber-500/30 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
-      :class="{ 'cursor-grab active:cursor-grabbing': draggable }"
+      :class="{ 'cursor-grab active:cursor-grabbing': draggable, 'border-amber-500/60 ring-1 ring-amber-500/60': isOpen }"
       @dragstart="handleDragStart"
       @dragend="handleDragEnd"
-      @click="toggleDetail(true)"
-      @keydown.enter="toggleDetail(true)"
-      @keydown.space.prevent="toggleDetail(true)"
+      @click="openDetail()"
+      @keydown.enter="openDetail()"
+      @keydown.space.prevent="openDetail()"
     >
       <!-- Task ID and priority -->
       <div class="mb-2 flex items-center justify-between">
@@ -162,18 +171,5 @@ function toggleDetail(open: boolean) {
         </div>
       </div>
     </div>
-
-    <TaskDetailSheet
-      :open="detailOpen"
-      :project-key="projectKey"
-      :task-number="task.task_number"
-      :title="`${task.task_id}: ${task.title}`"
-      :states="states"
-      :members="members"
-      :labels="labels"
-      :is-member="isMember"
-      @update:open="toggleDetail"
-      @updated="emit('refresh')"
-    />
   </div>
 </template>

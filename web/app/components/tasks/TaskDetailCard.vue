@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {
-  Maximize2,
   Loader2,
   Paperclip,
   Calendar as CalendarIcon,
@@ -56,8 +55,6 @@ const renderedDescription = computed(() => {
   const desc = task.value?.description;
   return renderRichText(desc);
 });
-
-const taskLink = computed(() => `/projects/${props.projectKey}/tasks/${props.taskNumber}`);
 
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString("en-US", {
@@ -408,6 +405,8 @@ onMounted(() => {
   loadComments();
   loadAttachments();
 });
+const { revision } = useTaskPanel();
+watch(revision, () => loadTask(true));
 onDataChanged(() => {
   loadTask(true);
   loadComments();
@@ -426,50 +425,41 @@ onDataChanged(() => {
     </div>
 
     <template v-else-if="task">
-      <div class="mb-4 flex items-start justify-between gap-3">
-        <div class="min-w-0 flex-1 space-y-0.5">
-          <span class="font-mono text-xs text-muted-foreground">{{ task.task_id }}</span>
-          <!-- Title (editable) -->
-          <div v-if="editingTitle" class="space-y-2">
-            <Input
-              v-model="editTitle"
-              class="text-base font-semibold"
-              :disabled="updating"
-              @keydown.enter="saveTitle"
-              @keydown.escape="cancelEditTitle"
-            />
-            <div class="flex gap-2">
-              <Button size="sm" :disabled="updating" @click="saveTitle">
-                <Loader2 v-if="updating" class="mr-1.5 size-3 animate-spin" />
-                <Check v-else class="mr-1.5 size-3" />
-                Save
-              </Button>
-              <Button size="sm" variant="outline" :disabled="updating" @click="cancelEditTitle">
-                <X class="mr-1.5 size-3" />
-                Cancel
-              </Button>
-            </div>
-          </div>
-          <div v-else class="group flex items-start gap-1.5">
-            <h2 class="text-lg font-semibold leading-tight">{{ task.title }}</h2>
-            <Button
-              v-if="isMember"
-              variant="ghost"
-              size="icon"
-              aria-label="Edit title"
-              class="mt-0.5 size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
-              @click="startEditTitle"
-            >
-              <Pencil class="size-3.5" />
+      <div class="mb-4">
+        <!-- Title (editable) -->
+        <div v-if="editingTitle" class="space-y-2">
+          <Input
+            v-model="editTitle"
+            class="text-base font-semibold"
+            :disabled="updating"
+            @keydown.enter="saveTitle"
+            @keydown.escape="cancelEditTitle"
+          />
+          <div class="flex gap-2">
+            <Button size="sm" :disabled="updating" @click="saveTitle">
+              <Loader2 v-if="updating" class="mr-1.5 size-3 animate-spin" />
+              <Check v-else class="mr-1.5 size-3" />
+              Save
+            </Button>
+            <Button size="sm" variant="outline" :disabled="updating" @click="cancelEditTitle">
+              <X class="mr-1.5 size-3" />
+              Cancel
             </Button>
           </div>
         </div>
-        <Button variant="outline" size="sm" class="shrink-0 gap-1.5" as-child>
-          <NuxtLink :to="taskLink">
-            <Maximize2 class="size-3.5" />
-            Open
-          </NuxtLink>
-        </Button>
+        <div v-else class="group flex items-start gap-1.5">
+          <h2 class="text-lg font-semibold leading-tight">{{ task.title }}</h2>
+          <Button
+            v-if="isMember"
+            variant="ghost"
+            size="icon"
+            aria-label="Edit title"
+            class="mt-0.5 size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+            @click="startEditTitle"
+          >
+            <Pencil class="size-3.5" />
+          </Button>
+        </div>
       </div>
 
       <div class="space-y-4">
@@ -583,7 +573,7 @@ onDataChanged(() => {
         </div>
 
         <!-- Properties grid -->
-        <div class="grid gap-x-6 gap-y-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-2">
+        <div class="grid gap-x-6 gap-y-3 rounded-lg border bg-muted/20 p-3 @lg:grid-cols-2">
           <!-- State -->
           <div class="flex items-center justify-between gap-2">
             <p class="text-xs text-muted-foreground">State</p>
@@ -744,7 +734,7 @@ onDataChanged(() => {
           @refresh="onRelationChanged"
         />
 
-        <div class="grid gap-4 sm:grid-cols-2 [&>*:only-child]:sm:col-span-2">
+        <div class="grid gap-4 @lg:grid-cols-2 @lg:[&>*:only-child]:col-span-2">
           <TaskPullRequests :project-key="projectKey" :task-num="taskNumber" :can-edit="isMember" />
           <TaskLinks :project-key="projectKey" :task-num="taskNumber" :can-edit="isMember" />
         </div>

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { Toaster as Sonner } from "@/components/ui/sonner";
 
-const { isAuthenticated, user } = useAuth();
-const { open, enabled, demo, reset: resetAssistant } = useAssistant();
+const { isAuthenticated } = useAuth();
+const { visible: assistantOpen, reset: resetAssistant } = useAssistant();
 const { width: assistantWidth } = useAssistantWidth();
-const assistantOpen = computed(() => open.value && (enabled.value || demo.value || user.value?.user_type === "admin"));
+const { docked: taskPanelDocked } = useTaskPanelDocked();
+const { width: taskPanelWidth } = useTaskPanelWidth();
 
 watch(isAuthenticated, (authed) => {
   if (!authed) resetAssistant();
@@ -12,19 +13,20 @@ watch(isAuthenticated, (authed) => {
 </script>
 
 <template>
-  <div class="isolate min-h-screen bg-background text-foreground" :style="{ '--assistant-width': `${assistantWidth}px` }">
+  <div class="isolate min-h-screen bg-background text-foreground" :style="{ '--assistant-width': `${assistantWidth}px`, '--task-panel-width': taskPanelDocked ? `${taskPanelWidth}px` : '0px' }">
     <SnowBackground />
     <a href="#main-content" class="skip-to-main">Skip to main content</a>
     <NuxtRouteAnnouncer />
     <Sidebar v-if="isAuthenticated" />
     <AssistantPanel v-if="isAuthenticated" />
-    <!-- --app-inset is the width taken by the rail (+ docked assistant); full-bleed sections use it. -->
+    <!-- --app-inset is the width taken by the rail + docked assistant + docked task panel; full-bleed sections use it. -->
     <div
-      class="pl-[var(--app-inset)]"
-      :class="!isAuthenticated ? '[--app-inset:0px]' : assistantOpen ? '[--app-inset:3rem] md:[--app-inset:calc(3rem+var(--assistant-width))]' : '[--app-inset:3rem]'"
+      class="pl-[var(--inset-left)] pr-[var(--task-panel-width)] [--app-inset:calc(var(--inset-left)+var(--task-panel-width))]"
+      :class="!isAuthenticated ? '[--inset-left:0px]' : assistantOpen ? '[--inset-left:3rem] md:[--inset-left:calc(3rem+var(--assistant-width))]' : '[--inset-left:3rem]'"
     >
       <NuxtPage />
     </div>
+    <TaskPanel v-if="isAuthenticated" />
     <Sonner
       position="top-right"
       :expand="true"
