@@ -876,6 +876,8 @@ watch(revision, () => loadData(true));
                   :members="members"
                   :activities="activities"
                   :can-edit="isMember"
+                  :disabled="updating"
+                  @move="handleStateChange"
                 />
               </div>
 

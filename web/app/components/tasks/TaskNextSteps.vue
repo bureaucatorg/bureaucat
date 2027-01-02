@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Zap } from "lucide-vue-next";
+import { ArrowRight, Zap } from "lucide-vue-next";
 import type { ActivityLogEntry, ProjectMember, ProjectState, Task, WorkflowTransitionConfig } from "~/types";
 import { STATE_TYPE_COLORS } from "~/types";
 
@@ -9,6 +9,11 @@ const props = defineProps<{
   members: ProjectMember[];
   activities: ActivityLogEntry[];
   canEdit: boolean;
+  disabled?: boolean;
+}>();
+
+const emit = defineEmits<{
+  move: [stateId: string];
 }>();
 
 const { workflows, getWorkflow } = useWorkflow();
@@ -96,7 +101,7 @@ const steps = computed(() => {
     <p class="mb-1.5 text-xs text-muted-foreground">Can move to</p>
     <p v-if="steps.length === 0" class="text-xs italic text-muted-foreground">Nothing, this is a final state</p>
     <ul v-else class="space-y-2">
-      <li v-for="step in steps" :key="step.key" class="text-xs">
+      <li v-for="step in steps" :key="step.key" class="relative text-xs" :class="{ 'pr-8': step.mine }">
         <p class="flex items-start gap-2">
           <span class="mt-1 size-2 shrink-0 rounded-full" :style="{ backgroundColor: step.color }" />
           <span class="break-words" :class="{ 'font-medium': step.mine }">{{ step.name }}</span>
@@ -107,6 +112,18 @@ const steps = computed(() => {
             <span :class="{ 'whitespace-nowrap': !step.auto, 'text-foreground': part.me }">{{ part.text }}{{ i < step.who.length - 1 ? "," : "" }}</span>{{ " " }}
           </template>
         </p>
+        <Button
+          v-if="step.mine"
+          variant="ghost"
+          size="icon"
+          class="absolute right-0 top-1/2 size-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          :title="`Move to ${step.name}`"
+          :aria-label="`Move to ${step.name}`"
+          :disabled="disabled"
+          @click="emit('move', step.key)"
+        >
+          <ArrowRight class="size-3.5" />
+        </Button>
       </li>
     </ul>
   </div>
