@@ -34,12 +34,8 @@ function taskLinkLabel(link: string): string | null {
 }
 
 // Shows bare task URLs as their task ID. Links with their own text keep it.
-function shortenTaskLinks(html: string): string {
-  if (!html.includes(window.location.origin)) return html;
-  const template = document.createElement("template");
-  template.innerHTML = html;
-
-  for (const a of template.content.querySelectorAll("a")) {
+function shortenTaskLinks(content: DocumentFragment) {
+  for (const a of content.querySelectorAll("a")) {
     const label = taskLinkLabel(a.getAttribute("href") ?? "");
     const text = a.textContent?.trim() ?? "";
     if (!label || (text !== label && taskLinkLabel(text) !== label)) continue;
@@ -49,7 +45,7 @@ function shortenTaskLinks(html: string): string {
   }
 
   // The editor doesn't link URLs as they are typed, so those are still plain text.
-  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
   const texts: Text[] = [];
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
@@ -68,6 +64,36 @@ function shortenTaskLinks(html: string): string {
     });
     if (nodes.some((n) => typeof n !== "string")) node.replaceWith(...nodes);
   }
+}
+
+const MAX_COLUMN_CHARS = 38;
+
+// Gives each column room for its longest text, so wide tables scroll instead of wrapping every word.
+function sizeTableColumns(content: DocumentFragment) {
+  for (const table of content.querySelectorAll("table")) {
+    // Leave merged cells and columns resized by hand alone.
+    if (table.querySelector('[colwidth], [colspan]:not([colspan="1"]), [rowspan]:not([rowspan="1"])')) continue;
+    const chars: number[] = [];
+    for (const row of table.rows) {
+      for (const cell of row.cells) {
+        const length = cell.textContent?.trim().length ?? 0;
+        chars[cell.cellIndex] = Math.min(MAX_COLUMN_CHARS, Math.max(chars[cell.cellIndex] ?? 0, length));
+      }
+    }
+    for (const cell of table.rows[0]?.cells ?? []) {
+      cell.style.minWidth = `calc(${chars[cell.cellIndex]} * 0.85ch + 1.75em)`;
+    }
+  }
+}
+
+function enhanceHtml(html: string): string {
+  const hasLinks = html.includes(window.location.origin);
+  const hasTables = html.includes("<table");
+  if (!hasLinks && !hasTables) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  if (hasLinks) shortenTaskLinks(template.content);
+  if (hasTables) sizeTableColumns(template.content);
   return template.innerHTML;
 }
 
@@ -77,11 +103,11 @@ export function sanitizeHtml(html: string): string {
 }
 
 export function renderRichText(value: string | null | undefined): string {
-  return sanitizeHtml(shortenTaskLinks(mdToHtml(value)));
+  return sanitizeHtml(enhanceHtml(mdToHtml(value)));
 }
 
 export function renderComment(value: string | null | undefined): string {
-  return sanitizeHtml(shortenTaskLinks(marked(value ?? "") as string));
+  return sanitizeHtml(enhanceHtml(marked(value ?? "") as string));
 }
 
 export function renderMarkdown(value: string | null | undefined): string {

@@ -352,6 +352,13 @@
   border: 1px solid var(--border);
   padding: 0.5em 0.75em;
   text-align: left;
+  vertical-align: top;
+}
+.prose :is(th, td) > :first-child {
+  margin-top: 0;
+}
+.prose :is(th, td) > :last-child {
+  margin-bottom: 0;
 }
 .prose th {
   font-weight: 600;
