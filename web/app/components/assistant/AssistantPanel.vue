@@ -3,6 +3,7 @@ import { Bot, Check, ChevronsUpDown, Copy, ChevronRight, Loader2, SendHorizontal
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { toast } from "vue-sonner";
 import type { AssistantAttachment } from "~/composables/useAssistant";
+import { pastedFiles } from "~/utils/clipboard";
 import { pageContextFromRoute, describePageContext } from "~/composables/useAssistant";
 import { renderAssistantMarkdown } from "~/utils/markdown";
 
@@ -34,7 +35,8 @@ const route = useRoute();
 
 const input = ref("");
 const attachments = ref<AssistantAttachment[]>([]);
-const uploading = ref(false);
+const uploadsPending = ref(0);
+const uploading = computed(() => uploadsPending.value > 0);
 const fileInput = ref<HTMLInputElement | null>(null);
 const MAX_ATTACHMENTS = 10;
 const pickerOpen = ref(false);
@@ -103,15 +105,26 @@ async function submit() {
   await send(text, files, page ? { page } : {});
 }
 
-async function onFiles(e: Event) {
+function onFiles(e: Event) {
   const target = e.target as HTMLInputElement;
   const files = Array.from(target.files ?? []);
   target.value = "";
-  if (attachments.value.length + files.length > MAX_ATTACHMENTS) {
+  attachFiles(files);
+}
+
+function onPaste(e: ClipboardEvent) {
+  const files = pastedFiles(e.clipboardData);
+  if (!files.length) return;
+  e.preventDefault();
+  attachFiles(files);
+}
+
+async function attachFiles(files: File[]) {
+  if (attachments.value.length + uploadsPending.value + files.length > MAX_ATTACHMENTS) {
     toast.error(`You can attach up to ${MAX_ATTACHMENTS} files per message`);
     return;
   }
-  uploading.value = true;
+  uploadsPending.value += files.length;
   for (const file of files) {
     const result = await uploadFile(file);
     if (result.success && result.data) {
@@ -124,8 +137,8 @@ async function onFiles(e: Event) {
     } else {
       toast.error(`${file.name}: ${result.error || "upload failed"}`);
     }
+    uploadsPending.value--;
   }
-  uploading.value = false;
 }
 
 // Keep in-app links (e.g. task links) in the same tab; external links still open a new tab.
@@ -490,6 +503,7 @@ watch(
           class="resize-none pr-20"
           :disabled="busy"
           @keydown="onKeydown"
+          @paste="onPaste"
         />
         <input ref="fileInput" type="file" multiple class="hidden" @change="onFiles" />
         <Button
