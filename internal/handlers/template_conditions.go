@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -25,10 +27,11 @@ var conditionOps = map[string][]string{
 	FieldTextarea: {CondIs, CondIsNot, CondContains, CondNotContains, CondFilled, CondEmpty},
 	FieldNumber:   {CondIs, CondIsNot, CondGt, CondGte, CondLt, CondLte, CondFilled, CondEmpty},
 	FieldSelect:   {CondIs, CondIsNot, CondFilled, CondEmpty},
+	FieldUser:     {CondIs, CondIsNot, CondFilled, CondEmpty},
 }
 
 // FieldCondition shows a field only when an earlier field's answer matches.
-// Values holds the options for a select, one value otherwise, none for filled/empty.
+// Values holds the options for a select or user field, one value otherwise, none for filled/empty.
 type FieldCondition struct {
 	Field  string   `json:"field"`
 	Op     string   `json:"op"`
@@ -58,11 +61,14 @@ func normalizeCondition(c FieldCondition, earlier []TemplateField) (*FieldCondit
 		if src.Type == FieldText {
 			v = strings.Join(strings.Fields(v), " ")
 		}
+		if id, err := uuid.Parse(v); err == nil && src.Type == FieldUser {
+			v = id.String()
+		}
 		if v != "" && !slices.Contains(values, v) {
 			values = append(values, v)
 		}
 	}
-	if src.Type == FieldSelect {
+	if src.Type == FieldSelect || src.Type == FieldUser {
 		if len(values) == 0 {
 			return nil, fmt.Errorf("show_if needs at least one option of %q", src.Label)
 		}
@@ -110,7 +116,7 @@ func (c FieldCondition) matches(answers map[string][]string, types map[string]st
 	}
 
 	switch types[c.Field] {
-	case FieldSelect:
+	case FieldSelect, FieldUser:
 		hit := slices.ContainsFunc(answer, func(a string) bool { return slices.Contains(c.Values, a) })
 		return hit == (c.Op == CondIs)
 	case FieldNumber:

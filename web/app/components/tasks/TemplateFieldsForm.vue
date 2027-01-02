@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import type { TemplateField, TemplateFieldValue } from "~/types";
+import { ChevronDown, X } from "lucide-vue-next";
+import type { ProjectMember, TemplateField, TemplateFieldValue } from "~/types";
 import { renderRichText } from "~/utils/markdown";
 
 const props = defineProps<{
   fields: TemplateField[];
   errors: Record<string, string>;
+  members: ProjectMember[];
   guidance?: string;
   disabled?: boolean;
 }>();
@@ -37,6 +39,14 @@ function addOption(key: string, opt: string) {
 
 function removeOption(key: string, opt: string) {
   setValue(key, selectedOptions(key).filter((o) => o !== opt));
+}
+
+function offeredMembers(f: TemplateField) {
+  return props.members.filter((m) => f.options?.includes(m.user_id));
+}
+
+function pickedMember(f: TemplateField) {
+  return props.members.find((m) => m.user_id === values.value[f.key]);
 }
 
 function availableOptions(f: TemplateField) {
@@ -125,6 +135,63 @@ function availableOptions(f: TemplateField) {
           <SelectItem v-for="o in f.options" :key="o" :value="o">{{ o }}</SelectItem>
         </SelectContent>
       </Select>
+
+      <p v-else-if="f.type === 'user' && !f.options?.length" class="text-sm text-muted-foreground">
+        Nobody on this list is an active project member any more. Ask a project admin to update the template.
+      </p>
+
+      <MemberTokenSelect
+        v-else-if="f.type === 'user' && f.multiple"
+        :model-value="selectedOptions(f.key)"
+        :members="offeredMembers(f)"
+        :disabled="disabled"
+        placeholder="Select users..."
+        @update:model-value="(ids) => setValue(f.key, ids)"
+      />
+
+      <div v-else-if="f.type === 'user'" class="flex items-center gap-1">
+        <SearchableSelect
+          :items="offeredMembers(f)"
+          :get-search-text="(m) => `${m.first_name} ${m.last_name} ${m.username}`"
+          :get-key="(m) => m.user_id"
+          placeholder="Search users..."
+          empty-text="No users found"
+          content-class="w-72 max-w-[calc(100vw-2rem)]"
+          @select="(m) => setValue(f.key, m.user_id)"
+        >
+          <template #trigger>
+            <Button
+              :id="fieldId(f)"
+              type="button"
+              variant="outline"
+              class="min-w-0 flex-1 justify-between font-normal"
+              :disabled="disabled"
+              :aria-invalid="!!errors[f.key]"
+            >
+              <span v-if="pickedMember(f)" class="flex min-w-0 items-center gap-2">
+                <MemberLabel :member="pickedMember(f)!" />
+              </span>
+              <span v-else class="text-muted-foreground">Select a user</span>
+              <ChevronDown class="size-4 opacity-50" />
+            </Button>
+          </template>
+          <template #option="{ item }">
+            <MemberLabel :member="item" />
+          </template>
+        </SearchableSelect>
+        <Button
+          v-if="!f.required && pickedMember(f)"
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          class="shrink-0 text-muted-foreground"
+          :aria-label="`Clear ${f.label}`"
+          :disabled="disabled"
+          @click="setValue(f.key, undefined)"
+        >
+          <X class="size-3.5" />
+        </Button>
+      </div>
 
       <p v-if="errors[f.key]" class="text-xs text-destructive">{{ errors[f.key] }}</p>
     </div>

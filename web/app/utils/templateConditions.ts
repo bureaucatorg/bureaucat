@@ -1,6 +1,7 @@
 import type {
   ConditionOp,
   EditableTemplateField,
+  ProjectMember,
   TemplateField,
   TemplateFieldType,
   TemplateFieldValue,
@@ -39,7 +40,29 @@ export const CONDITION_OPS: Record<TemplateFieldType, { value: ConditionOp; labe
     { value: "filled", label: "is filled in" },
     { value: "empty", label: "is empty" },
   ],
+  user: [
+    { value: "is", label: "is any of" },
+    { value: "is_not", label: "is none of" },
+    { value: "filled", label: "is filled in" },
+    { value: "empty", label: "is empty" },
+  ],
 };
+
+export function hasChoices(type: TemplateFieldType): boolean {
+  return type === "select" || type === "user";
+}
+
+export function choicesOf(field: EditableTemplateField): string[] {
+  return field.type === "user" ? field.users : parseOptions(field.optionsText);
+}
+
+export function dropFormerMembers(
+  fields: EditableTemplateField[],
+  members: ProjectMember[]
+): EditableTemplateField[] {
+  const ids = new Set(members.map((m) => m.user_id));
+  return fields.map((f) => (f.type === "user" ? { ...f, users: f.users.filter((id) => ids.has(id)) } : f));
+}
 
 export function opNeedsValue(op: ConditionOp): boolean {
   return op !== "filled" && op !== "empty";
@@ -65,7 +88,7 @@ function matches(source: TemplateField, answer: string[], op: ConditionOp, value
   if (op === "filled") return true;
   if (values.length === 0) return false;
 
-  if (source.type === "select") {
+  if (hasChoices(source.type)) {
     return answer.some((a) => values.includes(a)) === (op === "is");
   }
   if (source.type === "number") {
@@ -125,9 +148,10 @@ export function conditionProblem(
     return { text: "The other field's type changed. Pick a new condition.", broken: true };
   }
   if (!opNeedsValue(cond.op)) return null;
-  if (source.type === "select") {
-    const options = parseOptions(source.optionsText);
-    return cond.values.some((v) => options.includes(v)) ? null : { text: "Pick at least one option.", broken: false };
+  if (hasChoices(source.type)) {
+    const options = choicesOf(source);
+    if (cond.values.some((v) => options.includes(v))) return null;
+    return { text: source.type === "user" ? "Pick at least one user." : "Pick at least one option.", broken: false };
   }
   const value = String(cond.value).trim();
   if (!value) return { text: "Enter a value to compare with.", broken: false };

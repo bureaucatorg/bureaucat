@@ -117,7 +117,7 @@ export interface UpdateLabelRequest {
   color?: string;
 }
 
-export type TemplateFieldType = "text" | "textarea" | "number" | "select";
+export type TemplateFieldType = "text" | "textarea" | "number" | "select" | "user";
 
 export type ConditionOp =
   | "is"
@@ -143,6 +143,7 @@ export interface TemplateField {
   type: TemplateFieldType;
   description?: string;
   required: boolean;
+  // Choices of a select, or the user IDs a user field offers.
   options?: string[];
   multiple?: boolean;
   min?: number;
@@ -188,10 +189,11 @@ export interface EditableTemplateField {
   description: string;
   required: boolean;
   optionsText: string;
+  users: string[];
   multiple: boolean;
   min: string;
   max: string;
-  // field is the uid of the controlling field; values is for selects, value for the rest.
+  // field is the uid of the controlling field; values is for selects and users, value for the rest.
   showIf: { field: string; op: ConditionOp; values: string[]; value: string } | null;
 }
 

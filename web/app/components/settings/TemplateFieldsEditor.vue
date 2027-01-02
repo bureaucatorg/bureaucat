@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-vue-next";
-import type { EditableTemplateField, TemplateFieldType } from "~/types";
+import type { EditableTemplateField, ProjectMember, TemplateFieldType } from "~/types";
+import { dropFormerMembers, hasChoices } from "~/utils/templateConditions";
 
-defineProps<{ disabled?: boolean }>();
+const props = defineProps<{ members: ProjectMember[]; disabled?: boolean }>();
 
 const fields = defineModel<EditableTemplateField[]>({ required: true });
+
+const knownFields = computed(() => dropFormerMembers(fields.value, props.members));
 
 const fieldTypes: { value: TemplateFieldType; label: string }[] = [
   { value: "text", label: "Short text" },
   { value: "textarea", label: "Long text" },
   { value: "number", label: "Number" },
   { value: "select", label: "Select" },
+  { value: "user", label: "Users" },
 ];
 
 let seq = 0;
@@ -26,6 +30,7 @@ function addField() {
       description: "",
       required: true,
       optionsText: "",
+      users: [],
       multiple: false,
       min: "",
       max: "",
@@ -121,8 +126,20 @@ function move(i: number, dir: -1 | 1) {
         :disabled="disabled"
       />
 
-      <div v-if="f.type === 'select'" class="space-y-2">
+      <div v-if="hasChoices(f.type)" class="space-y-2">
+        <div v-if="f.type === 'user'" class="space-y-1.5">
+          <p class="text-xs text-muted-foreground">
+            People can only pick from these users. Whoever is picked gets mentioned on the task.
+          </p>
+          <MemberTokenSelect
+            v-model="f.users"
+            :members="members"
+            :disabled="disabled"
+            placeholder="Add users to choose from..."
+          />
+        </div>
         <Textarea
+          v-else
           v-model="f.optionsText"
           placeholder="One option per line"
           rows="3"
@@ -151,7 +168,7 @@ function move(i: number, dir: -1 | 1) {
         />
       </div>
 
-      <TemplateFieldCondition v-model="f.showIf" :fields="fields" :index="i" :disabled="disabled" />
+      <TemplateFieldCondition v-model="f.showIf" :fields="knownFields" :index="i" :members="members" :disabled="disabled" />
     </div>
 
     <Button type="button" variant="outline" size="sm" :disabled="disabled" @click="addField">

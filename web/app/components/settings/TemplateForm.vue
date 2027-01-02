@@ -10,7 +10,7 @@ import type {
   TemplateField,
 } from "~/types";
 import { mdToHtml } from "~/utils/markdown";
-import { conditionProblem, opNeedsValue, parseOptions } from "~/utils/templateConditions";
+import { choicesOf, conditionProblem, dropFormerMembers, hasChoices, opNeedsValue } from "~/utils/templateConditions";
 import { ESTIMATE_MAX, parseEstimateInput } from "~/types";
 
 const props = defineProps<{
@@ -44,7 +44,8 @@ function toEditable(f: TemplateField, i: number, all: TemplateField[]): Editable
     type: f.type,
     description: f.description ?? "",
     required: f.required,
-    optionsText: (f.options ?? []).join("\n"),
+    optionsText: f.type === "select" ? (f.options ?? []).join("\n") : "",
+    users: f.type === "user" ? [...(f.options ?? [])] : [],
     multiple: !!f.multiple,
     min: f.min != null ? String(f.min) : "",
     max: f.max != null ? String(f.max) : "",
@@ -91,9 +92,8 @@ function fromEditable(list: EditableTemplateField[]): TemplateField[] {
       type: f.type,
       description: f.description.trim() || undefined,
       required: f.required,
-      options:
-        f.type === "select" ? parseOptions(f.optionsText) : undefined,
-      multiple: f.type === "select" ? f.multiple : undefined,
+      options: hasChoices(f.type) ? choicesOf(f) : undefined,
+      multiple: hasChoices(f.type) ? f.multiple : undefined,
       min: f.type === "number" ? toNumber(f.min) : undefined,
       max: f.type === "number" ? toNumber(f.max) : undefined,
       show_if: toCondition(f, list, keys),
@@ -111,8 +111,8 @@ function toCondition(
   const { op, values, value } = f.showIf;
   const condition: FieldCondition = { field: keys.get(source.uid)!, op };
   if (opNeedsValue(op)) {
-    const options = parseOptions(source.optionsText);
-    condition.values = source.type === "select" ? values.filter((v) => options.includes(v)) : [String(value).trim()];
+    const options = choicesOf(source);
+    condition.values = hasChoices(source.type) ? values.filter((v) => options.includes(v)) : [String(value).trim()];
   }
   return condition;
 }
@@ -132,12 +132,14 @@ const form = ref({
 
 const defaultEstimate = computed(() => parseEstimateInput(form.value.estimate));
 
+const knownFields = computed(() => dropFormerMembers(form.value.fields, props.members));
+
 const fieldsInvalid = computed(() =>
-  form.value.fields.some(
+  knownFields.value.some(
     (f, i) =>
       !f.label.trim() ||
-      (f.type === "select" && !f.optionsText.trim()) ||
-      conditionProblem(form.value.fields, i) !== null
+      (hasChoices(f.type) && !choicesOf(f).length) ||
+      conditionProblem(knownFields.value, i) !== null
   )
 );
 
@@ -158,7 +160,7 @@ function handleSubmit() {
     name: form.value.name.trim(),
     title: form.value.title,
     description: form.value.description,
-    fields: fromEditable(form.value.fields),
+    fields: fromEditable(knownFields.value),
     default_priority: form.value.priority === NO_PRIORITY ? null : Number(form.value.priority),
     default_estimate: defaultEstimate.value ?? null,
     default_labels: form.value.labels.filter((id) => labelIds.has(id)),
@@ -193,7 +195,7 @@ function handleSubmit() {
       <p class="text-xs text-muted-foreground">
         People must fill required fields to create a task. Answers are added to the task description.
       </p>
-      <TemplateFieldsEditor v-model="form.fields" :disabled="loading" />
+      <TemplateFieldsEditor v-model="form.fields" :members="members" :disabled="loading" />
     </div>
 
     <div class="space-y-3">

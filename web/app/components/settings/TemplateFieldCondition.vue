@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ChevronDown, GitBranch, X } from "lucide-vue-next";
-import type { EditableTemplateField } from "~/types";
-import { CONDITION_OPS, conditionProblem, opNeedsValue, parseOptions } from "~/utils/templateConditions";
+import type { EditableTemplateField, ProjectMember } from "~/types";
+import { choicesOf, CONDITION_OPS, conditionProblem, opNeedsValue } from "~/utils/templateConditions";
 
 const props = defineProps<{
   fields: EditableTemplateField[];
   index: number;
+  members: ProjectMember[];
   disabled?: boolean;
 }>();
 
@@ -15,7 +16,7 @@ const earlier = computed(() => props.fields.slice(0, props.index));
 const source = computed(() => props.fields.find((f) => f.uid === condition.value?.field));
 const ops = computed(() => (source.value ? CONDITION_OPS[source.value.type] : []));
 const opLabel = computed(() => ops.value.find((o) => o.value === condition.value?.op)?.label);
-const options = computed(() => parseOptions(source.value?.optionsText ?? ""));
+const options = computed(() => (source.value ? choicesOf(source.value) : []));
 const picked = computed(() => options.value.filter((o) => condition.value?.values.includes(o)));
 const problem = computed(() => conditionProblem(props.fields, props.index));
 
@@ -106,6 +107,15 @@ function patch(change: Partial<NonNullable<EditableTemplateField["showIf"]>>) {
               </template>
               <template #option="{ item }">{{ item }}</template>
             </TokenSelect>
+          </div>
+          <div v-else-if="source.type === 'user'" class="min-w-0 sm:min-w-48 sm:flex-1">
+            <MemberTokenSelect
+              :model-value="picked"
+              :members="members.filter((m) => options.includes(m.user_id))"
+              :disabled="disabled"
+              placeholder="Pick users..."
+              @update:model-value="(ids) => patch({ values: ids })"
+            />
           </div>
           <Input
             v-else

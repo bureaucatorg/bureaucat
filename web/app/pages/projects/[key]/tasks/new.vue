@@ -361,6 +361,7 @@ onMounted(() => {
               v-model="fieldValues"
               :fields="templateFields"
               :errors="fieldErrors"
+              :members="members"
               :guidance="selectedTemplate?.description"
               :disabled="loading"
             />

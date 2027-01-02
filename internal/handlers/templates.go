@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ const (
 	FieldTextarea = "textarea"
 	FieldNumber   = "number"
 	FieldSelect   = "select"
+	FieldUser     = "user"
 
 	maxTemplateFields  = 1000
 	maxFieldLabelLen   = 200
@@ -43,10 +45,11 @@ type TemplateField struct {
 	Type        string   `json:"type"`
 	Description string   `json:"description,omitempty"`
 	Required    bool     `json:"required"`
-	Options     []string `json:"options,omitempty"`
-	Multiple    bool     `json:"multiple,omitempty"`
-	Min         *float64 `json:"min,omitempty"`
-	Max         *float64 `json:"max,omitempty"`
+	// Options are the choices of a select, or the user IDs a user field offers.
+	Options  []string `json:"options,omitempty"`
+	Multiple bool     `json:"multiple,omitempty"`
+	Min      *float64 `json:"min,omitempty"`
+	Max      *float64 `json:"max,omitempty"`
 	// ShowIf hides the field unless an earlier field's answer matches.
 	ShowIf *FieldCondition `json:"show_if,omitempty"`
 }
@@ -193,8 +196,24 @@ func normalizeTemplateFields(fields []TemplateField) ([]TemplateField, error) {
 				return nil, fmt.Errorf("field %q: a select needs 1-%d options", f.Label, maxFieldOptions)
 			}
 			f.Options = opts
+		case FieldUser:
+			f.Min, f.Max = nil, nil
+			ids := make([]string, 0, len(f.Options))
+			for _, o := range f.Options {
+				id, err := uuid.Parse(strings.TrimSpace(o))
+				if err != nil {
+					return nil, fmt.Errorf("field %q: option %q is not a user ID", f.Label, o)
+				}
+				if !slices.Contains(ids, id.String()) {
+					ids = append(ids, id.String())
+				}
+			}
+			if len(ids) == 0 || len(ids) > maxFieldOptions {
+				return nil, fmt.Errorf("field %q: a user field needs 1-%d users", f.Label, maxFieldOptions)
+			}
+			f.Options = ids
 		default:
-			return nil, fmt.Errorf("field %q: type must be one of text, textarea, number, select", f.Label)
+			return nil, fmt.Errorf("field %q: type must be one of text, textarea, number, select, user", f.Label)
 		}
 		if f.ShowIf != nil {
 			cond, err := normalizeCondition(*f.ShowIf, out)
@@ -229,10 +248,74 @@ func checkTemplateDefaults(ctx context.Context, q store.Querier, projectID uuid.
 	return nil
 }
 
+func hasUserField(fields []TemplateField) bool {
+	return slices.ContainsFunc(fields, func(f TemplateField) bool { return f.Type == FieldUser })
+}
+
+// checkFieldUsers ensures every user offered by a user field is a project member.
+func checkFieldUsers(ctx context.Context, q store.Querier, projectID uuid.UUID, fields []TemplateField) error {
+	if !hasUserField(fields) {
+		return nil
+	}
+	members, err := q.ListProjectMembers(ctx, projectID)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load project members")
+	}
+	ids := make(map[string]bool, len(members))
+	for _, m := range members {
+		ids[m.UserID.String()] = true
+	}
+	for _, f := range fields {
+		if f.Type != FieldUser {
+			continue
+		}
+		for _, id := range f.Options {
+			if !ids[id] {
+				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("field %q: user %s is not a project member", f.Label, id))
+			}
+		}
+	}
+	return nil
+}
+
+// limitUserFields drops users who left the project or were deactivated from the
+// user fields' options, and returns the display names of active members by ID.
+func limitUserFields(ctx context.Context, q store.Querier, projectID uuid.UUID, fields []TemplateField) (map[string]string, error) {
+	if !hasUserField(fields) {
+		return nil, nil
+	}
+	members, err := q.ListProjectMembers(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(members))
+	for _, m := range members {
+		if !m.Deactivated {
+			names[m.UserID.String()] = mentionName(m.FirstName, m.LastName, m.Username)
+		}
+	}
+	for i, f := range fields {
+		if f.Type == FieldUser {
+			fields[i].Options = slices.DeleteFunc(f.Options, func(id string) bool { return names[id] == "" })
+		}
+	}
+	return names, nil
+}
+
+// mentionName leaves out characters that would break a markdown mention link.
+func mentionName(first, last, username string) string {
+	clean := strings.NewReplacer("[", "", "]", "", "\\", "").Replace(first + " " + last)
+	if name := strings.Join(strings.Fields(clean), " "); name != "" {
+		return name
+	}
+	return username
+}
+
 type renderedField struct {
 	label  string
 	values []string
 	multi  bool
+	user   bool
 }
 
 // checkTemplateValues validates submitted values against the template's
@@ -263,10 +346,14 @@ func checkTemplateValues(fields []TemplateField, values map[string]any) ([]rende
 		}
 		answers[f.Key] = vals
 		if f.Required && len(vals) == 0 {
+			if f.Type == FieldUser && len(f.Options) == 0 {
+				problems = append(problems, fmt.Sprintf("%q has nobody left to pick, ask a project admin to update the template", f.Label))
+				continue
+			}
 			problems = append(problems, fmt.Sprintf("%q is required", f.Label))
 			continue
 		}
-		out = append(out, renderedField{label: f.Label, values: vals, multi: f.Multiple})
+		out = append(out, renderedField{label: f.Label, values: vals, multi: f.Multiple, user: f.Type == FieldUser})
 	}
 	if len(problems) > 0 {
 		return nil, errors.New("template fields invalid: " + strings.Join(problems, "; "))
@@ -329,7 +416,7 @@ func fieldValue(f TemplateField, raw any) ([]string, string) {
 			return nil, fmt.Sprintf("must be at most %s", strconv.FormatFloat(*f.Max, 'f', -1, 64))
 		}
 		return []string{strconv.FormatFloat(n, 'f', -1, 64)}, ""
-	case FieldSelect:
+	case FieldSelect, FieldUser:
 		var picked []string
 		switch v := raw.(type) {
 		case string:
@@ -357,6 +444,9 @@ func fieldValue(f TemplateField, raw any) ([]string, string) {
 		seen := map[string]bool{}
 		out := []string{}
 		for _, p := range picked {
+			if id, err := uuid.Parse(p); err == nil && f.Type == FieldUser {
+				p = id.String()
+			}
 			if !allowed[p] {
 				return nil, fmt.Sprintf("has invalid option %q (allowed: %s)", p, strings.Join(f.Options, ", "))
 			}
@@ -375,13 +465,20 @@ func fieldValue(f TemplateField, raw any) ([]string, string) {
 
 // renderTemplateDescription matches the format of the free-form extra text:
 // the UI treats descriptions starting with "<" as HTML and the rest as markdown.
-func renderTemplateDescription(fields []renderedField, extra string) string {
+// names holds the display names of users picked in user fields.
+func renderTemplateDescription(fields []renderedField, names map[string]string, extra string) string {
 	if len(fields) == 0 {
 		return extra
 	}
 	extraEmpty := strings.TrimSpace(extra) == "" || strings.TrimSpace(extra) == "<p></p>"
 	if !extraEmpty && !strings.HasPrefix(extra, "<") {
 		var b strings.Builder
+		text := func(f renderedField, v string) string {
+			if f.user {
+				return "[@" + names[v] + "](/profile/" + v + ")"
+			}
+			return v
+		}
 		for _, f := range fields {
 			b.WriteString("### " + f.label + "\n\n")
 			switch {
@@ -389,17 +486,20 @@ func renderTemplateDescription(fields []renderedField, extra string) string {
 				b.WriteString("_" + templateNoResponse + "_\n\n")
 			case f.multi:
 				for _, v := range f.values {
-					b.WriteString("- " + v + "\n")
+					b.WriteString("- " + text(f, v) + "\n")
 				}
 				b.WriteString("\n")
 			default:
-				b.WriteString(f.values[0] + "\n\n")
+				b.WriteString(text(f, f.values[0]) + "\n\n")
 			}
 		}
 		b.WriteString("### Additional details\n\n" + extra)
 		return b.String()
 	}
 
+	mention := func(id string) string {
+		return `<a href="/profile/` + id + `">@` + html.EscapeString(names[id]) + "</a>"
+	}
 	var b strings.Builder
 	for _, f := range fields {
 		b.WriteString("<h3>" + html.EscapeString(f.label) + "</h3>")
@@ -409,9 +509,16 @@ func renderTemplateDescription(fields []renderedField, extra string) string {
 		case f.multi:
 			b.WriteString("<ul>")
 			for _, v := range f.values {
-				b.WriteString("<li><p>" + html.EscapeString(v) + "</p></li>")
+				if f.user {
+					v = mention(v)
+				} else {
+					v = html.EscapeString(v)
+				}
+				b.WriteString("<li><p>" + v + "</p></li>")
 			}
 			b.WriteString("</ul>")
+		case f.user:
+			b.WriteString("<p>" + mention(f.values[0]) + "</p>")
 		default:
 			lines := strings.Split(f.values[0], "\n")
 			for i := range lines {
@@ -460,6 +567,10 @@ func applyTemplate(ctx context.Context, q store.Querier, projectID uuid.UUID, re
 	t := toTemplateResponse(tmpl)
 
 	if len(t.Fields) > 0 {
+		names, err := limitUserFields(ctx, q, projectID, t.Fields)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to load project members")
+		}
 		rendered, err := checkTemplateValues(t.Fields, req.Fields)
 		if err != nil {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
@@ -468,7 +579,7 @@ func applyTemplate(ctx context.Context, q store.Querier, projectID uuid.UUID, re
 		if req.Description != nil {
 			extra = *req.Description
 		}
-		desc := renderTemplateDescription(rendered, extra)
+		desc := renderTemplateDescription(rendered, names, extra)
 		req.Description = &desc
 	} else if len(req.Fields) > 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, "this template has no fields")
@@ -592,6 +703,9 @@ func (h *ProjectHandler) CreateTemplate(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
+	if err := checkFieldUsers(ctx, h.store, projectID, fields); err != nil {
+		return err
+	}
 	if req.DefaultLabels == nil {
 		req.DefaultLabels = []uuid.UUID{}
 	}
@@ -664,6 +778,9 @@ func (h *ProjectHandler) UpdateTemplate(c *echo.Context) error {
 		fields, err := normalizeTemplateFields(*req.Fields)
 		if err != nil {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		}
+		if err := checkFieldUsers(ctx, h.store, projectID, fields); err != nil {
+			return err
 		}
 		fieldsJSON, _ = json.Marshal(fields)
 	}

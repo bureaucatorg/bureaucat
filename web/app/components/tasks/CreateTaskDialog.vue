@@ -780,6 +780,7 @@ function removeLabel(labelId: string) {
             v-model="fieldValues"
             :fields="templateFields"
             :errors="fieldErrors"
+            :members="effMembers"
             :guidance="selectedTemplate?.description"
             :disabled="loading"
           />

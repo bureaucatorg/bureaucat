@@ -3,6 +3,8 @@ package handlers
 import (
 	"strings"
 	"testing"
+
+	"bureaucat/internal/notifier"
 )
 
 func fptr(f float64) *float64 { return &f }
@@ -74,17 +76,17 @@ func TestRenderTemplateDescription(t *testing.T) {
 		{label: "Note"},
 	}
 
-	h := renderTemplateDescription(fields, "<p>extra</p>")
+	h := renderTemplateDescription(fields, nil, "<p>extra</p>")
 	for _, want := range []string{"<h3>Why &lt;b&gt;</h3>", "<p>line1<br>&lt;script&gt;</p>", "<li><p>443</p></li>", "<em>No response</em>", "<h3>Additional details</h3><p>extra</p>"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("html %q missing %q", h, want)
 		}
 	}
-	if strings.Contains(renderTemplateDescription(fields, "<p></p>"), "Additional details") {
+	if strings.Contains(renderTemplateDescription(fields, nil, "<p></p>"), "Additional details") {
 		t.Error("empty editor content should not add an extra section")
 	}
 
-	md := renderTemplateDescription(fields, "plain **markdown**")
+	md := renderTemplateDescription(fields, nil, "plain **markdown**")
 	if !strings.HasPrefix(md, "### Why <b>\n\nline1") || !strings.Contains(md, "- 443\n") || !strings.HasSuffix(md, "### Additional details\n\nplain **markdown**") {
 		t.Errorf("unexpected markdown: %q", md)
 	}
@@ -178,5 +180,55 @@ func TestCheckTemplateValuesHiddenFields(t *testing.T) {
 	_, err = checkTemplateValues(fields, map[string]any{"env": "prod"})
 	if err == nil || !strings.Contains(err.Error(), `"Approver" is required`) || strings.Contains(err.Error(), "Ticket") {
 		t.Errorf("only the visible required field should be reported, got %v", err)
+	}
+}
+
+func TestUserFields(t *testing.T) {
+	const ada, bob = "11111111-1111-4111-8111-11111111111a", "22222222-2222-4222-8222-22222222222b"
+
+	fields, err := normalizeTemplateFields([]TemplateField{
+		{Key: "approver", Label: "Approver", Type: FieldUser, Required: true, Options: []string{strings.ToUpper(ada), ada, bob}},
+		{Key: "reviewers", Label: "Reviewers", Type: FieldUser, Multiple: true, Options: []string{ada, bob}},
+		{Key: "note", Label: "Note", Type: FieldText, ShowIf: &FieldCondition{Field: "approver", Op: CondIs, Values: []string{strings.ToUpper(bob)}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(fields[0].Options, ",") != ada+","+bob {
+		t.Errorf("user options not normalized: %v", fields[0].Options)
+	}
+	for i, opts := range [][]string{nil, {"ada"}} {
+		if _, err := normalizeTemplateFields([]TemplateField{{Key: "a", Label: "A", Type: FieldUser, Options: opts}}); err == nil {
+			t.Errorf("options case %d: expected error", i)
+		}
+	}
+
+	for i, v := range []any{nil, "33333333-3333-4333-8333-333333333333", []any{ada, bob}} {
+		if _, err := checkTemplateValues(fields, map[string]any{"approver": v}); err == nil {
+			t.Errorf("value case %d: expected error", i)
+		}
+	}
+	got, err := checkTemplateValues(fields, map[string]any{"approver": strings.ToUpper(bob), "reviewers": []any{ada, bob}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Errorf("the note should show when bob is picked: %+v", got)
+	}
+
+	names := map[string]string{ada: mentionName("Ada", "[x] L", "ada"), bob: "Bob <b>"}
+	for _, extra := range []string{"", "plain markdown"} {
+		desc := renderTemplateDescription(got, names, extra)
+		if ids := notifier.ParseMentions(desc); len(ids) != 2 {
+			t.Errorf("want 2 mentions, got %v in %q", ids, desc)
+		}
+	}
+	if h := renderTemplateDescription(got, names, ""); !strings.Contains(h, `<a href="/profile/`+bob+`">@Bob &lt;b&gt;</a>`) {
+		t.Errorf("name not escaped: %q", h)
+	}
+
+	fields[0].Options = nil
+	if _, err := checkTemplateValues(fields, nil); err == nil || !strings.Contains(err.Error(), "nobody left to pick") {
+		t.Errorf("an emptied user list should say so, got %v", err)
 	}
 }

@@ -7,7 +7,7 @@ import type {
   TemplateFieldValue,
 } from "~/types";
 import { mdToHtml } from "~/utils/markdown";
-import { visibleTemplateFields } from "~/utils/templateConditions";
+import { hasChoices, visibleTemplateFields } from "~/utils/templateConditions";
 
 interface TemplateTargetForm {
   title: string;
@@ -68,7 +68,7 @@ function carryFieldValues(
   for (const f of fields) {
     const v = values[f.key];
     if (v === undefined) continue;
-    if (f.type !== "select") {
+    if (!hasChoices(f.type)) {
       if (!Array.isArray(v)) out[f.key] = v;
       continue;
     }
@@ -92,9 +92,16 @@ export function useTemplateForm(opts: {
   const selectedTemplate = computed(
     () => opts.templates.value.find((t) => t.id === opts.selectedTemplateId.value) ?? null
   );
+  // Users who left the project or were deactivated are no longer offered.
+  const allFields = computed<TemplateField[]>(() => {
+    const active = new Set(opts.members.value.filter((m) => !m.deactivated).map((m) => m.user_id));
+    return (selectedTemplate.value?.fields ?? []).map((f) =>
+      f.type === "user" ? { ...f, options: f.options?.filter((id) => active.has(id)) } : f
+    );
+  });
   // Answers of hidden fields are kept so toggling back restores them, but never sent.
   const templateFields = computed(() =>
-    visibleTemplateFields(selectedTemplate.value?.fields ?? [], fieldValues.value)
+    visibleTemplateFields(allFields.value, fieldValues.value)
   );
   const hasFields = computed(() => !!selectedTemplate.value?.fields.length);
 
@@ -138,7 +145,7 @@ export function useTemplateForm(opts: {
     form.assignees = swapDefaults(form.assignees, applied.assignees, next.assignees);
     applied = next;
 
-    fieldValues.value = carryFieldValues(fieldValues.value, tmpl?.fields ?? []);
+    fieldValues.value = carryFieldValues(fieldValues.value, allFields.value);
     fieldErrors.value = {};
   });
 
