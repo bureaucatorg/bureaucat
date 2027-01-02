@@ -360,6 +360,7 @@ onMounted(async () => {
             :is-member-by-project="isMemberByProject"
             :show-workspace="showAllWorkspaces"
             :workspace-by-project="workspaceByProject"
+            open-in-panel
             @updated="fetchMyTasks"
           />
 

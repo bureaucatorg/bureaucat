@@ -36,15 +36,6 @@ const emit = defineEmits<{ updated: [] }>();
 
 const { getAuthHeader, user } = useAuth();
 const { updateTask } = useTasks();
-const { currentProject } = useProjects();
-
-// Cycle/module membership is member-writable, matching the task detail page.
-const canEditRelations = computed(
-  () =>
-    currentProject.value?.project_key === props.projectKey &&
-    ["admin", "member"].includes(currentProject.value?.role ?? "") &&
-    !currentProject.value?.disabled
-);
 
 const task = ref<Task | null>(null);
 const loading = ref(false);
@@ -621,7 +612,7 @@ onDataChanged(() => {
             :task-id="task.id"
             :cycle-id="task.cycle_id"
             :cycle-title="task.cycle_title"
-            :can-edit="canEditRelations"
+            :can-edit="isMember"
             dense
             @refresh="onRelationChanged"
           />
@@ -631,7 +622,7 @@ onDataChanged(() => {
             :project-key="projectKey"
             :task-id="task.id"
             :modules="task.modules || []"
-            :can-edit="canEditRelations"
+            :can-edit="isMember"
             dense
             @refresh="onRelationChanged"
           />

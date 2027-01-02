@@ -21,8 +21,10 @@ const props = withDefaults(
     // column, resolved per task via its project_key.
     showWorkspace?: boolean;
     workspaceByProject?: Record<string, string>;
+    // Clicking a task opens the docked panel instead of the full page.
+    openInPanel?: boolean;
   }>(),
-  { states: () => [], isMember: false, selectable: false, showWorkspace: false }
+  { states: () => [], isMember: false, selectable: false, showWorkspace: false, openInPanel: false }
 );
 
 function workspaceFor(task: Task): string {
@@ -45,7 +47,7 @@ function isMemberFor(task: Task): boolean {
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg border border-border/50 divide-y divide-border/50">
+  <div class="@container overflow-hidden rounded-lg border border-border/50 divide-y divide-border/50">
     <TaskCard
       v-for="task in tasks"
       :key="task.id"
@@ -57,6 +59,7 @@ function isMemberFor(task: Task): boolean {
       :selected="selected?.has(task.task_number) ?? false"
       :show-workspace="showWorkspace"
       :workspace-name="workspaceFor(task)"
+      :open-in-panel="openInPanel"
       @updated="emit('updated')"
       @toggle-select="emit('toggleSelect', task.task_number)"
     />

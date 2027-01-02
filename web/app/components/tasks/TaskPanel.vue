@@ -1,25 +1,65 @@
 <script setup lang="ts">
 import { Maximize2, X } from "lucide-vue-next";
+import type { Project, ProjectLabel, ProjectMember, ProjectState } from "~/types";
+
+interface ProjectData {
+  project: Project;
+  states: ProjectState[];
+  members: ProjectMember[];
+  labels: ProjectLabel[];
+}
 
 const { target, closeTask, restoreTask } = useTaskPanel();
 const { currentProject, states, members, labels } = useProjects();
 const { canDock, docked } = useTaskPanelDocked();
 const { width, min, max, setWidth, resetWidth } = useTaskPanelWidth();
 const { visible: assistantVisible } = useAssistant();
+const { getAuthHeader } = useAuth();
 const route = useRoute();
 
 const panel = ref<HTMLElement | null>(null);
-// Tasks from other projects are read-only here: the page only loads its own project's data.
-const isOwnProject = computed(() => !!target.value && currentProject.value?.project_key === target.value.projectKey);
+const targetKey = computed(() => target.value?.projectKey.toUpperCase());
+const pageKey = computed(() => (typeof route.params.key === "string" ? route.params.key.toUpperCase() : undefined));
+
+// Pages outside a project (the dashboard) have no project data, so the panel loads its own.
+const loaded = shallowRef<ProjectData | null>(null);
+
+async function loadProjectData() {
+  const key = targetKey.value;
+  if (!key || pageKey.value) return;
+  const get = async (path = "") => {
+    const res = await fetch(`/api/v1/projects/${key}${path}`, { headers: getAuthHeader() });
+    if (!res.ok) throw new Error(res.statusText);
+    return res.json();
+  };
+  try {
+    const [project, states, members, labels] = await Promise.all([get(), get("/states"), get("/members"), get("/labels")]);
+    if (key === targetKey.value) loaded.value = { project, states, members, labels };
+  } catch {
+    // The task stays read-only.
+  }
+}
+
+// On a project page, tasks from other projects are read-only.
+const data = computed<ProjectData | null>(() => {
+  const source = pageKey.value
+    ? currentProject.value && {
+        project: currentProject.value,
+        states: states.value,
+        members: members.value,
+        labels: labels.value,
+      }
+    : loaded.value;
+  return source && source.project.project_key === targetKey.value ? source : null;
+});
 const canEdit = computed(
-  () =>
-    isOwnProject.value &&
-    ["admin", "member"].includes(currentProject.value?.role ?? "") &&
-    !currentProject.value?.disabled
+  () => !!data.value && ["admin", "member"].includes(data.value.project.role ?? "") && !data.value.project.disabled
 );
 let returnFocusTo: HTMLElement | null = null;
 
 restoreTask();
+watch(targetKey, loadProjectData, { immediate: true });
+onDataChanged(loadProjectData);
 
 watch(target, async (next) => {
   if (!next) {
@@ -89,9 +129,9 @@ function onEscape(e: KeyboardEvent) {
         class="@container"
         :project-key="target.projectKey"
         :task-number="target.taskNumber"
-        :states="isOwnProject ? states : []"
-        :members="isOwnProject ? members : []"
-        :project-labels="isOwnProject ? labels : []"
+        :states="data?.states ?? []"
+        :members="data?.members ?? []"
+        :project-labels="data?.labels ?? []"
         :is-member="canEdit"
         @updated="notifyDataChanged"
       />

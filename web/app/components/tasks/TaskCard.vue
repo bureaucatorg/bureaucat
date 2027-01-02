@@ -18,6 +18,8 @@ const props = withDefaults(
     // column. Redundant inside a single project, so off by default.
     showWorkspace?: boolean;
     workspaceName?: string;
+    // A plain click opens the docked panel; modified clicks still open the full page.
+    openInPanel?: boolean;
   }>(),
   {
     states: () => [],
@@ -26,6 +28,7 @@ const props = withDefaults(
     selected: false,
     showWorkspace: false,
     workspaceName: "",
+    openInPanel: false,
   }
 );
 
@@ -41,6 +44,19 @@ const resolvedKey = computed(() => props.projectKey ?? props.task.project_key);
 const { updateTask } = useTasks();
 const updatingState = ref(false);
 
+const { openTask, refreshTask, isTaskOpen } = useTaskPanel();
+const isOpen = computed(() => props.openInPanel && isTaskOpen(resolvedKey.value, props.task.task_number));
+
+function onRowClick(e: MouseEvent) {
+  if (!props.openInPanel || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+  e.preventDefault();
+  openTask({
+    projectKey: resolvedKey.value,
+    taskNumber: props.task.task_number,
+    title: `${props.task.task_id}: ${props.task.title}`,
+  });
+}
+
 // Inline state editing is only offered to members who have states to pick from.
 const canEditState = computed(() => props.isMember && props.states.length > 0);
 
@@ -49,8 +65,10 @@ async function changeState(stateId: string) {
   updatingState.value = true;
   const res = await updateTask(resolvedKey.value, props.task.task_number, { state_id: stateId });
   updatingState.value = false;
-  if (res.success) emit("updated");
-  else toast.error(res.error || "Failed to update state");
+  if (res.success) {
+    emit("updated");
+    if (isOpen.value) refreshTask();
+  } else toast.error(res.error || "Failed to update state");
 }
 
 const stateIcon = computed(() => {
@@ -106,10 +124,16 @@ const involvedPeople = computed(() => {
 </script>
 
 <template>
-  <NuxtLink :to="`/projects/${resolvedKey}/tasks/${task.task_number}`" class="block">
+  <!-- The row handles mouse clicks before the link does; .self covers Enter on the focused link. -->
+  <NuxtLink
+    :to="`/projects/${resolvedKey}/tasks/${task.task_number}`"
+    class="block"
+    @click.self.capture="onRowClick"
+  >
     <div
-      class="task-row group grid items-center bg-background/50 px-3 py-2.5 transition-colors hover:bg-muted/50"
-      :class="{ selectable, 'has-workspace': showWorkspace, 'bg-accent/40': selectable && selected }"
+      class="task-row group grid items-center px-3 py-2.5 transition-colors"
+      :class="{ selectable, 'opens-panel': openInPanel, 'bg-amber-500/10': isOpen, 'bg-background/50 hover:bg-muted/50': !isOpen, 'has-workspace': showWorkspace, 'bg-accent/40': selectable && selected }"
+      @click="onRowClick"
     >
       <!-- Col 0: Selection checkbox -->
       <div v-if="selectable" class="justify-self-center" @click.stop.prevent>
@@ -117,7 +141,7 @@ const involvedPeople = computed(() => {
       </div>
 
       <!-- Col: Workspace (multi-project lists only) -->
-      <div v-if="showWorkspace" class="min-w-0">
+      <div v-if="showWorkspace" class="col-extra min-w-0">
         <span
           class="inline-flex max-w-full items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5"
           :title="workspaceName"
@@ -169,7 +193,7 @@ const involvedPeople = computed(() => {
       </div>
 
       <!-- Col 4: Priority badge -->
-      <div class="flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit justify-self-end">
+      <div class="col-priority flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit justify-self-end">
         <span
           class="size-2.5 shrink-0 rounded-full ring-1.5 ring-offset-1 ring-offset-background"
           :style="{ backgroundColor: priorityInfo.color, '--tw-ring-color': priorityInfo.color }"
@@ -178,7 +202,7 @@ const involvedPeople = computed(() => {
       </div>
 
       <!-- Col: Estimate -->
-      <div class="flex items-center justify-end">
+      <div class="col-extra flex items-center justify-end">
         <span
           v-if="task.estimate != null"
           class="rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
@@ -189,7 +213,7 @@ const involvedPeople = computed(() => {
       </div>
 
       <!-- Col 5: Stacked avatars -->
-      <div class="flex items-center justify-end">
+      <div class="col-extra flex items-center justify-end">
         <div
           v-if="involvedPeople.length > 0"
           class="flex -space-x-1.5"
@@ -226,7 +250,7 @@ const involvedPeople = computed(() => {
       </div>
 
       <!-- Col 6: Comment count -->
-      <div class="flex items-center justify-end">
+      <div class="col-extra flex items-center justify-end">
         <div
           class="flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5"
           :title="`${task.comment_count} comment${task.comment_count !== 1 ? 's' : ''}`"
@@ -252,5 +276,22 @@ const involvedPeople = computed(() => {
 }
 .task-row.has-workspace.selectable {
   grid-template-columns: 1.5rem 8rem 6rem 1fr 10rem 7rem 2.5rem 6rem 3rem;
+}
+/* Keep the title readable when the task panel or assistant narrows the list. */
+@container (max-width: 56rem) {
+  .task-row.opens-panel {
+    grid-template-columns: 6rem 1fr 10rem 7rem;
+  }
+  .opens-panel > .col-extra {
+    display: none;
+  }
+}
+@container (max-width: 36rem) {
+  .task-row.opens-panel {
+    grid-template-columns: auto 1fr auto;
+  }
+  .opens-panel > .col-priority {
+    display: none;
+  }
 }
 </style>
