@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   XCircle,
 } from "lucide-vue-next";
+import { createReusableTemplate } from "@vueuse/core";
 import type { ComponentPublicInstance } from "vue";
 import { toast } from "vue-sonner";
 import { marked } from "marked";
@@ -112,6 +113,7 @@ const editingDescription = ref(false);
 const editTitle = ref("");
 const editDescription = ref("");
 const initialDescription = ref("");
+const [DefineTitle, ReuseTitle] = createReusableTemplate<{ task: Task }>();
 const titleInput = ref<ComponentPublicInstance | null>(null);
 const savingTitle = ref(false);
 const updating = ref(false);
@@ -677,6 +679,62 @@ watch(revision, () => loadData(true));
 
 <template>
   <div :class="inPanel ? '@container' : '@container/page'">
+    <DefineTitle v-slot="{ task }">
+      <div :class="inPanel && 'max-h-32 overflow-y-auto'">
+        <Textarea
+          v-if="editingTitle"
+          ref="titleInput"
+          v-model="editTitle"
+          aria-label="Title"
+          rows="1"
+          class="block min-h-0 resize-none rounded-none border-0 bg-transparent p-0 text-2xl font-bold shadow-none focus-visible:ring-0 md:text-2xl dark:bg-transparent"
+          :disabled="savingTitle"
+          @keydown.enter="handleTitleEnter"
+          @keydown.escape="cancelEditTitle"
+          @blur="handleTitleBlur"
+        />
+        <h1
+          v-else
+          class="w-fit max-w-full break-words text-2xl font-bold"
+          :class="[
+            isMember && 'cursor-text rounded-md transition-colors hover:bg-muted/50',
+            !task.title.trim() && 'italic text-muted-foreground',
+          ]"
+          :tabindex="isMember ? 0 : undefined"
+          @click="handleTitleClick"
+          @keydown.enter.prevent="startEditTitle()"
+        >{{ task.title.trim() ? task.title : "Untitled task" }}</h1>
+      </div>
+      <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <div v-if="currentState" class="hidden @2xl/page:flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
+          <component
+            :is="stateIconMap[currentState.state_type] || Circle"
+            class="size-3.5 stroke-[2.5]"
+            :style="{ color: schemeColor(currentState.color) }"
+          />
+          <span>{{ currentState.name }}</span>
+        </div>
+        <div class="hidden @2xl/page:flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
+          <span
+            class="size-2.5 rounded-full ring-1.5 ring-offset-1 ring-offset-background"
+            :style="{ backgroundColor: schemeColor(currentPriority.color), '--tw-ring-color': schemeColor(currentPriority.color) }"
+          />
+          <span>{{ currentPriority.label }}</span>
+        </div>
+        <NuxtLink :to="`/profile/${task.created_by}`" class="flex items-center gap-1 rounded-md border bg-muted/50 py-0.5 pl-0.5 pr-1.5 w-fit hover:bg-muted transition-colors">
+          <Avatar class="size-4">
+            <AvatarImage v-if="task.creator_avatar_url" :src="task.creator_avatar_url" />
+            <AvatarFallback class="text-[10px]" :seed="task.created_by">
+              {{ task.creator_first_name?.[0] }}{{ task.creator_last_name?.[0] }}
+            </AvatarFallback>
+          </Avatar>
+          <span>{{ task.creator_first_name }} {{ task.creator_last_name }}</span>
+        </NuxtLink>
+        <span>created on {{ formatDate(task.created_at) }}</span>
+        <span class="@2xl/page:hidden">· updated on {{ formatDate(task.updated_at) }}</span>
+      </div>
+    </DefineTitle>
+
     <!-- Loading -->
     <div v-if="loading" class="flex items-center justify-center py-20">
       <Loader2 class="size-8 animate-spin text-muted-foreground" />
@@ -703,156 +761,113 @@ watch(revision, () => loadData(true));
 
     <!-- Task content -->
     <template v-else-if="currentTask">
-      <!-- Breadcrumb -->
-      <nav class="mb-6 flex items-center gap-2 text-sm text-muted-foreground">
-        <NuxtLink to="/projects" class="hover:text-foreground">
-          Projects
-        </NuxtLink>
-        <span>/</span>
-        <NuxtLink
-          :to="`/projects/${projectKey}`"
-          class="font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400"
-        >
-          {{ projectKey }}
-        </NuxtLink>
-        <span>/</span>
-        <template v-if="currentTask.parent_task_number != null">
-          <NuxtLink
-            :to="`/projects/${parentKey}/tasks/${currentTask.parent_task_number}`"
-            class="max-w-[16rem] truncate font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400"
-            :title="currentTask.parent_task_title"
-          >
-            {{ movesWithParent ? currentTask.parent_task_number : `${parentKey}-${currentTask.parent_task_number}` }}
+      <div :class="inPanel && 'sticky top-0 z-20 -mx-5 border-b bg-background px-5 pt-5 pb-4'">
+        <!-- Breadcrumb -->
+        <nav class="mb-6 flex items-center gap-2 text-sm text-muted-foreground">
+          <NuxtLink to="/projects" class="hover:text-foreground">
+            Projects
           </NuxtLink>
           <span>/</span>
-        </template>
-        <NuxtLink
-          :to="`/projects/${projectKey}/tasks/${taskNum}`"
-          class="font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400"
-        >
-          {{ taskNum }}
-        </NuxtLink>
-        <button
-          type="button"
-          :aria-label="`Copy ${projectKey}-${taskNum}`"
-          :title="`Copy ${projectKey}-${taskNum}`"
-          class="ml-1 rounded-md p-1 text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
-          @click="copyTaskId"
-        >
-          <Check v-if="copiedId" class="size-3.5 text-emerald-500" />
-          <Copy v-else class="size-3.5" />
-        </button>
-        <button
-          aria-label="Copy link"
-          title="Copy link"
-          class="-ml-1 rounded-md p-1 text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
-          @click="copyLink"
-        >
-          <Check v-if="copiedLink" class="size-3.5 text-emerald-500" />
-          <Link v-else class="size-3.5" />
-        </button>
-        <NuxtLink
-          :to="graphLink"
-          aria-label="Show linked tasks on the graph"
-          title="Show linked tasks on the graph"
-          class="-ml-1 rounded-md p-1 text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
-        >
-          <Network class="size-3.5" />
-        </NuxtLink>
-        <DropdownMenu v-if="canMove || canDelete">
-          <DropdownMenuTrigger as-child>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="ml-auto size-7 @2xl/page:hidden"
-              aria-label="Task actions"
-              title="Task actions"
+          <NuxtLink
+            :to="`/projects/${projectKey}`"
+            class="font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400"
+          >
+            {{ projectKey }}
+          </NuxtLink>
+          <span>/</span>
+          <template v-if="currentTask.parent_task_number != null">
+            <NuxtLink
+              :to="`/projects/${parentKey}/tasks/${currentTask.parent_task_number}`"
+              class="max-w-[16rem] truncate font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400"
+              :title="currentTask.parent_task_title"
             >
-              <MoreHorizontal class="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem v-if="canMove" @select="showMoveDialog = true">
-              <FolderInput class="size-3.5" />
-              Move to project
-            </DropdownMenuItem>
-            <DropdownMenuItem v-if="canDelete" variant="destructive" @select="showDeleteConfirm = true">
-              <Trash2 class="size-3.5" />
-              Delete task
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </nav>
+              {{ movesWithParent ? currentTask.parent_task_number : `${parentKey}-${currentTask.parent_task_number}` }}
+            </NuxtLink>
+            <span>/</span>
+          </template>
+          <NuxtLink
+            :to="`/projects/${projectKey}/tasks/${taskNum}`"
+            class="font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-400"
+          >
+            {{ taskNum }}
+          </NuxtLink>
+          <button
+            type="button"
+            :aria-label="`Copy ${projectKey}-${taskNum}`"
+            :title="`Copy ${projectKey}-${taskNum}`"
+            class="ml-1 rounded-md p-1 text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
+            @click="copyTaskId"
+          >
+            <Check v-if="copiedId" class="size-3.5 text-emerald-500" />
+            <Copy v-else class="size-3.5" />
+          </button>
+          <button
+            aria-label="Copy link"
+            title="Copy link"
+            class="-ml-1 rounded-md p-1 text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
+            @click="copyLink"
+          >
+            <Check v-if="copiedLink" class="size-3.5 text-emerald-500" />
+            <Link v-else class="size-3.5" />
+          </button>
+          <NuxtLink
+            :to="graphLink"
+            aria-label="Show linked tasks on the graph"
+            title="Show linked tasks on the graph"
+            class="-ml-1 rounded-md p-1 text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 outline-none"
+          >
+            <Network class="size-3.5" />
+          </NuxtLink>
+          <DropdownMenu v-if="canMove || canDelete">
+            <DropdownMenuTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="ml-auto size-7 @2xl/page:hidden"
+                aria-label="Task actions"
+                title="Task actions"
+              >
+                <MoreHorizontal class="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem v-if="canMove" @select="showMoveDialog = true">
+                <FolderInput class="size-3.5" />
+                Move to project
+              </DropdownMenuItem>
+              <DropdownMenuItem v-if="canDelete" variant="destructive" @select="showDeleteConfirm = true">
+                <Trash2 class="size-3.5" />
+                Delete task
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </nav>
 
-      <div
-        v-if="isDisabled"
-        class="mb-6 flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
-      >
-        <Lock class="size-4 shrink-0" />
-        <span>
-          This project is disabled and read-only. No changes can be made until an admin re-enables it in Settings.
-        </span>
+        <div
+          v-if="isDisabled"
+          class="mb-6 flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
+        >
+          <Lock class="size-4 shrink-0" />
+          <span>
+            This project is disabled and read-only. No changes can be made until an admin re-enables it in Settings.
+          </span>
+        </div>
+
+        <ReuseTitle v-if="inPanel" :task="currentTask" />
       </div>
 
-      <div class="flex flex-col gap-6 @2xl/page:grid @2xl/page:grid-cols-[minmax(0,1fr)_16rem] @2xl/page:grid-rows-[auto_1fr] @2xl/page:gap-x-8">
+      <div
+        class="flex flex-col gap-6 @2xl/page:grid @2xl/page:grid-cols-[minmax(0,1fr)_16rem] @2xl/page:grid-rows-[auto_1fr] @2xl/page:gap-x-8"
+      >
         <!-- Title -->
-        <div class="min-w-0">
-          <Textarea
-            v-if="editingTitle"
-            ref="titleInput"
-            v-model="editTitle"
-            aria-label="Title"
-            rows="1"
-            class="block min-h-0 resize-none rounded-none border-0 bg-transparent p-0 text-2xl font-bold shadow-none focus-visible:ring-0 md:text-2xl dark:bg-transparent"
-            :disabled="savingTitle"
-            @keydown.enter="handleTitleEnter"
-            @keydown.escape="cancelEditTitle"
-            @blur="handleTitleBlur"
-          />
-          <h1
-            v-else
-            class="w-fit max-w-full break-words text-2xl font-bold"
-            :class="[
-              isMember && 'cursor-text rounded-md transition-colors hover:bg-muted/50',
-              !currentTask.title.trim() && 'italic text-muted-foreground',
-            ]"
-            :tabindex="isMember ? 0 : undefined"
-            @click="handleTitleClick"
-            @keydown.enter.prevent="startEditTitle()"
-          >{{ currentTask.title.trim() ? currentTask.title : "Untitled task" }}</h1>
-          <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            <div v-if="currentState" class="hidden @2xl/page:flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
-              <component
-                :is="stateIconMap[currentState.state_type] || Circle"
-                class="size-3.5 stroke-[2.5]"
-                :style="{ color: schemeColor(currentState.color) }"
-              />
-              <span>{{ currentState.name }}</span>
-            </div>
-            <div class="hidden @2xl/page:flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 w-fit">
-              <span
-                class="size-2.5 rounded-full ring-1.5 ring-offset-1 ring-offset-background"
-                :style="{ backgroundColor: schemeColor(currentPriority.color), '--tw-ring-color': schemeColor(currentPriority.color) }"
-              />
-              <span>{{ currentPriority.label }}</span>
-            </div>
-            <NuxtLink :to="`/profile/${currentTask.created_by}`" class="flex items-center gap-1 rounded-md border bg-muted/50 py-0.5 pl-0.5 pr-1.5 w-fit hover:bg-muted transition-colors">
-              <Avatar class="size-4">
-                <AvatarImage v-if="currentTask.creator_avatar_url" :src="currentTask.creator_avatar_url" />
-                <AvatarFallback class="text-[10px]" :seed="currentTask.created_by">
-                  {{ currentTask.creator_first_name?.[0] }}{{ currentTask.creator_last_name?.[0] }}
-                </AvatarFallback>
-              </Avatar>
-              <span>{{ currentTask.creator_first_name }} {{ currentTask.creator_last_name }}</span>
-            </NuxtLink>
-            <span>created on {{ formatDate(currentTask.created_at) }}</span>
-            <span class="@2xl/page:hidden">· updated on {{ formatDate(currentTask.updated_at) }}</span>
-          </div>
+        <div v-if="!inPanel" class="min-w-0">
+          <ReuseTitle :task="currentTask" />
         </div>
 
         <!-- Sidebar -->
         <div
-          class="min-w-0 border-y border-border py-2 @2xl/page:sticky @2xl/page:top-24 @2xl/page:col-start-2 @2xl/page:row-span-2 @2xl/page:row-start-1 @2xl/page:self-start @2xl/page:border-y-0 @2xl/page:border-l @2xl/page:py-0 @2xl/page:pl-8"
+          class="min-w-0 border-border py-2 @2xl/page:sticky @2xl/page:top-24 @2xl/page:col-start-2 @2xl/page:row-span-2 @2xl/page:row-start-1 @2xl/page:self-start @2xl/page:border-y-0 @2xl/page:border-l @2xl/page:py-0 @2xl/page:pl-8"
+          :class="inPanel ? 'border-b' : 'border-y'"
         >
           <div class="grid gap-x-8 @lg:grid-cols-2 @2xl/page:grid-cols-1">
             <div class="min-w-0" :class="FIELD_GROUP">

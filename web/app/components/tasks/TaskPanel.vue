@@ -127,7 +127,7 @@ function onEscape(e: KeyboardEvent) {
         <X class="size-4" />
       </Button>
     </header>
-    <div :key="`${target.projectKey}-${target.taskNumber}`" class="min-h-0 flex-1 overflow-y-auto p-5">
+    <div :key="`${target.projectKey}-${target.taskNumber}`" class="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
       <TaskDetail
         :project-key="target.projectKey"
         :task-num="target.taskNumber"
