@@ -827,6 +827,7 @@ onMounted(async () => {
                   :is-member="canWrite"
                   :selectable="canWrite"
                   :selected="selectedTasks"
+                  open-in-panel
                   @updated="() => loadTasks(tasksPage)"
                   @toggle-select="toggleTaskSelection"
                 />

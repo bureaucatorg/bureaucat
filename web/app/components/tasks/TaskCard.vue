@@ -278,6 +278,9 @@ const involvedPeople = computed(() => {
   .task-row.opens-panel {
     grid-template-columns: 6rem 1fr 10rem 7rem;
   }
+  .task-row.opens-panel.selectable {
+    grid-template-columns: 1.5rem 6rem 1fr 10rem 7rem;
+  }
   .opens-panel > .col-extra {
     display: none;
   }
@@ -285,6 +288,9 @@ const involvedPeople = computed(() => {
 @container (max-width: 36rem) {
   .task-row.opens-panel {
     grid-template-columns: auto 1fr auto;
+  }
+  .task-row.opens-panel.selectable {
+    grid-template-columns: 1.5rem auto 1fr auto;
   }
   .opens-panel > .col-priority {
     display: none;
