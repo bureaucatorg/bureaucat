@@ -293,6 +293,32 @@
   color: var(--primary);
   text-decoration: underline;
 }
+.prose a.task-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0 0.2em;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background-color: var(--muted);
+  color: var(--foreground);
+  font-size: 0.9em;
+  font-weight: 500;
+  line-height: 1.5;
+  vertical-align: -0.15em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.prose a.task-link:hover {
+  background-color: var(--accent);
+  border-color: var(--ring);
+}
+.prose a.task-link::before {
+  content: "";
+  width: 1.1em;
+  height: 1.1em;
+  background: url("/logo.svg") center / contain no-repeat;
+}
 .prose hr {
   border-color: var(--border);
   margin-top: 1em;

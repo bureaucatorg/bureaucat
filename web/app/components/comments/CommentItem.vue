@@ -4,7 +4,7 @@ import { marked } from "marked";
 import { toast } from "vue-sonner";
 import type { ActivityVia, Comment, ProjectMember } from "~/types";
 import type { Attachment } from "~/composables/useAttachments";
-import { renderMarkdown } from "~/utils/markdown";
+import { renderComment } from "~/utils/markdown";
 
 const renderer = new marked.Renderer();
 renderer.link = ({ href, title, text }) => {
@@ -80,7 +80,7 @@ const attachments = ref<Attachment[]>([]);
 const attachmentsLoading = ref(false);
 
 const renderedContent = computed(() => {
-  return renderMarkdown(props.comment.content);
+  return renderComment(props.comment.content);
 });
 
 async function loadAttachments() {
@@ -338,7 +338,7 @@ onMounted(() => {
             </p>
             <div
               class="prose prose-sm max-w-none break-words text-muted-foreground dark:prose-invert"
-              v-html="renderMarkdown(version.content)"
+              v-html="renderComment(version.content)"
             />
           </div>
         </div>
